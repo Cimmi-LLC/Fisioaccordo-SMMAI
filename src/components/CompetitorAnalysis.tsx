@@ -1,17 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Users, Loader2, TrendingUp, TrendingDown, Lightbulb, Sparkles, Hash, BarChart3, ArrowLeft, Pencil, Trash2, Save, X } from 'lucide-react';
+import { Users, Loader2, TrendingUp, TrendingDown, Lightbulb, Sparkles, Hash, BarChart3, ArrowLeft, Pencil, Trash2, Save, X, AlertTriangle } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { useCompetitorAnalysis } from '@/hooks/useCompetitorAnalysis';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { listaAccount, type AccountSeguito } from '@/services/virali';
-import { togliNonDeducibili } from '@/lib/brand/analisiCompetitor';
+import { notaLetti, numeriVeri, pulisciAnalisiCompetitor, togliNonDeducibili } from '@/lib/brand/analisiCompetitor';
+import { resolveProfession } from '@/lib/brand/profession';
+import SviluppaIdea from '@/components/SviluppaIdea';
 
 const CompetitorAnalysis: React.FC = () => {
-  const { analyses, analyzing, analyzeCompetitor, deleteAnalysis, updateAnalysis } = useCompetitorAnalysis();
+  const { analyses, analyzing, errore, analyzeCompetitor, deleteAnalysis, updateAnalysis } = useCompetitorAnalysis();
   // L'analisi e "per" il brand attivo: nome e professione finiscono nel prompt.
   const { activeBrandId, activeBrand } = useActiveBrand();
   const [username, setUsername] = useState('');
@@ -47,10 +49,18 @@ const CompetitorAnalysis: React.FC = () => {
   const [editName, setEditName] = useState('');
   const [editSummary, setEditSummary] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const idUsername = useId();
+  const idErrore = useId();
+  const idNome = useId();
+  const idSintesi = useId();
+  const sanitario = resolveProfession(activeBrand as Parameters<typeof resolveProfession>[0]).id !== 'altro';
+
+  // Anche le analisi già salvate: via i «non deducibile», il punteggio e le
+  // idee che un sanitario non pubblica (revisione v4).
+  const pulisci = (data: any) => pulisciAnalisiCompetitor(togliNonDeducibili(data), { sanitario });
 
   const openResult = (data: any, id: string | null) => {
-    // Anche le analisi salvate prima del 23/11: via i «non deducibile».
-    setResult(togliNonDeducibili(data));
+    setResult(pulisci(data));
     setCurrentId(id);
     setEditing(false);
   };
@@ -67,7 +77,7 @@ const CompetitorAnalysis: React.FC = () => {
     const updated = await updateAnalysis(currentId, { competitor_name: editName, summary: editSummary });
     setSavingEdit(false);
     if (updated) {
-      setResult(togliNonDeducibili(updated.analysis_data));
+      setResult(pulisci(updated.analysis_data));
       setEditing(false);
     }
   };
@@ -93,24 +103,23 @@ const CompetitorAnalysis: React.FC = () => {
     if (res) openResult(res, (res as any)._rowId || null);
   };
 
-  const scoreColor = (score: number) => {
-    if (score >= 75) return 'var(--rosa)';
-    if (score >= 50) return 'var(--viola)';
-    return 'var(--ink3)';
-  };
-
   return (
     <Card>
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center gap-2 text-xl">
-          <Users className="h-6 w-6" /> Analisi Competitor
+          <Users className="h-6 w-6" aria-hidden="true" /> Analisi Competitor
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         {/* Input */}
         <div className="space-y-2">
+          <label htmlFor={idUsername} className="block text-xs font-bold" style={{ color: 'var(--ink)' }}>
+            Profilo Instagram del competitor
+          </label>
           <div className="flex gap-2">
             <Input
+              id={idUsername}
+              aria-describedby={errore && !analyzing ? idErrore : undefined}
               placeholder="@username Instagram del competitor"
               value={username}
               onChange={e => setUsername(e.target.value)}
@@ -118,12 +127,22 @@ const CompetitorAnalysis: React.FC = () => {
               className="flex-1 text-base h-11"
             />
             <Button onClick={handleAnalyze} disabled={analyzing || !username.trim()} className="h-11 px-6">
-              {analyzing && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
+              {analyzing && <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" />}
               Analizza
             </Button>
           </div>
+          {errore && !analyzing && !result && (
+            <div
+              id={idErrore}
+              role="alert"
+              className="flex items-start gap-2 rounded-xl px-3 py-2 text-sm"
+              style={{ backgroundColor: 'rgba(217,4,142,0.08)', border: '1px solid var(--rosa)', color: 'var(--ink)' }}
+            >
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" style={{ color: 'var(--rosa)' }} aria-hidden="true" /> {errore}
+            </div>
+          )}
           {analyzing && (
-            <p className="text-sm" style={{ color: 'var(--ink3)' }}>
+            <p role="status" className="text-sm" style={{ color: 'var(--ink3)' }}>
               Scarico e analizzo i post del competitor… può richiedere 30-60 secondi.
             </p>
           )}
@@ -136,6 +155,7 @@ const CompetitorAnalysis: React.FC = () => {
                 <button
                   key={a.id}
                   onClick={() => setUsername(a.handle)}
+                  aria-pressed={username === a.handle}
                   className="text-[11px] font-semibold px-2.5 py-1 rounded-full"
                   style={{
                     border: username === a.handle ? '1.5px solid var(--viola)' : '1px solid var(--line)',
@@ -159,13 +179,13 @@ const CompetitorAnalysis: React.FC = () => {
               onClick={() => { setResult(null); setCurrentId(null); setEditing(false); setUsername(''); setManualInfo(''); }}
               className="gap-2"
             >
-              <ArrowLeft className="h-4 w-4" /> Nuova analisi
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Nuova analisi
             </Button>
             {/* Header */}
             {currentId && !editing && (
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={startEdit} className="gap-1.5">
-                  <Pencil className="h-3.5 w-3.5" /> Modifica nome e sintesi
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Modifica nome e sintesi
                 </Button>
                 <Button
                   variant="outline"
@@ -174,26 +194,26 @@ const CompetitorAnalysis: React.FC = () => {
                   className="gap-1.5"
                   style={{ color: '#dc2626', borderColor: 'rgba(220,38,38,0.35)' }}
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> Elimina analisi
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Elimina analisi
                 </Button>
               </div>
             )}
             {editing && (
               <div className="space-y-3 p-5 rounded-xl border" style={{ borderColor: 'var(--viola)' }}>
                 <div>
-                  <label className="text-[10px] font-black uppercase mb-1 block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>Nome</label>
-                  <Input value={editName} onChange={e => setEditName(e.target.value)} maxLength={120} />
+                  <label htmlFor={idNome} className="text-[10px] font-black uppercase mb-1 block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>Nome</label>
+                  <Input id={idNome} value={editName} onChange={e => setEditName(e.target.value)} maxLength={120} />
                 </div>
                 <div>
-                  <label className="text-[10px] font-black uppercase mb-1 block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>Sintesi</label>
-                  <Textarea value={editSummary} onChange={e => setEditSummary(e.target.value)} rows={5} />
+                  <label htmlFor={idSintesi} className="text-[10px] font-black uppercase mb-1 block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>Sintesi</label>
+                  <Textarea id={idSintesi} value={editSummary} onChange={e => setEditSummary(e.target.value)} rows={5} />
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" onClick={saveEdit} disabled={savingEdit || !editName.trim()} className="gap-1.5">
-                    {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Salva
+                    {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />} Salva
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setEditing(false)} className="gap-1.5">
-                    <X className="h-3.5 w-3.5" /> Annulla
+                    <X className="h-3.5 w-3.5" aria-hidden="true" /> Annulla
                   </Button>
                 </div>
               </div>
@@ -203,52 +223,31 @@ const CompetitorAnalysis: React.FC = () => {
                 {result.warnings.map((w: string, i: number) => <div key={i}>{w}</div>)}
               </div>
             )}
-            <div className="flex items-center justify-between p-5 rounded-xl" style={{ backgroundColor: 'var(--viola-dim)' }}>
-              <div className="space-y-1">
-                <div className="font-bold text-lg" style={{ color: 'var(--ink)' }}>{result.competitor_name}</div>
-                {result.engagement_rate && (
-                  <div className="text-sm" style={{ color: 'var(--ink3)' }}>
-                    Engagement: <strong>{result.engagement_rate}</strong>
-                  </div>
-                )}
-              </div>
-              <div className="text-center">
-                <div className="text-5xl font-black leading-none" style={{ color: scoreColor(result.overall_score) }}>
-                  {result.overall_score}
+            {/* Niente punteggio su 100 (revisione v4: non si sapeva da dove venisse):
+                due numeri letti sui post e su cosa si basa l'analisi. */}
+            <div className="p-5 rounded-xl space-y-3" style={{ backgroundColor: 'var(--viola-dim)' }}>
+              <div className="font-bold text-lg" style={{ color: 'var(--ink)' }}>{result.competitor_name}</div>
+              {numeriVeri(result).length > 0 && (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {numeriVeri(result).map((n) => (
+                    <div key={n.etichetta} className="p-3 rounded-xl bg-white">
+                      <div className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>{n.valore}</div>
+                      <div className="text-xs mt-1" style={{ color: 'var(--ink3)' }}>{n.etichetta}</div>
+                    </div>
+                  ))}
                 </div>
-                <div className="text-xs font-semibold mt-1" style={{ color: 'var(--ink3)' }}>/100</div>
-              </div>
+              )}
+              {notaLetti(result) && <p className="text-xs" style={{ color: 'var(--ink3)' }}>{notaLetti(result)}</p>}
             </div>
-
-            {/* Metrics */}
-            {result.scraped_metrics && (
-              <div className="grid grid-cols-3 gap-3">
-                <div className="text-center p-4 rounded-xl" style={{ backgroundColor: 'var(--viola-dim)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>{result.scraped_metrics.posts_analyzed}</div>
-                  <div className="text-xs mt-1" style={{ color: 'var(--ink3)' }}>Post analizzati</div>
-                </div>
-                <div className="text-center p-4 rounded-xl" style={{ backgroundColor: 'var(--viola-dim)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>{result.scraped_metrics.avg_likes}</div>
-                  <div className="text-xs mt-1" style={{ color: 'var(--ink3)' }}>Like medi</div>
-                </div>
-                <div className="text-center p-4 rounded-xl" style={{ backgroundColor: 'var(--viola-dim)' }}>
-                  <div className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>{result.scraped_metrics.avg_comments}</div>
-                  <div className="text-xs mt-1" style={{ color: 'var(--ink3)' }}>Commenti medi</div>
-                </div>
-              </div>
-            )}
 
             {/* Content Strategy */}
             {result.content_strategy && (
               <div className="p-5 rounded-xl border" style={{ borderColor: 'var(--line)' }}>
                 <div className="flex items-center gap-2 mb-3">
-                  <BarChart3 className="h-5 w-5" style={{ color: 'var(--viola)' }} />
+                  <BarChart3 className="h-5 w-5" style={{ color: 'var(--viola)' }} aria-hidden="true" />
                   <span className="text-base font-bold" style={{ color: 'var(--ink)' }}>Strategia contenuti</span>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3 text-sm" style={{ color: 'var(--ink2)' }}>
-                  {result.content_strategy.posting_frequency && (
-                    <div>Frequenza: <strong style={{ color: 'var(--ink)' }}>{result.content_strategy.posting_frequency}</strong></div>
-                  )}
                   {result.content_strategy.best_content_type && (
                     <div>Miglior formato: <strong style={{ color: 'var(--ink)' }}>{result.content_strategy.best_content_type}</strong></div>
                   )}
@@ -274,8 +273,8 @@ const CompetitorAnalysis: React.FC = () => {
               {result.strengths?.length > 0 && (
                 <div className="p-5 rounded-xl" style={{ backgroundColor: 'rgba(34,197,94,0.06)' }}>
                   <div className="flex items-center gap-2 mb-3">
-                    <TrendingUp className="h-5 w-5" style={{ color: '#22c55e' }} />
-                    <span className="text-base font-bold" style={{ color: '#22c55e' }}>Punti di forza</span>
+                    <TrendingUp className="h-5 w-5" style={{ color: '#22c55e' }} aria-hidden="true" />
+                    <span className="text-base font-bold" style={{ color: '#22c55e' }}>Punti di forza nei post letti</span>
                   </div>
                   <ul className="text-sm space-y-2" style={{ color: 'var(--ink2)' }}>
                     {result.strengths.map((s: string, i: number) => (
@@ -291,8 +290,8 @@ const CompetitorAnalysis: React.FC = () => {
               {result.weaknesses?.length > 0 && (
                 <div className="p-5 rounded-xl" style={{ backgroundColor: 'rgba(239,68,68,0.06)' }}>
                   <div className="flex items-center gap-2 mb-3">
-                    <TrendingDown className="h-5 w-5" style={{ color: '#ef4444' }} />
-                    <span className="text-base font-bold" style={{ color: '#ef4444' }}>Punti deboli</span>
+                    <TrendingDown className="h-5 w-5" style={{ color: '#ef4444' }} aria-hidden="true" />
+                    <span className="text-base font-bold" style={{ color: '#ef4444' }}>Punti deboli nei post letti</span>
                   </div>
                   <ul className="text-sm space-y-2" style={{ color: 'var(--ink2)' }}>
                     {result.weaknesses.map((w: string, i: number) => (
@@ -310,7 +309,7 @@ const CompetitorAnalysis: React.FC = () => {
             {result.opportunities?.length > 0 && (
               <div className="p-5 rounded-xl" style={{ backgroundColor: 'var(--viola-dim)' }}>
                 <div className="flex items-center gap-2 mb-3">
-                  <Lightbulb className="h-5 w-5" style={{ color: 'var(--viola)' }} />
+                  <Lightbulb className="h-5 w-5" style={{ color: 'var(--viola)' }} aria-hidden="true" />
                   <span className="text-base font-bold" style={{ color: 'var(--viola)' }}>Opportunità per te</span>
                 </div>
                 <ul className="text-sm space-y-2" style={{ color: 'var(--ink2)' }}>
@@ -328,17 +327,19 @@ const CompetitorAnalysis: React.FC = () => {
             {result.content_ideas?.length > 0 && (
               <div className="p-5 rounded-xl border" style={{ borderColor: 'var(--line)' }}>
                 <div className="flex items-center gap-2 mb-3">
-                  <Sparkles className="h-5 w-5" style={{ color: 'var(--rosa)' }} />
+                  <Sparkles className="h-5 w-5" style={{ color: 'var(--rosa)' }} aria-hidden="true" />
                   <span className="text-base font-bold" style={{ color: 'var(--rosa)' }}>Idee contenuti da creare</span>
                 </div>
                 <div className="grid md:grid-cols-2 gap-3">
                   {result.content_ideas.map((idea: any, i: number) => (
-                    <div key={i} className="p-4 rounded-xl" style={{ backgroundColor: 'var(--viola-dim)' }}>
-                      <div className="font-semibold text-sm mb-2" style={{ color: 'var(--ink)' }}>{idea.idea}</div>
+                    <div key={i} className="p-4 rounded-xl space-y-2" style={{ backgroundColor: 'var(--viola-dim)' }}>
+                      <div className="font-semibold text-sm" style={{ color: 'var(--ink)' }}>{idea.idea}</div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <Badge variant="outline" className="text-xs">{idea.format}</Badge>
+                        {idea.format && <Badge variant="outline" className="text-xs">{idea.format}</Badge>}
                         <span className="text-xs" style={{ color: 'var(--ink3)' }}>{idea.why}</span>
                       </div>
+                      {/* Come nei Trend: l'idea si apre nel generatore giusto (revisione v4). */}
+                      {idea.idea && <SviluppaIdea topic={String(idea.idea)} formato={idea.format} />}
                     </div>
                   ))}
                 </div>
@@ -349,7 +350,7 @@ const CompetitorAnalysis: React.FC = () => {
             {result.hashtag_analysis && (
               <div className="p-5 rounded-xl border" style={{ borderColor: 'var(--line)' }}>
                 <div className="flex items-center gap-2 mb-3">
-                  <Hash className="h-5 w-5" style={{ color: 'var(--ink3)' }} />
+                  <Hash className="h-5 w-5" style={{ color: 'var(--ink3)' }} aria-hidden="true" />
                   <span className="text-base font-bold" style={{ color: 'var(--ink)' }}>Hashtag</span>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-4">
@@ -409,16 +410,16 @@ const CompetitorAnalysis: React.FC = () => {
                   >
                     <Badge variant="outline" className="text-xs">{a.platform}</Badge>
                     <span className="truncate flex-1 font-medium" style={{ color: 'var(--ink)' }}>{a.competitor_name}</span>
-                    <span className="font-bold" style={{ color: scoreColor(a.score) }}>{a.score}/100</span>
                     <span className="text-xs" style={{ color: 'var(--ink3)' }}>{new Date(a.created_at).toLocaleDateString()}</span>
                   </button>
                   <button
                     title="Elimina analisi"
+                    aria-label={`Elimina l'analisi di ${a.competitor_name}`}
                     onClick={() => removeAnalysis(a.id, a.competitor_name)}
                     className="p-2 mr-1 rounded-md hover:bg-red-50"
                     style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#dc2626' }}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               ))}
