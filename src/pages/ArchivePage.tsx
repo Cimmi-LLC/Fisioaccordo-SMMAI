@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Archive, BookImage, CheckCircle2, Clock, Copy, Eye, Trash2, Loader2, RefreshCw, Video } from 'lucide-react';
-import { listArchive, deleteArchived, markPublished, syncPublishedFromScheduler, listStoryBatches, listCopioni } from '@/services/archiveService';
-import type { ArchiveRow, ExtraRow } from '@/services/archiveService';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Archive, BookImage, CheckCircle2, Clock, Copy, Eye, Trash2, Loader2, RefreshCw, Undo2, Video } from 'lucide-react';
+import { listArchive, deleteArchived, markPublished, markUnpublished, syncPublishedFromScheduler, listStoryBatches, listCopioni, miniatureCaroselli, slideDelCarosello } from '@/services/archiveService';
+import type { ArchiveRow, ExtraRow, CaroselloProdotto } from '@/services/archiveService';
 import { useToast } from '@/hooks/use-toast';
+import { ToastAction } from '@/components/ui/toast';
+import { useAzioneConAnnulla } from '@/hooks/useAzioneConAnnulla';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import CopioneView from '@/components/virali/CopioneView';
 
@@ -65,6 +67,14 @@ const ArchivePage: React.FC = () => {
   const [rows, setRows] = useState<ArchiveRow[]>([]);
   const [extraRows, setExtraRows] = useState<ExtraRow[]>([]);
   const [aperto, setAperto] = useState<ExtraRow | null>(null);
+  // Post e caroselli: «Apri» mostra testo intero e slide.
+  const [apertoContenuto, setApertoContenuto] = useState<ArchiveRow | null>(null);
+  const [slideAperte, setSlideAperte] = useState<string[]>([]);
+  // Prima slide dei caroselli (le immagini stanno in produced_carousels).
+  const [miniature, setMiniature] = useState<Record<string, { prodotto: CaroselloProdotto; miniatura: string }>>({});
+  const conAnnulla = useAzioneConAnnulla();
+  // Contenuti eliminati da meno di 10 secondi: non tornano se la lista si ricarica.
+  const inEliminazione = useRef<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
@@ -72,7 +82,12 @@ const ArchivePage: React.FC = () => {
     setLoading(true);
     if (s === 'storie') setExtraRows(await listStoryBatches());
     else if (s === 'copioni') setExtraRows(await listCopioni());
-    else setRows(await listArchive(s === 'pubblicato'));
+    else {
+      const lista = (await listArchive(s === 'pubblicato')).filter((r) => !inEliminazione.current.has(r.id));
+      setRows(lista);
+      // Le miniature arrivano dopo: la lista si vede subito.
+      miniatureCaroselli(lista).then(setMiniature).catch(() => setMiniature({}));
+    }
     setLoading(false);
   }, []);
 
@@ -91,6 +106,15 @@ const ArchivePage: React.FC = () => {
     toast({ title: moved > 0 ? 'Spostati in Pubblicato: ' + moved : 'Archivio già aggiornato' });
   };
 
+  // «Riporta in Non pubblicato»: annulla «Segna pubblicato» (note revisione v4).
+  const handleUnpublish = async (row: ArchiveRow) => {
+    const ok = await markUnpublished(row.id);
+    toast(ok
+      ? { title: 'Riportato in Non pubblicato' }
+      : { title: 'Non riesco a spostarlo', description: 'Riprova tra poco.', variant: 'destructive' });
+    load(scheda);
+  };
+
   const handlePublishFlag = async (row: ArchiveRow) => {
     await markPublished({
       id: row.id,
@@ -98,18 +122,49 @@ const ArchivePage: React.FC = () => {
       contentText: row.content_text,
       kind: (row.post_type as any) || 'post',
     });
-    toast({ title: 'Spostato in Pubblicato' });
+    toast({
+      title: 'Spostato in Pubblicato',
+      description: 'Se era uno sbaglio puoi annullare, o riportarlo indietro dalla scheda Pubblicato.',
+      duration: 10_000,
+      action: <ToastAction altText="Annulla" onClick={() => handleUnpublish(row)}>Annulla</ToastAction>,
+    });
     load(scheda);
   };
 
-  const handleDelete = async (row: ArchiveRow) => {
-    const ok = await deleteArchived(row.id);
-    if (ok) {
-      toast({ title: 'Eliminato' });
-      load(scheda);
-    } else {
-      toast({ title: 'Eliminazione non riuscita', variant: 'destructive' });
-    }
+  // Elimina: la card sparisce subito, il contenuto si elimina davvero dopo
+  // 10 secondi; «Annulla» nel messaggio lo rimette al suo posto.
+  const handleDelete = (row: ArchiveRow) => {
+    const posto = rows.findIndex((r) => r.id === row.id);
+    setRows((prev) => prev.filter((r) => r.id !== row.id));
+    inEliminazione.current.add(row.id);
+    conAnnulla({
+      titolo: 'Eliminato',
+      esegui: async () => {
+        const ok = await deleteArchived(row.id);
+        inEliminazione.current.delete(row.id);
+        if (!ok) {
+          toast({ title: 'Eliminazione non riuscita', description: 'Il contenuto è ancora in archivio. Riprova tra poco.', variant: 'destructive' });
+          load(scheda);
+        }
+      },
+      ripristina: () => { inEliminazione.current.delete(row.id); setRows((prev) => {
+        if (prev.some((r) => r.id === row.id)) return prev;
+        const n = [...prev];
+        n.splice(Math.max(0, Math.min(posto, n.length)), 0, row);
+        return n;
+      }); },
+    });
+  };
+
+  const apriContenuto = async (row: ArchiveRow) => {
+    setApertoContenuto(row);
+    setSlideAperte([]);
+    const salvate = (Array.isArray(row.images) ? row.images : [])
+      .map((x: any) => (typeof x === 'string' ? x : x?.url))
+      .filter((x: unknown): x is string => typeof x === 'string' && x.length > 8);
+    if (salvate.length) { setSlideAperte(salvate); return; }
+    const m = miniature[row.id];
+    if (m) setSlideAperte(await slideDelCarosello(m.prodotto));
   };
 
   const handleCopy = async (row: { content_text?: string; text?: string }) => {
@@ -252,7 +307,7 @@ const ArchivePage: React.FC = () => {
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(285px, 1fr))', gap: 16 }}>
           {rows.map((row) => {
-            const img = firstImage(row.images);
+            const img = firstImage(row.images) || miniature[row.id]?.miniatura || null;
             return (
               <div
                 key={row.id}
@@ -266,7 +321,9 @@ const ArchivePage: React.FC = () => {
                 }}
               >
                 {img && (
-                  <img src={img} alt="" style={{ width: '100%', height: 152, objectFit: 'cover', display: 'block' }} />
+                  <button type="button" onClick={() => apriContenuto(row)} aria-label={`Apri «${row.title}»`} style={{ padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', display: 'block' }}>
+                    <img src={img} alt="" style={{ width: '100%', height: 152, objectFit: 'cover', display: 'block' }} />
+                  </button>
                 )}
                 <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -298,10 +355,20 @@ const ArchivePage: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'flex', gap: 6, marginTop: 'auto', paddingTop: 8, flexWrap: 'wrap' }}>
+                    <button onClick={() => apriContenuto(row)} style={smallBtn}>
+                      <Eye style={{ width: 13, height: 13 }} />
+                      Apri
+                    </button>
                     <button onClick={() => handleCopy(row)} style={smallBtn}>
                       <Copy style={{ width: 13, height: 13 }} />
                       Copia
                     </button>
+                    {row.is_published && (
+                      <button onClick={() => handleUnpublish(row)} style={smallBtn} title="Riporta in Non pubblicato">
+                        <Undo2 style={{ width: 13, height: 13 }} />
+                        Riporta in Non pubblicato
+                      </button>
+                    )}
                     {!row.is_published && (
                       <button
                         onClick={() => handlePublishFlag(row)}
@@ -311,8 +378,8 @@ const ArchivePage: React.FC = () => {
                         Segna pubblicato
                       </button>
                     )}
-                    <button onClick={() => handleDelete(row)} style={{ ...smallBtn, marginLeft: 'auto' }}>
-                      <Trash2 style={{ width: 13, height: 13 }} />
+                    <button onClick={() => handleDelete(row)} style={{ ...smallBtn, marginLeft: 'auto' }} aria-label={`Elimina «${row.title}»`} title="Elimina">
+                      <Trash2 style={{ width: 13, height: 13 }} aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -321,6 +388,24 @@ const ArchivePage: React.FC = () => {
           })}
         </div>
       )}
+
+      <Dialog open={!!apertoContenuto} onOpenChange={(o) => { if (!o) { setApertoContenuto(null); setSlideAperte([]); } }}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{apertoContenuto?.title}</DialogTitle>
+          </DialogHeader>
+          {slideAperte.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 8 }}>
+              {slideAperte.map((u, i) => (
+                <a key={u} href={u} target="_blank" rel="noopener noreferrer" aria-label={`Slide ${i + 1} a grandezza piena`}>
+                  <img src={u} alt={`Slide ${i + 1}`} style={{ width: '100%', borderRadius: 8, border: '1px solid var(--line)', display: 'block' }} />
+                </a>
+              ))}
+            </div>
+          )}
+          <div style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{apertoContenuto?.content_text}</div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!aperto} onOpenChange={(o) => { if (!o) setAperto(null); }}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
