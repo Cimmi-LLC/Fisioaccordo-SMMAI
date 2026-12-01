@@ -12,10 +12,16 @@ const RIFERIMENTO = [
 ];
 
 describe('parole e tempi', () => {
-  it('a 2,5 parole al secondo: 45 secondi sono al massimo 113 parole', () => {
-    expect(parolePerDurata(45)).toEqual({ min: 96, max: 113 });
-    expect(parolePerDurata(30).max).toBe(75);
-    expect(parolePerDurata(60).max).toBe(150);
+  it('a 2,5 parole al secondo: si punta a 75, 112 e 150 parole, con poco margine', () => {
+    expect(parolePerDurata(30).obiettivo).toBe(75);
+    expect(parolePerDurata(45).obiettivo).toBe(112);
+    expect(parolePerDurata(60).obiettivo).toBe(150);
+    // Prima il minimo era l'85% del massimo e gli script uscivano corti del 5-20%.
+    for (const d of [30, 45, 60]) {
+      const p = parolePerDurata(d);
+      expect(p.min).toBeGreaterThanOrEqual(Math.round(p.obiettivo * 0.92));
+      expect(p.max).toBeLessThanOrEqual(Math.round(p.obiettivo * 1.06));
+    }
   });
 
   it('conta le parole senza contare la punteggiatura staccata', () => {
