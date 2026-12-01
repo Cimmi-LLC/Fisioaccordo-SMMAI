@@ -77,3 +77,16 @@ describe('fotoMisura', () => {
     expect(avvisoFotoPiccola(2000, 1500)).toBeNull();
   });
 });
+
+import { costoStimato, inEuro } from '../costiImmagini';
+
+describe('costiImmagini', () => {
+  it('stima il costo prima di generare', () => {
+    expect(costoStimato('nano-2', 6)).toMatchObject({ crediti: 6, euro: 0.6, testo: '6 immagini × 0,10 € = 0,60 €' });
+    expect(costoStimato('nano-pro', 1).testo).toBe('1 immagine × 0,30 € = 0,30 €');
+    expect(costoStimato('gpt-2', 6).euro).toBe(3);
+    expect(costoStimato('stock', 6).testo).toBe('Gratis');
+    expect(costoStimato(undefined, 2).crediti).toBe(2);
+    expect(inEuro(0.5)).toBe('0,50 €');
+  });
+});
