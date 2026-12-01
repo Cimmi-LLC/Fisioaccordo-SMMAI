@@ -1,13 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
-import { ChevronLeft, ChevronRight, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, Upload } from 'lucide-react';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import PublishVideoDialog from '@/components/social/PublishVideoDialog';
 import ReelScriptPreview from '@/components/reel/ReelScriptPreview';
-import { useReelScript } from '@/hooks/useReelScript';
+import { useReelScript, type FaseReel } from '@/hooks/useReelScript';
+import { stimaTempoLotto } from '@/lib/brand/copioneReel';
 import type { ReelScript } from '@/types/reel';
 
 const QTY_OPTIONS = [1, 2, 5, 10] as const;
+
+/** Cosa sta facendo l'app, detto a chi aspetta. */
+function testoFase(fase: FaseReel, done: number, total: number): string {
+  if (fase === 'angoli') return `Scelgo ${total} angoli diversi sul tema…`;
+  if (fase === 'doppioni') return 'Riscrivo gli script troppo simili…';
+  if (fase === 'salvataggio') return 'Salvo in Archivio…';
+  return total > 1 ? `${done}/${total} script…` : 'Scrivo lo script…';
+}
 
 /** Caption dello script + hashtag, con gli a capo veri (l'AI a volte scrive «\\n»). */
 function captionDaScript(s: ReelScript): string {
@@ -23,7 +36,10 @@ const ReelPage = () => {
   // Durata dello script: 45 secondi di partenza (60 fissi erano lunghi per il format).
   const [durata, setDurata] = useState<30 | 45 | 60>(45);
   const [activeIndex, setActiveIndex] = useState(0);
-  const { scripts, generating, progress, generateScripts, copyScript, copyCaption } = useReelScript();
+  const {
+    scripts, generating, progress, fase, avvisi, domandaTema, confermaTema, annullaTema,
+    generateScripts, copyScript, copyCaption,
+  } = useReelScript();
   const [publishOpen, setPublishOpen] = useState(false);
   const activeScript = scripts[activeIndex];
 
@@ -82,10 +98,11 @@ const ReelPage = () => {
         {/* Input */}
         <Card className="panel-card" data-tour="reel-input">
           <CardContent style={{ padding: '24px' }}>
-            <label className="block text-[13px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
+            <label htmlFor="reel-tema" className="block text-[13px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
               Di cosa vuoi parlare nel reel?
             </label>
             <textarea
+              id="reel-tema"
               value={topic}
               onChange={e => setTopic(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && topic.trim()) { e.preventDefault(); handleGenerate(); } }}
@@ -103,16 +120,18 @@ const ReelPage = () => {
 
             {/* Durata */}
             <div className="mt-4">
-              <label className="block text-[12px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
+              <p id="reel-durata" className="block text-[12px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
                 Quanto deve durare?
-              </label>
-              <div className="grid grid-cols-3 gap-2">
+              </p>
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-labelledby="reel-durata">
                 {([30, 45, 60] as const).map(sec => {
                   const isActive = durata === sec;
                   return (
                     <button
                       key={sec}
                       type="button"
+                      role="radio"
+                      aria-checked={isActive}
                       onClick={() => setDurata(sec)}
                       disabled={generating}
                       className="text-[13px] font-black py-2.5 rounded-lg transition-all disabled:opacity-50"
@@ -132,16 +151,19 @@ const ReelPage = () => {
 
             {/* Quantity selector */}
             <div className="mt-4" data-tour="reel-quantity">
-              <label className="block text-[12px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
+              <p id="reel-quanti" className="block text-[12px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
                 Quanti script generare?
-              </label>
-              <div className="grid grid-cols-4 gap-2">
+              </p>
+              <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-labelledby="reel-quanti">
                 {QTY_OPTIONS.map(n => {
                   const isActive = qty === n;
                   return (
                     <button
                       key={n}
                       type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      aria-label={n === 1 ? '1 script' : `${n} script`}
                       onClick={() => setQty(n)}
                       disabled={generating}
                       className="text-[14px] font-black py-2.5 rounded-lg transition-all disabled:opacity-50"
@@ -157,11 +179,12 @@ const ReelPage = () => {
                   );
                 })}
               </div>
-              {qty > 1 && (
-                <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)' }}>
-                  L'AI crea {qty} script con angoli/hook diversi sullo stesso topic. Tempo: ~10s ciascuno (in parallelo).
-                </p>
-              )}
+              {/* Sempre presente, con l'altezza di due righe: scegliendo 2 script la pagina non salta più. */}
+              <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)', minHeight: 34 }} aria-live="polite">
+                {qty > 1
+                  ? `Prima scelgo ${qty} angoli diversi (gancio, gesto da provare e chiusura), poi scrivo uno script per angolo. Tempo: ${stimaTempoLotto(qty)}.`
+                  : `Uno script con gancio a domanda. Tempo: ${stimaTempoLotto(1)}.`}
+              </p>
             </div>
 
             <button
@@ -171,11 +194,11 @@ const ReelPage = () => {
               style={{ backgroundColor: 'var(--rosa)', borderRadius: '12px', border: 'none', cursor: generating || !topic.trim() ? 'not-allowed' : 'pointer', letterSpacing: '0.6px' }}
             >
               {generating
-                ? <><Loader2 className="h-4 w-4 animate-spin" /> {progress.total > 1 ? `${progress.done}/${progress.total} script…` : 'Generazione in corso...'}</>
+                ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> {testoFase(fase, progress.done, progress.total)}</>
                 : <>{qty > 1 ? `Genera ${qty} Script Reel` : 'Genera Script Reel'}</>}
             </button>
             <p className="text-[11px] mt-2" style={{ color: 'var(--ink3)' }}>
-              Lo script viene personalizzato con i dati del tuo Brand Kit.
+              Lo script viene personalizzato con i dati del tuo Brand Kit e salvato in Archivio.
             </p>
           </CardContent>
         </Card>
@@ -186,20 +209,33 @@ const ReelPage = () => {
             <Card className="panel-card">
               <CardContent style={{ padding: '24px' }}>
                 <div className="py-12 text-center">
-                  <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" style={{ color: 'var(--viola)' }} />
-                  <p className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>
-                    Sto scrivendo {progress.total > 1 ? `${progress.total} script...` : 'il tuo script...'} (da 30 secondi a un minuto e mezzo)
+                  <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" style={{ color: 'var(--viola)' }} aria-hidden="true" />
+                  <p className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }} role="status">
+                    {testoFase(fase, progress.done, progress.total)}
                   </p>
-                  {progress.total > 1 && (
-                    <p className="text-[11px] mt-2" style={{ color: 'var(--ink3)' }}>
-                      {progress.done}/{progress.total} completati
-                    </p>
-                  )}
+                  <p className="text-[11px] mt-2" style={{ color: 'var(--ink3)', minHeight: 16 }}>
+                    Ci vuole {stimaTempoLotto(progress.total)}.
+                    {progress.total > 1 && fase === 'script' ? ` ${progress.done}/${progress.total} completati.` : ''}
+                  </p>
                 </div>
               </CardContent>
             </Card>
           ) : scripts.length > 0 ? (
             <>
+              {avvisi.length > 0 && (
+                <div
+                  role="alert"
+                  className="rounded-xl p-3 text-left"
+                  style={{ backgroundColor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.45)', color: 'var(--ink)' }}
+                >
+                  {avvisi.map((a, i) => (
+                    <p key={i} className="text-[12px] flex gap-2" style={{ marginTop: i ? 6 : 0 }}>
+                      <AlertTriangle className="h-4 w-4 flex-shrink-0" style={{ color: '#B45309' }} aria-hidden="true" />
+                      <span>{a}</span>
+                    </p>
+                  ))}
+                </div>
+              )}
               {scripts.length > 1 && (
                 <div className="flex items-center justify-between gap-2 px-1">
                   {/* Prev arrow */}
@@ -235,6 +271,7 @@ const ReelPage = () => {
                             cursor: 'pointer',
                           }}
                           aria-label={`Script ${i + 1}`}
+                          aria-current={isActive ? 'true' : undefined}
                         >
                           {i + 1}
                         </button>
@@ -290,6 +327,21 @@ const ReelPage = () => {
           )}
         </div>
       </div>
+      <AlertDialog open={!!domandaTema} onOpenChange={(o) => { if (!o) annullaTema(); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Il tema c'entra col tuo lavoro?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {domandaTema?.messaggio || 'Questo tema non sembra legato al tuo lavoro: vuoi generarlo lo stesso?'}
+              {domandaTema?.topic ? ` Tema: «${domandaTema.topic}».` : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>No, cambio tema</AlertDialogCancel>
+            <AlertDialogAction onClick={confermaTema}>Sì, generalo</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

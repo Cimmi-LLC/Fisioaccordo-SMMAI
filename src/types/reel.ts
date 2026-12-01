@@ -18,6 +18,16 @@ export interface ReelScript {
   da_rivedere?: string[];
   /** Tipo di gancio usato (Domanda, Lista, Esperienza…): con più script cambia per ognuno. */
   tipo_gancio?: string;
+  /** L'angolo scelto per questo script nel lotto (una riga). */
+  angolo?: string;
+  /** Avvisi da mostrare in testa (tema promozionale, fatti dello studio da compilare). */
+  avvisi?: string[];
+}
+
+/** Risposta della funzione quando chiede una conferma prima di generare. */
+export interface DomandaReel {
+  codice: 'TEMA_FUORI_MESTIERE';
+  messaggio: string;
 }
 
 export const SECTION_COLORS: Record<string, string> = {

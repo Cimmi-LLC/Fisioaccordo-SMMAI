@@ -1,8 +1,23 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
-import type { ReelScript } from '@/types/reel';
+import { messaggioErrore } from '@/lib/errors';
+import { archiveContent } from '@/services/archiveService';
+import {
+  doppioneDi, doppioniNelLotto, pezziDelloScript, testoReelPerArchivio, type AngoloReel, type PezziScript,
+} from '@/lib/brand/copioneReel';
+import type { DomandaReel, ReelScript } from '@/types/reel';
+
+type Durata = 30 | 45 | 60;
+export type FaseReel = 'angoli' | 'script' | 'doppioni' | 'salvataggio' | null;
+
+interface Richiesta { topic: string; qty: number; durata: Durata }
+
+/** Pezzi da non ripetere, presi dagli angoli scelti. */
+function pezziDaAngolo(a: AngoloReel): PezziScript {
+  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '' };
+}
 
 export const useReelScript = () => {
   const { toast } = useToast();
@@ -10,70 +25,182 @@ export const useReelScript = () => {
   const [scripts, setScripts] = useState<ReelScript[]>([]);
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [fase, setFase] = useState<FaseReel>(null);
+  const [avvisi, setAvvisi] = useState<string[]>([]);
+  /** Il tema non sembra del mestiere: si aspetta la conferma di chi scrive. */
+  const [domandaTema, setDomandaTema] = useState<(DomandaReel & Richiesta) | null>(null);
+  const ultimaRichiesta = useRef<Richiesta | null>(null);
 
-  const generateScripts = useCallback(async (topic: string, qty: number = 1, durata: 30 | 45 | 60 = 45) => {
+  const generateScripts = useCallback(async (topic: string, qty: number = 1, durata: Durata = 45, opz: { confermaTema?: boolean } = {}) => {
     if (!topic.trim()) {
-      toast({ title: 'Inserisci un argomento', variant: 'destructive' });
+      toast({ title: 'Scrivi un argomento', variant: 'destructive' });
       return;
     }
+    const tema = topic.trim();
     const count = Math.max(1, Math.min(10, qty));
+    ultimaRichiesta.current = { topic: tema, qty: count, durata };
+    const confermaTema = opz.confermaTema === true;
     setGenerating(true);
     setScripts([]);
+    setAvvisi([]);
+    setDomandaTema(null);
     setProgress({ done: 0, total: count });
-    try {
-      // N chiamate in parallelo: ognuna sa il suo numero e il server le dà
-      // un tipo di gancio diverso (lista, errore, esperienza, curiosità…).
-      // Prima il numero finiva dentro il tema e ogni script usciva uguale.
-      const promises = Array.from({ length: count }, (_, i) => {
-        return supabase.functions.invoke('generate-reel-script', {
-          body: { topic: topic.trim(), brandId: activeBrandId, durata, variante: i, totale: count },
-        }).then(({ data, error }) => {
-          setProgress(p => ({ ...p, done: p.done + 1 }));
-          if (error) throw new Error(error.message);
-          if (data?.error) throw new Error(data.error);
-          return data as ReelScript;
-        });
+
+    const chiama = async (body: Record<string, unknown>) => {
+      const { data, error } = await supabase.functions.invoke('generate-reel-script', {
+        body: { topic: tema, brandId: activeBrandId, durata, ...body },
       });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      return data;
+    };
+
+    try {
+      // 1. Con più script si scelgono prima gli angoli, tutti insieme (come i
+      // post multipli): ogni script ha la sua idea, il suo gancio, la sua
+      // azione e la sua parola della CTA. Prima cinque su cinque erano uguali.
+      let angoli: AngoloReel[] = [];
+      let avvisiLotto: string[] = [];
+      if (count > 1) {
+        setFase('angoli');
+        try {
+          const r = await chiama({ fase: 'angoli', totale: count, confermaTema });
+          if (r?.codice === 'TEMA_FUORI_MESTIERE') {
+            setDomandaTema({ ...(r as DomandaReel), topic: tema, qty: count, durata });
+            return;
+          }
+          angoli = Array.isArray(r?.angoli) ? r.angoli : [];
+          avvisiLotto = Array.isArray(r?.avvisi) ? r.avvisi : [];
+        } catch (e) {
+          // Senza angoli si va avanti come prima (tipo di gancio a rotazione).
+          console.warn('[reel] angoli non scelti:', e);
+        }
+      }
+
+      // 2. Uno script per angolo, in parallelo: ognuno sa cosa usano gli altri.
+      setFase('script');
+      const altriDi = (i: number) => angoli.filter((_, j) => j !== i).map(pezziDaAngolo);
+      const promises = Array.from({ length: count }, (_, i) => chiama({
+        variante: i,
+        totale: count,
+        angolo: angoli[i],
+        altri: angoli[i] ? altriDi(i) : [],
+        // Il tema l'ha già controllato la scelta degli angoli.
+        confermaTema: confermaTema || angoli.length > 0,
+      }).then((data) => {
+        setProgress((p) => ({ ...p, done: p.done + 1 }));
+        return data as ReelScript | DomandaReel;
+      }));
       const results = await Promise.allSettled(promises);
-      const succeeded = results
-        .filter((r): r is PromiseFulfilledResult<ReelScript> => r.status === 'fulfilled')
-        .map(r => r.value);
-      if (succeeded.length === 0) throw new Error('Nessuno script generato');
-      setScripts(succeeded);
+      const domanda = results.find((r): r is PromiseFulfilledResult<DomandaReel> =>
+        r.status === 'fulfilled' && (r.value as DomandaReel)?.codice === 'TEMA_FUORI_MESTIERE');
+      if (domanda) {
+        setDomandaTema({ ...domanda.value, topic: tema, qty: count, durata });
+        return;
+      }
+      const lotto = results
+        .map((r, i) => (r.status === 'fulfilled' ? { i, s: r.value as ReelScript } : null))
+        .filter((x): x is { i: number; s: ReelScript } => !!x && Array.isArray(x.s?.sezioni));
+      if (lotto.length === 0) {
+        const primo = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+        throw primo?.reason ?? new Error('Nessuno script generato');
+      }
+
+      // 3. Controllo dopo: se due script hanno gancio, azione o chiusura quasi
+      // uguali, quello che viene dopo si riscrive una volta.
+      const doppi = doppioniNelLotto(lotto.map((x) => pezziDelloScript(x.s.sezioni)));
+      if (doppi.length > 0) {
+        setFase('doppioni');
+        await Promise.all(doppi.map(async ({ indice }) => {
+          const altri = lotto.filter((_, k) => k !== indice).map((x) => pezziDelloScript(x.s.sezioni));
+          try {
+            const nuovo = await chiama({
+              variante: lotto[indice].i,
+              totale: count,
+              angolo: angoli[lotto[indice].i],
+              altri,
+              confermaTema: true,
+              rifai: true,
+            }) as ReelScript;
+            if (Array.isArray(nuovo?.sezioni) && doppioneDi(pezziDelloScript(nuovo.sezioni), altri).length === 0) {
+              lotto[indice] = { ...lotto[indice], s: nuovo };
+            }
+          } catch (e) {
+            console.warn('[reel] riscrittura del doppione non riuscita:', e);
+          }
+        }));
+      }
+
+      const finiti = lotto.map((x) => x.s);
+      setScripts(finiti);
+      setAvvisi([...new Set([...avvisiLotto, ...finiti.flatMap((s) => s.avvisi || [])])]);
+
+      // 4. Si salvano in Archivio (scheda «Non pubblicato», etichetta Reel):
+      // prima cambiando pagina si perdevano.
+      setFase('salvataggio');
+      const salvati = await Promise.all(finiti.map((s) => archiveContent({
+        kind: 'reel',
+        title: s.titolo_reel || tema,
+        topic: tema,
+        contentText: testoReelPerArchivio(s),
+      })));
+      const nonSalvati = salvati.filter((id) => !id).length;
+
+      const falliti = count - finiti.length;
       toast({
-        title: succeeded.length === 1 ? 'Script generato!' : `${succeeded.length} script generati!`,
-        description: succeeded.length < count ? `${count - succeeded.length} falliti, riprova per più varietà` : undefined,
+        title: finiti.length === 1 ? 'Script pronto' : `${finiti.length} script pronti`,
+        description: [
+          nonSalvati === 0 ? 'Li ritrovi anche in Archivio.' : 'Non sono riuscito a salvarli in Archivio: copiali prima di cambiare pagina.',
+          falliti > 0 ? `${falliti} non sono usciti: riprova per averne altri.` : '',
+        ].filter(Boolean).join(' '),
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Errore';
-      toast({ title: 'Errore', description: msg, variant: 'destructive' });
+      toast({ title: 'Script non generati', description: messaggioErrore(err), variant: 'destructive' });
     } finally {
       setGenerating(false);
+      setFase(null);
     }
   }, [toast, activeBrandId]);
+
+  /** Il tema fuori mestiere va bene lo stesso: si genera. */
+  const confermaTema = useCallback(() => {
+    const d = domandaTema;
+    setDomandaTema(null);
+    if (d) generateScripts(d.topic, d.qty, d.durata, { confermaTema: true });
+  }, [domandaTema, generateScripts]);
+
+  const annullaTema = useCallback(() => setDomandaTema(null), []);
 
   // Backwards-compat alias (single script)
   const generateScript = useCallback(async (topic: string) => {
     await generateScripts(topic, 1);
   }, [generateScripts]);
 
-  const copyScript = useCallback((index: number = 0) => {
+  const copyScript = useCallback(async (index: number = 0) => {
     const s = scripts[index];
     if (!s) return;
     // Copione da registrare: parlato e, sotto ogni pezzo, il testo a schermo.
     const testo = (s.sezioni || []).some(x => x.testo_a_schermo)
       ? s.sezioni.map(x => `${x.testo}${x.testo_a_schermo ? `\n[A SCHERMO: ${x.testo_a_schermo}]` : ''}`).join('\n\n')
       : s.script_completo;
-    navigator.clipboard.writeText(testo);
-    toast({ title: 'Script copiato!' });
+    try {
+      await navigator.clipboard.writeText(testo);
+      toast({ title: 'Script copiato' });
+    } catch (e) {
+      toast({ title: 'Copia non riuscita', description: messaggioErrore(e), variant: 'destructive' });
+    }
   }, [scripts, toast]);
 
-  const copyCaption = useCallback((index: number = 0) => {
+  const copyCaption = useCallback(async (index: number = 0) => {
     const s = scripts[index];
     if (!s) return;
     const text = s.caption_instagram + '\n\n' + s.hashtag_suggeriti.map(h => '#' + h.replace(/^#+/, '').toLowerCase()).join(' ');
-    navigator.clipboard.writeText(text);
-    toast({ title: 'Caption copiata!' });
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: 'Caption copiata' });
+    } catch (e) {
+      toast({ title: 'Copia non riuscita', description: messaggioErrore(e), variant: 'destructive' });
+    }
   }, [scripts, toast]);
 
   return {
@@ -81,6 +208,11 @@ export const useReelScript = () => {
     script: scripts[0] || null,  // backwards-compat
     generating,
     progress,
+    fase,
+    avvisi,
+    domandaTema,
+    confermaTema,
+    annullaTema,
     generateScript,
     generateScripts,
     copyScript,
