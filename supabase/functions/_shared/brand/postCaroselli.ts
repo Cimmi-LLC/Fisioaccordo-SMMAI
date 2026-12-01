@@ -171,21 +171,27 @@ export type CopiaConCta = { slides?: SlideCopia[]; caption_instagram?: unknown; 
 /**
  * Una sola CTA per contenuto (note revisione v4: slide finale con «Chiamaci…»
  * e «Commenta…» insieme). Il pulsante della slide finale e la caption portano
- * la CTA decisa; le altre frasi d'invito si tolgono. Restituisce una copia.
+ * la CTA decisa; le altre frasi d'invito si tolgono. In un avviso di servizio
+ * (`togliInviti` false) le frasi su come prenotare restano: sono l'avviso.
+ * Restituisce una copia.
  */
-export function unaSolaCta<T extends CopiaConCta>(c: T, cta: CtaDecisa): T {
+export function unaSolaCta<T extends CopiaConCta>(c: T, cta: CtaDecisa, togliInviti = true): T {
   const slides = Array.isArray(c.slides) ? c.slides.map((s) => ({ ...s })) : [];
   if (slides.length > 1) {
     const ultima = slides[slides.length - 1];
     ultima.bottone_cta = cta.bottone;
     const testo = typeof ultima.testo_cta === 'string' ? ultima.testo_cta : '';
-    ultima.testo_cta = senzaInviti(testo);
+    ultima.testo_cta = togliInviti ? senzaInviti(testo) : testo;
   }
   let caption = typeof c.caption_instagram === 'string' ? c.caption_instagram : '';
   if (caption) {
-    const paragrafi = caption.split(/\n{2,}/);
-    const puliti = paragrafi.map((p, i) => (i === 0 ? p : senzaInviti(p))).filter((p) => p.trim());
-    caption = [...puliti, cta.frase].join('\n\n');
+    if (togliInviti) {
+      const paragrafi = caption.split(/\n{2,}/);
+      const puliti = paragrafi.map((p, i) => (i === 0 ? p : senzaInviti(p))).filter((p) => p.trim());
+      caption = [...puliti, cta.frase].join('\n\n');
+    } else if (!senzaAccenti(caption).includes(senzaAccenti(cta.bottone))) {
+      caption = `${caption.trim()}\n\n${cta.frase}`;
+    }
   }
   return { ...c, slides, caption_instagram: caption, cta_finale: cta.bottone };
 }

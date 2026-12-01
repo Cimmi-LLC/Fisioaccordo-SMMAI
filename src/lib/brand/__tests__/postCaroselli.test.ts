@@ -70,6 +70,14 @@ describe('una sola CTA', () => {
     expect(ctaDecisa({ parola: 'X', persona: 'noi', avviso: true, ctaKit: [] }).bottone).toBe('Scrivici in direct per prenotare');
   });
 
+  it('avviso di servizio: le frasi su come prenotare restano', () => {
+    const cta = ctaDecisa({ parola: 'X', persona: 'noi', avviso: true, ctaKit: ['Scrivici su WhatsApp'] });
+    const out = unaSolaCta({ slides: [{ tipo: 'cover' }, { tipo: 'cta', testo_cta: 'Per gennaio prenota da ora.' }], caption_instagram: 'Chiusi per le feste.\n\nPer gennaio prenota già da ora.' }, cta, false);
+    expect(out.slides![1].testo_cta).toBe('Per gennaio prenota da ora.');
+    expect(out.slides![1].bottone_cta).toBe('Scrivici su WhatsApp');
+    expect(out.caption_instagram).toBe('Chiusi per le feste.\n\nPer gennaio prenota già da ora.\n\nScrivici su WhatsApp.');
+  });
+
   it('senzaInviti tiene le frasi senza invito', () => {
     expect(senzaInviti('Prima frase. Scrivici in direct. Ultima frase.')).toBe('Prima frase. Ultima frase.');
   });
