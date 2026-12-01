@@ -178,6 +178,40 @@ export function autotestSenzaCautela(testo: string): Voce[] {
   }];
 }
 
+// ── Cause mediche escluse: «non è l'orecchio», «la pressione non c'entra» ──
+//
+// Prova dal vivo del 01/12/2026 sul brand di test (cervicale e vertigini): un
+// carosello sulle vertigini al risveglio apriva con «Ti gira la testa appena
+// sveglio? Non è l'orecchio» e diceva «in molti casi, l'orecchio non c'entra
+// nulla». Le vertigini quando ci si alza dal letto vengono spesso proprio
+// dall'orecchio interno o dalla pressione: un fisioterapista non le può
+// escludere in un post. Si dice che il collo può essere una delle cause.
+
+const ORGANI_E_DIAGNOSI = String.raw`(?:orecchi\p{L}*|labirint\p{L}*|otolit\p{L}*|pression\p{L}*|cuore|circolazion\p{L}*|cervell\p{L}*|vista|occhi|tiroid\p{L}*|erni\p{L}*|disc[oh]\p{L}*|artros\p{L}*|artrit\p{L}*|nerv[oi]|stomac\p{L}*|intestin\p{L}*|ormon\p{L}*|reflusso|sinusit\p{L}*|emicrani\p{L}*)`;
+const ARTICOLO = String.raw`(?:l'|la\s+|il\s+|lo\s+|i\s+|le\s+|gli\s+|un\s+|una\s+|un'|colpa\s+(?:dell'|della\s+|del\s+|dello\s+|dei\s+|delle\s+|degli\s+))?`;
+const CAUSE_ESCLUSE = new RegExp(
+  String.raw`(?:^|[^\p{L}])non\s+(?:è|sono|dipende\s+(?:da|dal|dalla|dall'|dai|dalle|dagli))\s+${ARTICOLO}${ORGANI_E_DIAGNOSI}`
+  + String.raw`|(?:^|[^\p{L}])${ARTICOLO}${ORGANI_E_DIAGNOSI}\s+non\s+c'entra(?:no)?`
+  + String.raw`|(?:^|[^\p{L}])non\s+c'entra(?:no)?\s+(?:nulla|niente|per\s+niente)?\s*${ARTICOLO}${ORGANI_E_DIAGNOSI}`
+  + String.raw`|(?:^|[^\p{L}])non\s+(?:serve|servono|ti\s+serve|c'è\s+bisogno\s+di)\s+(?:andare\s+)?(?:dal|da\s+un[o']?|il|un[o']?|l')?\s*(?:medic\p{L}*|otorin\p{L}*|neurolog\p{L}*|cardiolog\p{L}*|esam\p{L}*|risonanz\p{L}*|lastr\p{L}*)`,
+  'giu',
+);
+
+/**
+ * Frasi che escludono una causa medica di un sintomo: «non è l'orecchio»,
+ * «l'orecchio non c'entra», «non serve il medico». «Non è solo l'orecchio»
+ * passa: allarga le cause, non ne esclude.
+ */
+export function causeEscluse(testo: string): Voce[] {
+  const t = String(testo || '');
+  return trova(t, CAUSE_ESCLUSE).map(({ frase, parole }) => ({
+    tipo: 'cautela' as const,
+    frase,
+    perche: `Esclude una causa medica («${parole.replace(/^[^\p{L}]+/u, '')}»): un sintomo può avere più cause e quelle mediche le esclude il medico, non un post.`,
+    proposta: 'Di\' che il collo (o la zona che tratti) può essere una delle cause, da valutare in visita, e che le altre le esclude il medico.',
+  }));
+}
+
 /** Aggiunge la frase di cautela in fondo se il testo ne ha bisogno e non ce l'ha. */
 export function conCautela(testo: string): string {
   const t = String(testo || '').trim();
@@ -364,6 +398,7 @@ export const REGOLA_SEMAFORO = `=== PROMOZIONI, CONSIGLI E CAUTELE (profilo sani
 - Mai consigli assoluti su presidi, farmaci o prescrizioni (mai «butta il collare», «smetti di prendere…»): parlane come possibilità e di' «${FRASE_CAUTELA_PRESIDI}»
 - Autotest ed esercizi su vertigini, formicolii, dolore che scende nel braccio o nella gamba: sempre con la frase «${FRASE_CAUTELA}»
 - Niente toni allarmistici («è un disastro», «ti sta rovinando»).
+- Mai escludere una causa medica di un sintomo («non è l'orecchio», «la pressione non c'entra», «non serve il medico»): di' che il collo, o la zona che tratti, può essere UNA delle cause, da valutare in visita; le altre le esclude il medico.
 - Recensioni e frasi dei pazienti: mai l'esito, il tempo o il numero di sedute («mi ha guarito in due sedute»): tieni l'esperienza, togli l'esito.
 - Formato «prima e dopo»: non si usa; al suo posto «cosa succede in visita».`;
 
@@ -451,7 +486,7 @@ export function semaforo(testo: string, opz: OpzioniSemaforo): RigaSemaforo[] {
   const fatti: Voce[] = [...anniSbagliati(t, opz.oggi)];
   if (opz.fonti !== undefined) fatti.push(...fattiNonNelKit(t, opz.fonti));
 
-  const cautele: Voce[] = opz.sanitario ? [...autotestSenzaCautela(t), ...consigliAssoluti(t)] : [];
+  const cautele: Voce[] = opz.sanitario ? [...autotestSenzaCautela(t), ...consigliAssoluti(t), ...causeEscluse(t)] : [];
   const gia = opz.nuovo && opz.ultimi?.length ? giaDetto(opz.nuovo, opz.ultimi) : [];
   const foto = opz.foto || [];
 
@@ -467,8 +502,20 @@ export function semaforo(testo: string, opz: OpzioniSemaforo): RigaSemaforo[] {
 /** Le voci gialle come frasi pronte, per i riquadri «Da rivedere» che già esistono. */
 export function avvisiSemaforo(testo: string, opz: OpzioniSemaforo): string[] {
   const out: string[] = [];
+  // Stesso motivo su una frase che contiene l'altra, una volta sola: «Commenta
+  // PACCHETTO» nella slide e «Commenta PACCHETTO e ti rispondo sul tuo caso»
+  // nella caption davano due avvisi uguali (prova dal vivo del 01/12/2026).
+  const viste = new Map<string, string[]>();
+  const piana = (s: string) => s.toLocaleLowerCase('it').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   for (const r of semaforo(testo, opz)) {
-    for (const v of r.voci) out.push(`${r.nome}: ${v.perche}${v.frase && !v.perche.includes(v.frase) ? ` «${v.frase}»` : ''}${v.proposta ? ` → ${v.proposta}` : ''}`);
+    for (const v of r.voci) {
+      const k = `${r.nome}|${v.perche}`;
+      const f = piana(v.frase || '');
+      const prima = viste.get(k) || [];
+      if (prima.some((p) => p.includes(f) || f.includes(p))) continue;
+      viste.set(k, [...prima, f]);
+      out.push(`${r.nome}: ${v.perche}${v.frase && !v.perche.includes(v.frase) ? ` «${v.frase}»` : ''}${v.proposta ? ` → ${v.proposta}` : ''}`);
+    }
   }
   return [...new Set(out)];
 }

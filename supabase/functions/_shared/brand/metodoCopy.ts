@@ -174,7 +174,7 @@ export function regoleMetodo(c: ContestoMetodo): string {
     ? `Parli al titolare o al professionista (${c.lettori}): i suoi problemi sono tempo, soldi, agenda, collaboratori, pazienti persi. Mai consigli di salute ai pazienti.`
     : `Parli alla persona che ha il problema (${c.lettori}), con il tu: sintomi, giornata, cosa non riesce più a fare. Mai al professionista, mai parole come marketing, fatturato, posizionamento.`;
   const terapista = c.sanitario && c.pubblico === 'B2C'
-    ? `\n- Il post non deve MAI dire o far capire che si può fare a meno del professionista o dello studio (esercizi, app o video «al posto» della terapia). Criticare una pratica va bene; il professionista resta la persona giusta a cui chiedere.\n- Linguaggio da benessere e vita quotidiana, non da cartella clinica.`
+    ? `\n- Il post non deve MAI dire o far capire che si può fare a meno del professionista o dello studio (esercizi, app o video «al posto» della terapia). Criticare una pratica va bene; il professionista resta la persona giusta a cui chiedere.\n- La contrarian take non smentisce mai una causa medica («non è l'orecchio», «la pressione non c'entra»): allarga le cause («non è solo l'orecchio: anche il collo può contare, e si valuta in visita»).\n- Linguaggio da benessere e vita quotidiana, non da cartella clinica.`
     : '';
   return `=== METODO (Short Form Academy di Kallaway): ORDINE DI LAVORO ===
 1. FORMAT per primo: il modo in cui l'informazione è organizzata (errore, lista, confronto…). Si riconosce in 3 secondi.

@@ -117,6 +117,32 @@ export function parolaChiave(...testi: Array<string | null | undefined>): string
   return 'INFO';
 }
 
+// Parole che non diventano mai la parola della CTA. Prova dal vivo del
+// 01/12/2026: il tema «Offerta Black Friday: prima visita gratis e -30% sul
+// pacchetto da 10 sedute» dava un post informativo giusto ma chiuso con
+// «Commenta PACCHETTO», che il semaforo poi segnava come promozione.
+// Fuori anche giorni, mesi e parole della scadenza: senza «pacchetto» la
+// parola più lunga di quel tema era «domenica».
+const PAROLE_PROMOZIONE = /^(?:offert\p{L}*|scont\p{L}*|gratis|gratuit\p{L}*|omaggi\p{L}*|regal\p{L}*|promo\p{L}*|pacchett\p{L}*|prezz\p{L}*|black|friday|cyber|monday|saldi|coupon|codice|imperdibil\p{L}*|scadenz\p{L}*|esclusiv\p{L}*|sedut[ae]|valid[oaie]|ultim\p{L}*|posti|limitat\p{L}*|stasera|domani|oggi|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)$/u;
+
+/**
+ * Come parolaChiave, senza le parole delle promozioni e quelle che il brand
+ * ha fra le cose da non dire (con «postura» vietata, niente «Commenta
+ * POSTURA»). Se resta solo una parola vietata, «INFO».
+ */
+export function parolaChiaveSicura(testi: Array<string | null | undefined>, vietate: unknown = []): string {
+  const frasiVietate = (Array.isArray(vietate) ? vietate : [])
+    .map((v) => paroleDi(String(v ?? '')).join(' '))
+    .filter(Boolean);
+  const pulisci = (t: string | null | undefined): string => {
+    let s = ` ${paroleDi(String(t || '')).join(' ')} `;
+    for (const f of frasiVietate) s = s.split(` ${f} `).join(' ');
+    return s.split(' ').filter((w) => w && !PAROLE_PROMOZIONE.test(w)).join(' ');
+  };
+  const parola = parolaChiave(...testi.map(pulisci));
+  return frasiVietate.includes(senzaAccenti(parola)) ? 'INFO' : parola;
+}
+
 /** La parola della CTA c'entra col tema? «SPALLA» su un carosello sul collo no. */
 export function parolaSulTema(parola: string, ...testi: Array<string | null | undefined>): boolean {
   const p = senzaAccenti(parola);

@@ -10,11 +10,11 @@ import {
   type ContestoMetodo, type Giudizio,
 } from "../_shared/brand/metodoCopy.ts";
 import {
-  avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, anniSbagliati, hashtagSicuri, alSingolare,
+  avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, causeEscluse, anniSbagliati, hashtagSicuri, alSingolare,
   giaDetto, regolaUltimiContenuti, REGOLA_SEMAFORO, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
 } from "../_shared/brand/semaforo.ts";
 import {
-  eAvvisoDiServizio, regolaAvvisoServizio, parolaChiave, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
+  eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
   REGOLA_AFFERMAZIONI, ultimiContenuti, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
 } from "../_shared/brand/postCaroselli.ts";
 
@@ -351,7 +351,7 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
     // Una sola CTA, decisa qui e uguale con 1 o 4 post (note revisione v4:
     // «Commenta SPALLA» su un carosello sul collo, preso dall'esempio del
     // prompt; con 1 post la CTA del Kit, con 4 la parola chiave).
-    const parola = parolaChiave(tema, topic);
+    const parola = parolaChiaveSicura([tema, topic], paroleEvitare);
     const ctaFinale = ctaDecisa({ parola, persona, avviso, ctaKit: cta });
     const regolaCta = `=== CTA (già decisa: usala così) ===
 - Pulsante della slide finale: «${ctaFinale.bottone}».
@@ -515,7 +515,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       const t = testoDi(c);
       const out: string[] = [];
       if (metodo.sanitario) {
-        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...promozioniSanitarie(t)]) {
+        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }

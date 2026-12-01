@@ -9,7 +9,8 @@
 // File PURO, specchiato in supabase/functions/_shared/brand/layoutCopy.ts.
 
 import type { PlaceholderCopy } from './genesisPrompt.ts';
-import { pubblicoDelBrand } from './metodoCopy.ts';
+import { claimSanitari, coseDelBrandIn, pubblicoDelBrand } from './metodoCopy.ts';
+import { alSingolare, causeEscluse, promozioniSanitarie } from './semaforo.ts';
 
 export type TestiProva = {
   etichetta: string;
@@ -28,13 +29,55 @@ export type BrandPerTesti = {
   cta_suggerite?: string[] | null;
   frasi_pazienti?: string[] | null;
   convinzione_da_ribaltare?: string | null;
+  /** «io» o «noi» (Brand Kit, persona di scrittura). */
+  persona_scrittura?: string | null;
+  /** Profilo sanitario: niente promesse né promozioni nei testi di prova. */
+  sanitario?: boolean;
+  /** Cose da non dire del Brand Kit. */
+  parole_da_evitare?: string[] | null;
 };
+
+/** Le sei frasi dei testi di prova, in fila. */
+function frasiDi(t: TestiProva): string[] {
+  return [t.etichetta, t.copertina.titolo, t.copertina.sotto, t.contenuto.titolo, t.contenuto.testo, t.chiusura.titolo, t.chiusura.testo];
+}
+
+/**
+ * Cosa non va nei testi di prova, in parole che il modello capisce. Prova dal
+ * vivo del 01/12/2026: sul brand di test (cervicale e vertigini, persona
+ * «Io») il template mostrava «Il segreto per dire addio alla cervicalgia?» e
+ * «Il nostro approccio… terapia manuale specifica e duratura».
+ */
+export function problemiTestiProva(t: TestiProva, b: Pick<BrandPerTesti, 'sanitario' | 'parole_da_evitare'>): string[] {
+  const tutto = frasiDi(t).join('\n').replace(/\*/g, '');
+  const out: string[] = [];
+  if (b.sanitario) {
+    for (const c of claimSanitari(tutto)) out.push(`promessa che un profilo sanitario non pubblica (${c.cosa}): «${c.frase}»`);
+    for (const v of [...promozioniSanitarie(tutto), ...causeEscluse(tutto)]) out.push(`${v.perche} «${v.frase}»`);
+  }
+  for (const w of coseDelBrandIn(tutto, b.parole_da_evitare)) out.push(`parola che il brand non dice: «${w}»`);
+  return [...new Set(out)];
+}
+
+/** Con la persona «io» le forme fisse al plurale si portano al singolare («Il nostro approccio» → «Il mio approccio»). */
+export function testiPerPersona(t: TestiProva, persona: unknown): TestiProva {
+  if (String(persona || '').trim().toLocaleLowerCase('it') !== 'io') return t;
+  const s = (x: string) => alSingolare(x);
+  return {
+    etichetta: s(t.etichetta),
+    copertina: { titolo: s(t.copertina.titolo), sotto: s(t.copertina.sotto) },
+    contenuto: { titolo: s(t.contenuto.titolo), testo: s(t.contenuto.testo) },
+    chiusura: { titolo: s(t.chiusura.titolo), testo: s(t.chiusura.testo) },
+  };
+}
 
 function lista(v: string[] | null | undefined, max: number): string {
   return (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && x.trim()).slice(0, max).join('; ');
 }
 
-export function promptTestiProva(b: BrandPerTesti, feedback?: string): string {
+export function promptTestiProva(b: BrandPerTesti, feedback?: string, problemi: string[] = []): string {
+  const io = String(b.persona_scrittura || '').trim().toLocaleLowerCase('it') === 'io';
+  const vietate = lista(b.parole_da_evitare, 12);
   const righe = [
     'Scrivi i testi di prova di un carosello Instagram per questo brand. Servono a far vedere il template: devono sembrare un post vero, pubblicabile così.',
     '',
@@ -55,10 +98,14 @@ export function promptTestiProva(b: BrandPerTesti, feedback?: string): string {
     '- Copertina: un aggancio di massimo 8 parole, una domanda o un\'affermazione controcorrente su un problema concreto del pubblico. Metti UNA parola chiave fra asterischi, es. «Quanti *buchi* hai nel lunedì?».',
     '- Sottotitolo di copertina: massimo 10 parole.',
     '- Slide di contenuto: titolo di massimo 9 parole e testo di massimo 30 parole con un consiglio o un fatto concreto. Puoi mettere fra asterischi UNA frase breve del testo.',
-    '- Chiusura: titolo di massimo 6 parole con un\'azione; testo di massimo 45 caratteri che diventa il pulsante (es. «Scrivici in direct per parlarne»).',
+    '- Chiusura: titolo di massimo 6 parole con un\'azione; testo di massimo 45 caratteri che diventa il pulsante (es. ' + (io ? '«Scrivimi in direct per parlarne»' : '«Scrivici in direct per parlarne»') + ').',
     '- Etichetta: chi è il pubblico in massimo 4 parole (es. «Studi e centri sanitari», «Per chi ha mal di schiena»).',
     '- Numeri, prezzi e durate solo se sono scritti qui sopra nel brand: mai inventarli. Niente statistiche inventate.',
     '- Niente emoji, niente lineette lunghe, niente «sbloccare», niente parole in inglese se c\'è quella italiana.',
+    io ? '- Chi pubblica parla in prima persona singolare: io, il mio studio, «Scrivimi», «Prenota con me». Mai noi, nostro, «Scrivici».' : '',
+    b.sanitario ? '- Profilo sanitario: niente promesse di risultato (guarire, «dire addio», sparire, duraturo, definitivo, risolvere il tuo problema, in poche sedute), niente prezzi, sconti, «gratis» o scadenze, e mai escludere una causa medica («non è l\'orecchio»). Di\' cosa fai, per chi e come.' : '',
+    vietate ? '- Cose che il brand non dice mai: ' + vietate + '.' : '',
+    problemi.length ? '\nLA VERSIONE DI PRIMA NON ANDAVA (correggi):\n' + problemi.map((p) => '- ' + p).join('\n') : '',
     '',
     'Rispondi solo con JSON:',
     '{"etichetta":"…","copertina":{"titolo":"…","sotto":"…"},"contenuto":{"titolo":"…","testo":"…"},"chiusura":{"titolo":"…","testo":"…"}}',

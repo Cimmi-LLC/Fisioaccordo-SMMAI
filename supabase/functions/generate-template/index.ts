@@ -25,7 +25,9 @@ import type { GenesisPalette } from "../_shared/brand/genesisPrompt.ts";
 import { genomaPerLayout } from "../_shared/brand/genome.ts";
 import type { SlideRole } from "../_shared/brand/archetypes.ts";
 import { LAYOUT_IDS, layoutConsigliato, vuoleFoto, type LayoutId } from "../_shared/brand/layouts.ts";
-import { leggiTestiProva, promptTestiProva, testiDiRiserva } from "../_shared/brand/layoutCopy.ts";
+import {
+  leggiTestiProva, problemiTestiProva, promptTestiProva, testiDiRiserva, testiPerPersona, type TestiProva,
+} from "../_shared/brand/layoutCopy.ts";
 import {
   DISEGNI_IN_PARALLELO, caricaFoto, chiamaDisegno, coloriDelBrand, disegnaLayout, fotoDelBrand, leggiSpec, logoDelBrand,
   type RifFoto, type SpecLayout,
@@ -484,7 +486,12 @@ serve(async (req) => {
         .eq("id", brandId);
 
       // Testi di riserva subito nei record: Gemini li sostituisce in background.
-      const riserva = testiDiRiserva(b as Parameters<typeof testiDiRiserva>[0], placeholderCopyFor(resolveProfession(b)));
+      // Con la persona «io» anche la riserva va al singolare («Scrivimi»).
+      const persona = b.persona_scrittura as string | null | undefined;
+      const riserva = testiPerPersona(
+        testiDiRiserva(b as Parameters<typeof testiDiRiserva>[0], placeholderCopyFor(resolveProfession(b))),
+        persona,
+      );
       const candidates: Array<{ id: string; layout: LayoutId; role: SlideRole; variant: number }> = [];
       for (const layout of LAYOUT_IDS) {
         const variant = LAYOUT_IDS.indexOf(layout) + 1;
@@ -516,34 +523,52 @@ serve(async (req) => {
         let testiDaGemini = false;
         let fotoGenerata = false;
         try {
-          // 1. Testi di prova rivolti al pubblico vero del brand.
+          // 1. Testi di prova rivolti al pubblico vero del brand. Prova dal
+          // vivo del 01/12/2026: un fisioterapista con persona «io» si è
+          // visto «Il segreto per dire addio alla cervicalgia?» e «Il nostro
+          // approccio». Si controllano, si riscrive una volta coi problemi
+          // detti per nome e, se non va ancora, resta la riserva.
           let testi = riserva;
-          try {
-            const r = await callGeminiWithRetry({
-              apiKey: GEMINI_API_KEY,
-              model: TEXT_MODEL,
-              body: {
-                contents: [{ role: "user", parts: [{ text: promptTestiProva({
-                  nome_business: b.nome_business,
-                  professione: resolveProfession(b).label,
-                  descrizione: b.descrizione,
-                  target_pazienti: b.target_pazienti,
-                  servizi: b.servizi,
-                  vantaggi_competitivi: b.vantaggi_competitivi,
-                  cta_suggerite: b.cta_suggerite as string[] | null,
-                  frasi_pazienti: b.frasi_pazienti as string[] | null,
-                  convinzione_da_ribaltare: b.convinzione_da_ribaltare as string | null,
-                }, feedback) }] }],
-                generationConfig: { temperature: 0.7, responseMimeType: "application/json" },
-              },
-            });
-            const letti = leggiTestiProva(r?.data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
-            if (letti) {
-              testi = { ...letti, etichetta: letti.etichetta || riserva.etichetta };
-              testiDaGemini = true;
+          const datiBrand = {
+            nome_business: b.nome_business,
+            professione: resolveProfession(b).label,
+            descrizione: b.descrizione,
+            target_pazienti: b.target_pazienti,
+            servizi: b.servizi,
+            vantaggi_competitivi: b.vantaggi_competitivi,
+            cta_suggerite: b.cta_suggerite as string[] | null,
+            frasi_pazienti: b.frasi_pazienti as string[] | null,
+            convinzione_da_ribaltare: b.convinzione_da_ribaltare as string | null,
+            persona_scrittura: persona,
+            sanitario: resolveProfession(b).id !== "altro",
+            parole_da_evitare: b.parole_da_evitare as string[] | null,
+          };
+          let problemi: string[] = [];
+          for (let giro = 0; giro < 2; giro++) {
+            let letti: TestiProva | null = null;
+            try {
+              const r = await callGeminiWithRetry({
+                apiKey: GEMINI_API_KEY,
+                model: TEXT_MODEL,
+                body: {
+                  contents: [{ role: "user", parts: [{ text: promptTestiProva(datiBrand, feedback, problemi) }] }],
+                  generationConfig: { temperature: 0.7, responseMimeType: "application/json" },
+                },
+              });
+              letti = leggiTestiProva(r?.data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+            } catch (e) {
+              console.warn("testi di prova da Gemini saltati:", (e as Error).message);
+              break;
             }
-          } catch (e) {
-            console.warn("testi di prova da Gemini saltati:", (e as Error).message);
+            if (!letti) break;
+            const proposta = testiPerPersona({ ...letti, etichetta: letti.etichetta || riserva.etichetta }, persona);
+            problemi = problemiTestiProva(proposta, datiBrand);
+            if (problemi.length === 0) {
+              testi = proposta;
+              testiDaGemini = true;
+              break;
+            }
+            console.warn(`testi di prova da rifare (giro ${giro + 1}):`, problemi.join(" | "));
           }
 
           // 2. Foto: quelle dello studio; il layout B senza foto ne riceve una generata.

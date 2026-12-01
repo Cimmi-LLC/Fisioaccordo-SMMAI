@@ -6,7 +6,7 @@ import { spazioPerFoto, altezzaTesto, righeDi, postSingolo,
   type InputSlide, type Nodo,
 } from '../layouts.ts';
 import { genomaPerLayout, validateGenome } from '../genome.ts';
-import { leggiTestiProva, promptTestiProva, testiDaSegnaposto } from '../layoutCopy.ts';
+import { leggiTestiProva, problemiTestiProva, promptTestiProva, testiDaSegnaposto, testiPerPersona, type TestiProva } from '../layoutCopy.ts';
 import { PLACEHOLDER } from '../genesisPrompt.ts';
 
 /** Tutto il testo dell'albero, nell'ordine. */
@@ -409,5 +409,58 @@ describe('note revisione v4 (27/11/2026): copertina e post singolo', () => {
     }
     expect(postSingolo({ totale: 1 })).toBe(true);
     expect(postSingolo({ totale: 5 })).toBe(false);
+  });
+});
+
+describe('testi di prova: prova dal vivo del 01/12/2026 (fisioterapista, persona «Io»)', () => {
+  const visti: TestiProva = {
+    etichetta: 'Per chi ha cervicale',
+    copertina: { titolo: 'Il segreto per *dire addio* alla cervicalgia?', sotto: 'Ti spiego da dove nasce' },
+    contenuto: { titolo: 'Il nostro approccio', testo: 'Terapia manuale specifica e duratura per il tuo collo.' },
+    chiusura: { titolo: 'Parliamone', testo: 'Scrivici in direct per parlarne' },
+  };
+
+  it('trova le promesse per un profilo sanitario', () => {
+    const p = problemiTestiProva(visti, { sanitario: true });
+    expect(p.length).toBeGreaterThanOrEqual(2);
+    expect(p.join(' ')).toMatch(/dire addio/i);
+    expect(p.join(' ')).toMatch(/duratur/i);
+  });
+
+  it('trova la causa medica esclusa e le cose che il brand non dice', () => {
+    const t = { ...visti, copertina: { titolo: 'Non è l\'orecchio', sotto: 'Conta la postura' } };
+    const p = problemiTestiProva(t, { sanitario: true, parole_da_evitare: ['postura'] });
+    expect(p.join(' ')).toMatch(/causa medica/);
+    expect(p.join(' ')).toMatch(/«postura»/);
+  });
+
+  it('per chi non è sanitario controlla solo le cose da non dire', () => {
+    expect(problemiTestiProva(visti, { sanitario: false })).toEqual([]);
+  });
+
+  it('con la persona «io» porta tutto al singolare, anche la riserva', () => {
+    const t = testiPerPersona(visti, 'io');
+    expect(t.contenuto.titolo).toBe('Il mio approccio');
+    expect(t.chiusura.testo).toBe('Scrivimi in direct per parlarne');
+    expect(testiPerPersona(visti, 'noi')).toBe(visti);
+    expect(testiPerPersona(testiDaSegnaposto(PLACEHOLDER), 'Io').chiusura.testo).not.toMatch(/[Ss]crivici/);
+  });
+
+  it('il prompt dice persona, divieti sanitari, cose da non dire e cosa non andava', () => {
+    const p = promptTestiProva(
+      { nome_business: 'Studio', persona_scrittura: 'io', sanitario: true, parole_da_evitare: ['postura'] },
+      undefined,
+      ['promessa che un profilo sanitario non pubblica (risultato): «dire addio»'],
+    );
+    expect(p).toMatch(/prima persona singolare/);
+    expect(p).toContain('«Scrivimi in direct per parlarne»');
+    expect(p).not.toContain('«Scrivici in direct per parlarne»');
+    expect(p).toMatch(/niente promesse di risultato/);
+    expect(p).toMatch(/mai escludere una causa medica/);
+    expect(p).toContain('Cose che il brand non dice mai: postura.');
+    expect(p).toContain('LA VERSIONE DI PRIMA NON ANDAVA');
+    const noi = promptTestiProva({ nome_business: 'GestioMed' });
+    expect(noi).not.toMatch(/prima persona singolare|niente promesse di risultato|NON ANDAVA/);
+    expect(noi).toContain('«Scrivici in direct per parlarne»');
   });
 });
