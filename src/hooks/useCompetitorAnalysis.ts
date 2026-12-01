@@ -1,8 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { messaggioErrore } from '@/lib/errors';
+import { creaConBrand, filtroDelBrand } from '@/lib/brand/archivioBrand';
+import { brandDaSalvare } from '@/services/brandArchivio';
+
+// Storico separato per brand (prova dal vivo del 01/12/2026): sotto il brand
+// di prova compariva l'analisi fatta per FisioAccordo, con le sue
+// «Opportunità per te». La colonna brand_id arriva con la migrazione
+// 20261201160000_archivio_per_brand; prima di allora si vede tutto, come prima.
+const conBrand = creaConBrand();
 
 export interface CompetitorAnalysisResult {
   id: string;
@@ -17,29 +26,33 @@ export interface CompetitorAnalysisResult {
 
 export const useCompetitorAnalysis = () => {
   const { user } = useAuth();
+  const { activeBrandId, loading: brandInCaricamento } = useActiveBrand();
   const { toast } = useToast();
   const [analyses, setAnalyses] = useState<CompetitorAnalysisResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   // L'ultimo errore resta a schermo (profilo non trovato, quota finita…): il toast sparisce.
   const [errore, setErrore] = useState<string | null>(null);
+  // Cambiando brand in fretta vale solo l'ultima lettura.
+  const giro = useRef(0);
 
   const fetchAnalyses = useCallback(async () => {
-    if (!user) return;
+    if (!user || brandInCaricamento) return;
+    const mio = ++giro.current;
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('competitor_analysis')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(20);
-      if (!error) setAnalyses((data as any[]) || []);
+      const { data, error } = await conBrand(activeBrandId, (brand) => {
+        let q = (supabase as any).from('competitor_analysis').select('*');
+        if (brand) q = q.or(filtroDelBrand(brand));
+        return q.order('created_at', { ascending: false }).limit(20);
+      });
+      if (mio === giro.current && !error) setAnalyses((data as any[]) || []);
     } catch (err) {
       console.error('Error fetching competitor analyses:', err);
     } finally {
-      setLoading(false);
+      if (mio === giro.current) setLoading(false);
     }
-  }, [user]);
+  }, [user, activeBrandId, brandInCaricamento]);
 
   useEffect(() => { fetchAnalyses(); }, [fetchAnalyses]);
 
@@ -62,7 +75,7 @@ export const useCompetitorAnalysis = () => {
 
       // Save to database (non-blocking — don't fail if table doesn't exist yet)
       try {
-        const { data: saved, error: saveErr } = await supabase.from('competitor_analysis').insert({
+        const riga = {
           user_id: user.id,
           competitor_name: data.competitor_name || input.username,
           competitor_url: input.username ? `https://instagram.com/${input.username.replace('@', '')}` : null,
@@ -71,7 +84,9 @@ export const useCompetitorAnalysis = () => {
           analysis_text: data.summary || '',
           // Il punteggio non c'è più (revisione v4): la colonna resta a 0.
           score: 0,
-        } as any).select().single();
+        };
+        const { data: saved, error: saveErr } = await conBrand(brandDaSalvare(input.brandId), (brand) =>
+          (supabase as any).from('competitor_analysis').insert({ ...riga, ...(brand ? { brand_id: brand } : {}) }).select().single());
 
         if (!saveErr && saved) {
           setAnalyses(prev => [saved as any, ...prev]);

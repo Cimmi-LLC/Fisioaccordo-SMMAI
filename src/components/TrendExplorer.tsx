@@ -70,8 +70,14 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       setAvviso(u.avviso);
       ripristina(u.trends);
     } else {
+      // Nessuna ricerca per questo brand: lista vuota. Prima restavano in
+      // pagina, e si salvavano come sue, le ricerche del brand di prima o
+      // quelle del database, che non sa di quale brand siano (prova del 01/12/2026).
       setNiche(nicchiaDelKit(kit, settore));
+      setLastNiche('');
+      setLastPlatform('');
       setAvviso(null);
+      ripristina([]);
     }
   }, [activeBrand, activeBrandId, kit, settore, pronto, ripristina]);
 

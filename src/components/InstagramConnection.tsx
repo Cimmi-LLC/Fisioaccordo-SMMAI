@@ -142,7 +142,7 @@ const InstagramConnection: React.FC = () => {
                 {profileData.followers_count !== undefined && (
                   <div className="bg-gray-700/50 p-3 rounded-lg">
                     <p className="text-pink-400 text-sm font-medium">Follower</p>
-                    <p className="text-white text-xl font-bold">{profileData.followers_count.toLocaleString()}</p>
+                    <p className="text-white text-xl font-bold">{profileData.followers_count.toLocaleString('it-IT')}</p>
                   </div>
                 )}
                 <div className="bg-gray-700/50 p-3 rounded-lg">
