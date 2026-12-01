@@ -73,9 +73,12 @@ const CATEGORIE_GENERICHE = /^(?:salute e benessere|studio professionale)$/i;
 // taglio fisso a 40 caratteri lasciava nel campo dei Trend «storie di successo:
 // come i nostri e strategie di posizionamento: costruire» o «esercizi e
 // consigli per prevenire il». Di ogni tema si tiene la parte che dice di cosa
-// parla.
+// parla. Nella prova sui Kit veri dello stesso giorno, a 40 caratteri anche
+// temi di una riga restavano senza la parola che li completa: un tema sta
+// intero fino a 55 caratteri, e due temi vanno insieme solo se non passano i 90.
 
-const LUNGHEZZA_NICCHIA = 40;
+const LUNGHEZZA_TEMA = 55;
+const LUNGHEZZA_NICCHIA = 90;
 
 /** Etichette che stanno prima dei due punti ma non sono il tema («Novità: …»). */
 const ETICHETTA = /^(?:novit[aà]|consigli?|(?:il )?consiglio del giorno|focus|tema|rubrica|approfondimento|curiosit[aà]|domand[ae]|faq|miti?|mito o verit[aà]|serie|guida|tips?)$/i;
@@ -113,15 +116,15 @@ function temaBreve(tema: string): string {
   const pezzi = tema.split(/\s*(?::|\(|\?|!|;|\.\s|\s[–—-]\s)\s*/).map((s) => s.trim()).filter(Boolean);
   const t = pezzi.length > 1 && ETICHETTA.test(pezzi[0]) ? pezzi[1] : pezzi[0] || tema.trim();
   const parole = t.split(/\s+/).filter(Boolean);
-  if (t.length <= LUNGHEZZA_NICCHIA) return chiudiBene(parole);
+  if (t.length <= LUNGHEZZA_TEMA) return chiudiBene(parole);
   let fine = 0;
   for (let i = 1; i < parole.length; i++) {
     const prima = parole.slice(0, i).join(' ');
-    if (prima.length > LUNGHEZZA_NICCHIA) break;
+    if (prima.length > LUNGHEZZA_TEMA) break;
     if (prima.length >= 12 && STACCO.has(parolaNuda(parole[i]))) fine = i;
   }
   if (!fine) {
-    while (fine < parole.length && parole.slice(0, fine + 1).join(' ').length <= LUNGHEZZA_NICCHIA) fine++;
+    while (fine < parole.length && parole.slice(0, fine + 1).join(' ').length <= LUNGHEZZA_TEMA) fine++;
   }
   return chiudiBene(parole.slice(0, Math.max(fine, 1)));
 }
@@ -137,7 +140,7 @@ function inizialeMinuscola(s: string): string {
  * La nicchia del Kit per il campo dei Trend: prima i temi, poi i servizi,
  * poi le categorie specifiche («cervicale e vertigini»); se il Kit non ha
  * niente, il settore della professione. Due temi al massimo, ognuno ridotto
- * alla parte che dice di cosa parla.
+ * alla parte che dice di cosa parla; se insieme sono troppo lunghi, il primo.
  */
 export function nicchiaDelKit(b: KitPerIdee | null | undefined, ripiego: string): string {
   const temi = lista(b?.temi_chiave);
@@ -157,8 +160,11 @@ export function nicchiaDelKit(b: KitPerIdee | null | undefined, ripiego: string)
   const [primo, secondo] = scelte;
   // Con una «e» già dentro uno dei due si legge meglio la virgola («cause e
   // sintomi della cervicalgia, esercizi e consigli»); davanti a una e, «ed».
-  if (/\s(?:e|ed)\s/i.test(primo) || /\s(?:e|ed)\s/i.test(secondo)) return `${primo}, ${secondo}`;
-  return `${primo} ${/^e/i.test(secondo) ? 'ed' : 'e'} ${secondo}`;
+  const insieme = /\s(?:e|ed)\s/i.test(primo) || /\s(?:e|ed)\s/i.test(secondo)
+    ? `${primo}, ${secondo}`
+    : `${primo} ${/^e/i.test(secondo) ? 'ed' : 'e'} ${secondo}`;
+  // Due temi lunghi insieme non sono più una nicchia da cercare: resta il primo.
+  return insieme.length <= LUNGHEZZA_NICCHIA ? insieme : primo;
 }
 
 // ── Parole per confrontare un tema col Kit ──

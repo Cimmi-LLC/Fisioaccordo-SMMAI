@@ -41,7 +41,20 @@ describe('Brand Kit come testo e come nicchia', () => {
     expect(nicchiaDelKit({ servizi: ['Riabilitazione del ginocchio dopo la ricostruzione del legamento crociato'] }, 'x'))
       .toBe('riabilitazione del ginocchio');
     expect(nicchiaDelKit({ temi_chiave: ['Valutazione posturale globale computerizzata tridimensionale'] }, 'x'))
-      .toBe('valutazione posturale globale');
+      .toBe('valutazione posturale globale computerizzata');
+  });
+
+  // Prova sui Kit veri del 01/12/2026: a 40 caratteri anche temi di una riga
+  // perdevano la parola che li completa.
+  it('un tema di una riga resta intero; due temi lunghi insieme lasciano il primo', () => {
+    expect(nicchiaDelKit({ temi_chiave: ['Esercizi e consigli per prevenire il dolore al collo'] }, 'x'))
+      .toBe('esercizi e consigli per prevenire il dolore al collo');
+    expect(nicchiaDelKit({ temi_chiave: [
+      'Esercizi di mobilità per il collo da fare in ufficio',
+      'Come scegliere il cuscino giusto per la cervicale',
+    ] }, 'x')).toBe('esercizi di mobilità per il collo da fare in ufficio');
+    expect(nicchiaDelKit({ temi_chiave: ['Postura e lavoro al computer', 'Come scegliere il cuscino giusto per la cervicale'] }, 'x'))
+      .toBe('postura e lavoro al computer, come scegliere il cuscino giusto per la cervicale');
   });
 
   it('etichette prima dei due punti, sigle, doppioni ed «ed»', () => {
@@ -60,7 +73,7 @@ describe('Brand Kit come testo e come nicchia', () => {
     ];
     for (const t of temi) {
       const n = nicchiaDelKit({ temi_chiave: [t] }, 'x');
-      expect(n.length).toBeLessThanOrEqual(40);
+      expect(n.length).toBeLessThanOrEqual(55);
       expect(n).not.toMatch(/\s(?:il|lo|la|i|gli|le|un|una|di|del|della|dei|delle|a|al|alla|alle|da|in|nel|con|per|e|ed|o|che|chi|come)$/i);
     }
   });
