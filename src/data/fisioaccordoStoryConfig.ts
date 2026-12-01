@@ -7,7 +7,7 @@ export const fisioaccordoClient = {
   brandFont: "Montserrat",
   brandColors: ["#554697", "#E6007E", "#ffffff"],
   bgIsLight: false,
-  selectedTypes: ["quiz", "curiosita", "mito_verita", "consiglio", "sapevi_che", "domanda_aperta", "mini_esercizio", "prima_dopo"],
+  selectedTypes: ["quiz", "curiosita", "mito_verita", "consiglio", "sapevi_che", "domanda_aperta", "mini_esercizio", "cosa_succede_visita"],
   templateDataUrl: null,
   viDataUrl: null,
   viBase64: null,

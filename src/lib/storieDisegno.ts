@@ -18,6 +18,7 @@ export type Elemento =
   | { tipo: 'pillola'; x: number; y: number; w: number; h: number; riempi?: string; alfaRiempi?: number; bordo?: string; alfaBordo?: number }
   | { tipo: 'linea'; x1: number; x2: number; y: number; colore: string; spessore: number; alfa: number; sfumata: boolean }
   | { tipo: 'foto'; x: number; y: number; w: number; h: number; raggio: number }
+  | { tipo: 'riquadro'; x: number; y: number; w: number; h: number; raggio: number; colore: string; alfa: number }
   | { tipo: 'card'; x: number; y: number; w: number; h: number; sfondo: string; barra: [string, string]; barraW: number };
 
 export type Impaginato = {
@@ -86,7 +87,18 @@ export type OpzioniStoria = {
   secondary: string;
   conFoto: boolean;
   misura: Misura;
+  /**
+   * Quiz (revisione v4, 27/11/2026): su Instagram il quiz è un adesivo, non
+   * una scritta. Le opzioni A, B, C non vanno in grafica: resta uno spazio
+   * vuoto. «guida» (anteprima) ci scrive «aggiungi qui l'adesivo quiz»
+   * dentro un riquadro tratteggiato; «vuoto» (file da scaricare) lo lascia
+   * libero.
+   */
+  adesivoQuiz?: 'guida' | 'vuoto';
 };
+
+/** Altezza dello spazio lasciato all'adesivo quiz di Instagram. */
+export const ALTEZZA_ADESIVO_QUIZ = 380;
 
 /** Ricuce le frasi che il modello spezza con un a capo a metà. */
 export function ricuciFrasi(testo: string): string {
@@ -113,21 +125,25 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
   const basso = o.conTemplate ? Math.round(H * 0.88) : Math.round(H * 0.92);
   const PAD = 90, cW = W - PAD * 2, cx = W / 2;
   const isAnswer = storia.cardType === 'quiz_risposta';
+  // Sulla domanda del quiz c'è l'adesivo di Instagram: niente foto, niente opzioni scritte.
+  const domandaQuiz = storia.cardType === 'quiz_domanda';
   const el: Elemento[] = [];
   let cy = 0;
   let fondo = 0;
 
-  // Badge della tipologia
-  const bTxt = String(storia.typeLabel || '').toUpperCase();
-  const bFont = '700 30px ' + fn;
-  const bw = misura(bTxt, bFont) + 56, bh = 52;
-  el.push({ tipo: 'pillola', x: (W - bw) / 2, y: cy, w: bw, h: bh, riempi: primary, alfaRiempi: 0.14, bordo: primary, alfaBordo: 0.35 });
-  el.push({ tipo: 'testo', testo: bTxt, x: cx, y: cy + 35, font: bFont, colore: primary });
-  fondo = cy + bh;
-  cy += bh + 28;
+  // Badge della tipologia (senza scritta niente pillola: era il «pallino vuoto» della revisione v4)
+  const bTxt = String(storia.typeLabel || '').trim().toUpperCase();
+  if (bTxt) {
+    const bFont = '700 30px ' + fn;
+    const bw = misura(bTxt, bFont) + 56, bh = 52;
+    el.push({ tipo: 'pillola', x: (W - bw) / 2, y: cy, w: bw, h: bh, riempi: primary, alfaRiempi: 0.14, bordo: primary, alfaBordo: 0.35 });
+    el.push({ tipo: 'testo', testo: bTxt, x: cx, y: cy + 35, font: bFont, colore: primary });
+    fondo = cy + bh;
+    cy += bh + 28;
+  }
 
   // Foto (riquadro centrato) oppure emoji
-  if (o.conFoto) {
+  if (o.conFoto && !domandaQuiz) {
     const imgW = Math.round(W * 0.66), imgH = Math.round(imgW * 0.62);
     el.push({ tipo: 'foto', x: (W - imgW) / 2, y: cy, w: imgW, h: imgH, raggio: 32 });
     fondo = cy + imgH;
@@ -154,8 +170,9 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
   fondo = Math.max(fondo, cy);
   cy += 28;
 
-  // Testo: paragrafi; le opzioni del quiz (A. B. C.) più grandi e colorate
-  const paragrafi = ricuciFrasi(storia.text || '').split('\n').map((p) => p.trim()).filter(Boolean);
+  // Testo: paragrafi; le opzioni del quiz (A. B. C.) più grandi e colorate.
+  const paragrafi = ricuciFrasi(storia.text || '').split('\n').map((p) => p.trim()).filter(Boolean)
+    .filter((p) => !(domandaQuiz && /^[A-D][.) ]/.test(p)));
   for (const p of paragrafi) {
     const isOpt = /^[A-C][.) ]/.test(p);
     const fs = isOpt ? 46 : 42, lh = fs * 1.2;
@@ -171,10 +188,17 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
     if (cy > basso - alto) break;
   }
 
-  // Invito alla risposta (quiz)
-  if (storia.cardType === 'quiz_domanda') {
-    cy += 20;
-    el.push({ tipo: 'testo', testo: '👉 Risposta nella prossima storia!', x: cx, y: cy, font: 'italic 500 34px ' + fn, colore: secondary, alfa: 0.75 });
+  // Spazio per l'adesivo quiz, poi l'invito alla risposta
+  if (domandaQuiz) {
+    const aW = Math.round(W * 0.72), aH = ALTEZZA_ADESIVO_QUIZ;
+    if ((o.adesivoQuiz || 'guida') === 'guida') {
+      el.push({ tipo: 'riquadro', x: (W - aW) / 2, y: cy, w: aW, h: aH, raggio: 36, colore: '#8a8fa3', alfa: 0.8 });
+      el.push({ tipo: 'testo', testo: 'aggiungi qui', x: cx, y: cy + aH / 2 - 8, font: 'italic 500 36px ' + fn, colore: '#8a8fa3', alfa: 0.9 });
+      el.push({ tipo: 'testo', testo: "l'adesivo quiz", x: cx, y: cy + aH / 2 + 40, font: 'italic 500 36px ' + fn, colore: '#8a8fa3', alfa: 0.9 });
+    }
+    fondo = cy + aH;
+    cy += aH + 40;
+    el.push({ tipo: 'testo', testo: '👉 La risposta è nella prossima storia', x: cx, y: cy, font: 'italic 500 34px ' + fn, colore: secondary, alfa: 0.75 });
     fondo = cy + 34 * DISCESA;
   }
 
@@ -281,6 +305,34 @@ export function impaginaRecensioni(lista: Recensione[], o: OpzioniRecensioni): I
 // ── Disegno ─────────────────────────────────────────────────────────────
 
 /** Rettangolo con gli angoli tondi (solo il tracciato). */
+/** Punto della foto da tenere al centro del ritaglio (0-1 da sinistra e dall'alto). */
+export type Fuoco = { x: number; y: number };
+
+/**
+ * Fuoco di serie. Revisione v4: in 2-3 storie su 10 la foto del dottore era
+ * tagliata sotto gli occhi o alla bocca, perché il ritaglio stava al centro.
+ * In una foto verticale (ritratto) il volto sta nel terzo alto: il ritaglio
+ * si centra al 30% dall'alto. Nelle orizzontali resta al centro.
+ */
+export function fuocoDiSerie(fw: number, fh: number): Fuoco {
+  return fh > fw ? { x: 0.5, y: 0.3 } : { x: 0.5, y: 0.5 };
+}
+
+/** Ritaglio «cover» di una foto fw×fh in un riquadro bw×bh, centrato sul fuoco ma dentro la foto. */
+export function ritaglioCover(fw: number, fh: number, bw: number, bh: number, fuoco?: Fuoco | null): { sx: number; sy: number; sw: number; sh: number } {
+  const f = fuoco || fuocoDiSerie(fw, fh);
+  const sR = fw / fh, dR = bw / bh;
+  let sw = fw, sh = fh;
+  if (sR > dR) sw = fh * dR; else sh = fw / dR;
+  const dentro = (v: number, max: number) => Math.min(Math.max(0, v), Math.max(0, max));
+  return {
+    sx: dentro(f.x * fw - sw / 2, fw - sw),
+    sy: dentro(f.y * fh - sh / 2, fh - sh),
+    sw,
+    sh,
+  };
+}
+
 export function rettangoloTondo(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
   ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r); ctx.lineTo(x + r, y + h);
@@ -292,7 +344,7 @@ const alfaHex = (a: number) => Math.round(Math.min(1, Math.max(0, a)) * 255).toS
 type Immagine = CanvasImageSource & { width: number; height: number };
 
 /** Disegna gli elementi impaginati. Tutti i testi sono centrati sulla loro x. */
-export function dipingi(ctx: CanvasRenderingContext2D, elementi: Elemento[], foto?: Immagine | null): void {
+export function dipingi(ctx: CanvasRenderingContext2D, elementi: Elemento[], foto?: Immagine | null, opz: { fuoco?: Fuoco | null } = {}): void {
   for (const e of elementi) {
     ctx.save();
     if (e.tipo === 'testo') {
@@ -321,13 +373,14 @@ export function dipingi(ctx: CanvasRenderingContext2D, elementi: Elemento[], fot
       ctx.beginPath(); ctx.moveTo(e.x1, e.y); ctx.lineTo(e.x2, e.y); ctx.stroke();
     } else if (e.tipo === 'foto') {
       if (foto && foto.width && foto.height) {
-        // Ritaglio «cover» della foto dentro il riquadro.
-        const sR = foto.width / foto.height, dR = e.w / e.h;
-        let sx = 0, sy = 0, sw = foto.width, sh = foto.height;
-        if (sR > dR) { sw = foto.height * dR; sx = (foto.width - sw) / 2; } else { sh = foto.width / dR; sy = (foto.height - sh) / 2; }
+        // Ritaglio «cover» centrato sul volto (o sul terzo alto dei ritratti).
+        const { sx, sy, sw, sh } = ritaglioCover(foto.width, foto.height, e.w, e.h, opz.fuoco);
         rettangoloTondo(ctx, e.x, e.y, e.w, e.h, e.raggio); ctx.clip();
         ctx.drawImage(foto, sx, sy, sw, sh, e.x, e.y, e.w, e.h);
       }
+    } else if (e.tipo === 'riquadro') {
+      ctx.globalAlpha = e.alfa; ctx.strokeStyle = e.colore; ctx.lineWidth = 4; ctx.setLineDash([22, 16]);
+      rettangoloTondo(ctx, e.x, e.y, e.w, e.h, e.raggio); ctx.stroke();
     } else if (e.tipo === 'card') {
       ctx.shadowColor = 'rgba(0,0,0,0.13)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 5;
       ctx.fillStyle = e.sfondo; rettangoloTondo(ctx, e.x, e.y, e.w, e.h, 32); ctx.fill();

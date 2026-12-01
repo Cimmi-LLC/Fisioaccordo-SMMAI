@@ -1,20 +1,27 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { RefreshCw } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
-import { REGOLA_CLAIM, daRivedere, regolaCoseDelBrand } from "@/lib/brand/metodoCopy";
 import { SFONDI_PRONTI, dipingi, disegnaSfondo, impaginaRecensioni, impaginaStoria } from "@/lib/storieDisegno";
 import { nomeAutore, testoRecensione } from "@/lib/brand/recensioni";
-import { coloreLeggibile, creaCercaFoto, fraseSenzaFoto, messaggioErroreStorie, pianoFotoStorie, rispostaNonLeggibile } from "@/lib/storie";
+import { soloIniziali, temaFuoriMestiere } from "@/lib/brand/semaforo";
+import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
+import { messaggioErrore } from "@/lib/errors";
+import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, STORIE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi } from "@/lib/storie";
+import { avvisiRecensione, avvisiStoria, compitiDelLotto, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, testoDelKit } from "@/lib/storiePrompt";
+import { caricaFotoBrand, invocaConTempo } from "@/lib/storieChiamate";
 import { useStoryTemplates } from "@/hooks/useStoryTemplates";
 import { useStoryBatches } from "@/hooks/useStoryBatches";
 import ScheduleStoriesDialog from "@/components/schedule/ScheduleStoriesDialog";
 
-const STORY_TYPES=[{id:"quiz",label:"Quiz (2 card)",emoji:"❓"},{id:"curiosita",label:"Curiosità",emoji:"💡"},{id:"mito_verita",label:"Mito o Verità?",emoji:"🔍"},{id:"consiglio",label:"Consiglio",emoji:"🌿"},{id:"sapevi_che",label:"Lo Sapevi Che?",emoji:"🧠"},{id:"domanda_aperta",label:"Domanda Aperta",emoji:"💬"},{id:"mini_esercizio",label:"Mini Esercizio",emoji:"🏃"},{id:"prima_dopo",label:"Prima e Dopo",emoji:"📊"}];
-const TYPES_WITH_PHOTO=["curiosita","consiglio","mini_esercizio","mito_verita","sapevi_che","domanda_aperta","prima_dopo","quiz_domanda"];
-const storiaConFoto=s=>TYPES_WITH_PHOTO.includes(s?.type)||TYPES_WITH_PHOTO.includes(s?.cardType);
+// Tipologie (src/lib/storie.ts). Revisione v4: «Prima e Dopo» è diventata
+// «Cosa succede in visita»; i quiz non hanno foto (c'è l'adesivo).
+const STORY_TYPES=TIPI_STORIA;
+const TYPES_WITH_PHOTO=TIPI_CON_FOTO;
+const storiaConFoto=s=>s?.cardType!=="quiz_domanda"&&s?.cardType!=="quiz_risposta"&&TYPES_WITH_PHOTO.includes(s?.type);
+// Testo di una storia per scegliere la foto: titolo, testo e ricerca.
+const testoFotoStoria=s=>[s?.headline,s?.photoQuery,s?.text].filter(Boolean).join(" · ");
 // Piano delle foto di una generazione (src/lib/storie.ts): fatto quando
 // arrivano le storie, non quando se ne rigenera una.
-const nuovoPianoFoto=l=>pianoFotoStorie(l||[],storiaConFoto,"g"+Date.now().toString(36));
+const nuovoPianoFoto=l=>pianoFotoStorie(l||[],s=>storiaConFoto(s),"g"+Date.now().toString(36),testoFotoStoria);
 const TONES=[["amichevole","Amichevole"],["professionale","Professionale"],["motivazionale","Motivazionale"],["educativo","Educativo"]];
 const GFONTS=["Montserrat","Raleway","Playfair Display","Nunito","Poppins","Lato","Oswald","Merriweather","Ubuntu","DM Sans","Inter","Bebas Neue","Quicksand","Josefin Sans"];
 // Unsplash not used - using Picsum Photos (no API key needed)
@@ -55,13 +62,20 @@ function extractColors(dataUrl){
   });
 }
 
-async function callAI(msgs,max=5000,opts={}){
-  const body={ messages: msgs, max_tokens: max };
+// Ogni chiamata ha una durata massima vera (src/lib/storieChiamate.ts):
+// allo scadere la richiesta si chiude, non resta appesa (revisione v4).
+async function chiamaStorie(msgs,opts={}){
+  const body={ messages: msgs, max_tokens: opts.max||5000 };
   if(typeof opts.temperature==='number') body.temperature=opts.temperature;
-  const { data, error } = await supabase.functions.invoke('generate-stories', { body });
-  if(error){console.error("[API error]",error);throw new Error(error.message||"AI call failed");}
+  if(opts.json) body.json=true;
+  if(typeof opts.pensiero==='number') body.pensiero=opts.pensiero;
+  if(typeof opts.tempoServerS==='number') body.tempo_massimo_s=opts.tempoServerS;
+  const data=await invocaConTempo('generate-stories',body,opts.tempoMs||150_000);
   if(data?.error){console.error("[API error]",data);throw new Error(data.error);}
-  return data?.content?.map(b=>b.text||"").join("")||"";
+  return { testo: data?.content?.map(b=>b.text||"").join("")||"", troncata: data?.troncata===true };
+}
+async function callAI(msgs,max=5000,opts={}){
+  return (await chiamaStorie(msgs,{...opts,max})).testo;
 }
 
 async function extractColorsFromVI(viBase64, viMime, brandColors){
@@ -333,30 +347,52 @@ function photoSeedFromQuery(q){
 // (src/lib/storie.ts). Fino al 09/11/2026 ogni aggiornamento della pagina
 // rilanciava la ricerca di tutte le storie: 100 chiamate per 10 foto.
 const cercaFotoStoria=creaCercaFoto({
-  chiama: async (q, brandId, piano)=>{
-    const { data, error } = await supabase.functions.invoke('generate-carousel-images',{
-      body:{
+  // `segnale` si chiude allo scadere del tempo massimo: la richiesta si chiude davvero.
+  chiama: async (q, brandId, piano, segnale)=>{
+    try{
+      const data=await invocaConTempo('generate-carousel-images',{
         slides:[{tipo:'content',keywords_stock:[q],numero:1}],
         singleIndex:0,
         brandId:brandId||undefined,
         // Le query di tutte le storie con foto e il posto di questa: il
         // server spartisce le foto del brand sull'intera generazione.
-        pianoFoto:piano?.query,
-        pianoIndice:piano?.indice,
-      },
-    });
-    if(error){
+        pianoFoto:piano?.query?.length?piano.query:undefined,
+        pianoIndice:piano?.query?.length?piano.indice:undefined,
+      },FOTO_TEMPO_MASSIMO_MS,segnale);
+      const img=data?.images?.[0];
+      if(!img?.url)console.warn('[fetchPhoto] no URL for "'+q+'" — error:',img?.error||null,'queryUsed:',img?.queryUsed||null);
+      return {url:img?.url||null,errore:img?.error||null};
+    }catch(error){
       console.error('[fetchPhoto] edge function error for "'+q+'":',error);
-      return {url:null,errore:error.message||'errore'};
+      return {url:null,errore:error?.message||'errore'};
     }
-    const img=data?.images?.[0];
-    if(!img?.url)console.warn('[fetchPhoto] no URL for "'+q+'" — error:',img?.error||null,'queryUsed:',img?.queryUsed||null);
-    return {url:img?.url||null,errore:img?.error||null};
   },
 });
 
-async function fetchPhoto(q, brandId, piano){
-  return (await cercaFotoStoria.cerca(q,brandId,{piano})).url;
+// Foto di una storia. Le foto del brand le sceglie la pagina guardando il
+// testo di ogni storia (src/lib/brand/fotoStorie.ts, revisione v4: «Proteggi
+// la tua spalla!» con la foto della gamba): `info.brand` è la foto scelta.
+// Senza foto del brand adatta si chiede al server una foto stock o generata.
+async function cercaFotoPer(story, info, forza=false){
+  if(info?.brand)return {url:info.brand,motivo:null};
+  return cercaFotoStoria.cerca(story?.photoQuery,info?.brandId||null,{forza,piano:info?.piano||null});
+}
+
+// Volto nella foto, se il browser lo sa trovare (FaceDetector, senza librerie
+// in più): il ritaglio si centra lì. Altrimenti il ritaglio sta nel terzo
+// alto dei ritratti (src/lib/storieDisegno.ts).
+async function trovaVolto(img){
+  try{
+    if(!img||typeof window==="undefined"||!("FaceDetector" in window))return null;
+    const fd=new window.FaceDetector({fastMode:true,maxDetectedFaces:3});
+    const facce=await Promise.race([fd.detect(img),new Promise(r=>setTimeout(()=>r([]),1500))]);
+    if(!facce||!facce.length)return null;
+    const area=f=>f.boundingBox.width*f.boundingBox.height;
+    const b=facce.reduce((a,c)=>area(a)>=area(c)?a:c).boundingBox;
+    const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
+    if(!w||!h)return null;
+    return {x:(b.x+b.width/2)/w,y:(b.y+b.height/2)/h};
+  }catch{return null;}
 }
 
 async function loadImg(src){
@@ -399,7 +435,8 @@ async function ensureFont(family){
 // si mette al centro della zona libera, ogni riga centrata.
 export const DEFAULT_BGS=SFONDI_PRONTI;
 
-async function renderJpeg(story, client, photoImg){
+// opz.adesivoQuiz: "guida" nell'anteprima, "vuoto" nei file da scaricare o programmare.
+async function renderJpeg(story, client, photoImg, opz={}){
   const W=1080, H=1920;
   const cv=document.createElement("canvas"); cv.width=W; cv.height=H;
   const ctx=cv.getContext("2d");
@@ -419,12 +456,13 @@ async function renderJpeg(story, client, photoImg){
   }
 
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
-  const { elementi }=impaginaStoria(story,{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura});
-  dipingi(ctx,elementi,photoImg);
+  const { elementi }=impaginaStoria({...story,typeLabel:etichettaTipo(story)},{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura,adesivoQuiz:opz.adesivoQuiz||"guida"});
+  dipingi(ctx,elementi,photoImg,{fuoco:opz.fuoco||null});
   return cv.toDataURL("image/jpeg",0.93);
 }
 
-async function renderReviewJpeg(reviews_input, client, colorOverrides={}){
+// soloIn (di serie): in grafica solo le iniziali del paziente (revisione v4).
+async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn=true){
   const reviewList = Array.isArray(reviews_input) ? reviews_input : [reviews_input];
   const W=1080, H=1920;
   const cv=document.createElement("canvas"); cv.width=W; cv.height=H;
@@ -449,7 +487,7 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}){
   }
 
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
-  const { elementi }=impaginaRecensioni(pulisciRecensioni(reviewList),{
+  const { elementi }=impaginaRecensioni(pulisciRecensioni(reviewList).map(r=>({...r,name:nomeInGrafica(r.name,soloIn,soloIniziali)})),{
     W,H,conTemplate:!!client.templateDataUrl,font:fn,misura,
     colori:{
       titolo: colorOverrides.titleColor || (bgLight ? darkCol : lightCol),
@@ -466,85 +504,37 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}){
 }
 
 
-// Cose da non dire nelle storie: promesse sanitarie (lista di base, per tutti
-// i profili sanitari) e voci del brand. La regola va nel prompt; quello che
-// passa lo stesso viene segnato sulla storia, per chi pubblica.
-const eSanitario=client=>client?.sanitario!==false;
-const regoleCoseDaNonDire=client=>(eSanitario(client)?"\n\n"+REGOLA_CLAIM:"")+(regolaCoseDelBrand(client?.coseDaNonDire)?"\n\n"+regolaCoseDelBrand(client?.coseDaNonDire):"");
-const segnaStoria=(story,client)=>({...story,da_rivedere:daRivedere([story?.headline,story?.text].filter(Boolean).join("\n"),{sanitario:eSanitario(client),coseDaNonDire:client?.coseDaNonDire})});
+// Ogni storia passa dal semaforo comune (src/lib/brand/semaforo.ts) più i
+// controlli delle storie: titolo con promessa, tema fuori nicchia
+// (src/lib/storiePrompt.ts). Quello che è giallo si segna sulla storia.
+const segnaStoria=(story,client,tema)=>({...story,da_rivedere:avvisiStoria(story,client,{tema})});
 
-async function generateStories(client,qty,activeTypes){
-  const allowedIds = new Set(activeTypes);
-  const allowedTypes = activeTypes.map(id=>STORY_TYPES.find(s=>s.id===id)).filter(Boolean);
-  const allowedList = allowedTypes.map(t=>`"${t.id}" (${t.label})`).join(", ");
-  const info=client.clientInfo&&!client.clientInfo.error?"\nInfo studio: "+(client.clientInfo.description||"")+"\nServizi: "+(client.clientInfo.services||[]).join(", ")+(client.clientInfo.target_pazienti?"\nTarget: "+client.clientInfo.target_pazienti:""):"";
-  // Professione del brand: le storie parlano la lingua del mestiere, non di un altro.
-  const prof=client.profession||null;
-  const profBlock=prof?"\nPROFESSIONE DI CHI PUBBLICA: "+prof.label+" ("+prof.settore+"). "+prof.promptContext+" Chiama le persone che segue \""+prof.clientePlurale+"\". Niente contenuti presi da un altro mestiere (es. niente fisioterapia se non è il mestiere di chi pubblica).":"";
-  const photoHint=prof&&prof.photoExamples&&prof.photoExamples.length?"\n- Esempi coerenti con la professione (slide -> keywords): "+prof.photoExamples.slice(0,3).join(" | "):"";
-  const content=[];
-  if(client.viBase64&&client.viMime==="application/pdf")content.push({type:"document",source:{type:"base64",media_type:"application/pdf",data:client.viBase64}});
-
-  const prompt = `Crea ESATTAMENTE ${qty} storie Instagram per "${client.name}"${client.city?", "+client.city:""}.
-Tono: ${client.tone}.${client.focus?"\nFocus: "+client.focus:""}${info}${profBlock}
-
-REGOLA TASSATIVA TIPOLOGIE:
-Tipologie consentite: ${allowedList}
-DEVI usare SOLO queste tipologie. NON inventare altre tipologie. NON usare tipologie diverse da quelle elencate.
-Se è selezionata UNA SOLA tipologia, TUTTE le storie devono essere di quel tipo.
-Se sono selezionate più tipologie, distribuisci le storie tra di esse in modo bilanciato.
-
-LIMITI TESTO (CRITICO per stare nei margini del template):
-- headline: massimo 50 caratteri (1 riga)
-- text: massimo 200 caratteri totali (3-4 righe brevi)
-- Frasi corte e dirette, niente paragrafi lunghi
-- Il testo verrà visualizzato in un template 1080x1920, deve stare nei margini
-
-QUIZ RULE: ogni quiz = 2 oggetti consecutivi:
-1. cardType "quiz_domanda": headline=domanda breve, text="A. opzione\\nB. opzione\\nC. opzione" (max 30 char per opzione)
-2. cardType "quiz_risposta": headline="Risposta: X", text="spiegazione breve, max 150 char"
-
-LUNGHEZZA per tipo:
-- curiosita/sapevi_che: 1-2 frasi brevi con emoji (max 150 char)
-- consiglio: 2-3 frasi corte separate da \\n (max 200 char)
-- mini_esercizio: 3-4 passi numerati separati da \\n (max 200 char)
-- mito_verita: 1 affermazione + 1 verità (max 150 char)
-- domanda_aperta: domanda breve + invito a rispondere (max 100 char)
-- prima_dopo: confronto breve prima/dopo (max 150 char)
-
-REGOLE per il campo "photoQuery":
-- 2-4 parole INGLESI che descrivono la SCENA di QUESTA storia: la parte del corpo, il gesto o la situazione di cui parla, dentro la nicchia di chi pubblica (${prof?prof.settore:"salute / benessere / fisico"}${client.focus?"; si occupa di: "+client.focus:""})
-- La scena deve c'entrare con l'argomento della storia e con quello che fa chi pubblica. MAI scene generiche da benessere ("yoga", "healthy food", "meditation", "running", "drinking water") se la storia non parla proprio di quello
-- Esempi per uno studio che tratta cervicale e vertigini: "neck physiotherapy treatment", "woman dizzy holding head", "stiff neck at desk"${photoHint}
-- Parole comuni, che esistono in stock photography: niente parole inventate, metafore o termini medici rari; massimo 4 parole
-- Per storie di tipo quiz_domanda / quiz_risposta usa null (non servono foto)
-- Per ogni altra storia di solito metti una query concreta
-
-FORMATO SOLO array JSON puro (no backtick, no markdown):
-[{"type":"id","cardType":"normal","typeLabel":"Nome","emoji":"e","headline":"h","text":"t","photoQuery":"2-3 parole semplici inglesi oppure null"}]
-
-Il campo "type" DEVE essere uno tra: ${activeTypes.join(", ")}
-NO CTA commerciali. NO prezzi. NO numeri di telefono.${regoleCoseDaNonDire(client)}`;
-
-  content.push({type:"text",text:prompt});
-  const raw=await callAI([{role:"user",content}]);
-  const s=raw.indexOf("["),e=raw.lastIndexOf("]");
-  if(s===-1||e===-1)throw new Error("No JSON array");
-  const all = JSON.parse(raw.slice(s,e+1));
-
-  // Filter: keep only stories whose type is in allowedTypes
-  const filtered = all.filter(story => {
-    const t = story.type || story.cardType?.replace(/_(domanda|risposta)$/, '');
-    if (story.cardType === 'quiz_domanda' || story.cardType === 'quiz_risposta') {
-      return allowedIds.has('quiz');
-    }
-    return allowedIds.has(t);
-  });
-
-  return (filtered.length > 0 ? filtered : all).map(story=>segnaStoria(story,client));
+// Storie a blocchi da 6, tutti insieme (revisione v4: oltre 12 non usciva
+// niente). I blocchi riusciti restano, quello fallito si ritenta da solo.
+// Torna le storie e quanti contenuti mancano.
+async function generateStories(client,qty,activeTypes,tema,avanzamento){
+  const tipi=tipiValidi(activeTypes);
+  const ammessi=tipi.length?tipi:["curiosita"];
+  const compiti=compitiDelLotto(qty,ammessi,client,tema);
+  const misure=dividiInBlocchi(qty);
+  const inizi=misure.map((_,k)=>misure.slice(0,k).reduce((a,b)=>a+b,0));
+  const vi=client.viBase64&&client.viMime==="application/pdf"?{type:"document",source:{type:"base64",media_type:"application/pdf",data:client.viBase64}}:null;
+  const esito=await generaABlocchi(qty,async(n,k,tot)=>{
+    const miei=compiti.slice(inizi[k],inizi[k]+n);
+    const prompt=promptBlocco({cliente:client,compiti:miei,tema,blocco:k,totaleBlocchi:tot,oggi:new Date()});
+    const content=vi?[vi,{type:"text",text:prompt}]:[{type:"text",text:prompt}];
+    // Risposta in JSON puro, un tetto al «ragionamento» del modello, e il
+    // server si ferma prima che scada il tempo di chi aspetta qui.
+    const r=await chiamaStorie([{role:"user",content}],{max:8192,json:true,pensiero:1024,tempoMs:BLOCCO_TEMPO_MASSIMO_MS,tempoServerS:100});
+    return normalizzaBlocco(leggiArrayStorie(r.testo),ammessi);
+  },{avanzamento});
+  const storie=rifinisciLotto(esito.storie).map(st=>segnaStoria(st,client,tema));
+  return { storie, mancanti:Math.max(0,qty-contaContenuti(storie)), errori:esito.errori };
 }
 
-const Lbl=({c})=><div style={{fontSize:10,color:'var(--ink2)',fontFamily:'Montserrat,sans-serif',textTransform:"uppercase",letterSpacing:"0.8px",marginBottom:6,fontWeight:800}}>{c}</div>;
+// Etichetta: con htmlFor è un <label> collegato al campo (accessibilità, revisione v4).
+const LBL_STYLE={display:"block",fontSize:10,color:'var(--ink2)',fontFamily:'Montserrat,sans-serif',textTransform:"uppercase",letterSpacing:"0.8px",marginBottom:6,fontWeight:800};
+const Lbl=({c,htmlFor})=>htmlFor?<label htmlFor={htmlFor} style={LBL_STYLE}>{c}</label>:<div style={LBL_STYLE}>{c}</div>;
 const Inp=({sx,...p})=><input style={{width:"100%",background:"var(--bg)",border:"1px solid var(--line)",borderRadius:9,padding:"8px 12px",color:"var(--ink)",fontSize:12,fontWeight:500,outline:"none",boxSizing:"border-box",fontFamily:"Montserrat,sans-serif",transition:"border-color .15s",...sx}} onFocus={e=>{e.currentTarget.style.borderColor='var(--rosa)';}} onBlur={e=>{e.currentTarget.style.borderColor='var(--line)';}} {...p}/>;
 const Sel=({children,sx,...p})=><select style={{width:"100%",background:"var(--bg)",border:"1px solid var(--line)",borderRadius:9,padding:"8px 12px",color:"var(--ink)",fontSize:12,fontWeight:500,outline:"none",boxSizing:"border-box",fontFamily:"Montserrat,sans-serif",transition:"border-color .15s",...sx}} {...p}>{children}</select>;
 const PBtn=({children,sx,...p})=><button style={{background:p.disabled?"rgba(85,70,151,0.08)":"var(--rosa)",border:"none",borderRadius:10,padding:"11px 22px",color:p.disabled?"rgba(85,70,151,0.30)":"#ffffff",fontSize:12,fontWeight:800,cursor:p.disabled?"not-allowed":"pointer",fontFamily:"Montserrat,sans-serif",textTransform:"uppercase",letterSpacing:"0.5px",transition:"background .2s",...sx}} {...p}>{children}</button>;
@@ -557,10 +547,10 @@ function UpZone({label,accept,value,preview,onChange,hint}){
   const ref=useRef();
   return <div>
     <Lbl c={label}/>
-    <div onClick={()=>ref.current.click()} style={{border:`2px dashed ${value?"var(--viola)":"var(--line)"}`,borderRadius:12,padding:16,background:value?"var(--viola-dim)":"var(--bg)",cursor:"pointer",textAlign:"center",minHeight:80,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6,transition:"border-color .2s,background .2s"}}>
+    <div role="button" tabIndex={0} aria-label={label+": "+(value?"caricato, clicca per cambiarlo":"clicca per caricare")} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();ref.current.click();}}} onClick={()=>ref.current.click()} style={{border:`2px dashed ${value?"var(--viola)":"var(--line)"}`,borderRadius:12,padding:16,background:value?"var(--viola-dim)":"var(--bg)",cursor:"pointer",textAlign:"center",minHeight:80,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6,transition:"border-color .2s,background .2s"}}>
       {preview&&value?<img src={value} alt="" style={{maxHeight:80,borderRadius:8,objectFit:"contain"}}/>:<><span style={{fontSize:22,opacity:0.4}}>{value?"✓":"↑"}</span><span style={{fontSize:11,color:value?"var(--viola)":"var(--ink3)",fontWeight:value?600:400,fontFamily:"Montserrat,sans-serif"}}>{value?"Caricato":(hint||"Clicca")}</span></>}
     </div>
-    <input ref={ref} type="file" accept={accept} style={{display:"none"}} onChange={onChange}/>
+    <input ref={ref} type="file" accept={accept} aria-label={label} style={{display:"none"}} onChange={onChange}/>
   </div>;
 }
 
@@ -569,7 +559,7 @@ function ZoomModal({jpg,onClose}){
   return <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.7)",zIndex:999,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
     <div onClick={e=>e.stopPropagation()} style={{position:"relative",maxHeight:"90vh",maxWidth:430}}>
       <img src={jpg} alt="" style={{width:"100%",borderRadius:16,display:"block",maxHeight:"88vh",objectFit:"contain"}}/>
-      <button onClick={onClose} style={{position:"absolute",top:-14,right:-14,width:32,height:32,borderRadius:"50%",background:"var(--surface)",border:"1px solid var(--line)",color:"var(--ink)",fontSize:18,cursor:"pointer",lineHeight:1,fontFamily:"Montserrat,sans-serif",boxShadow:"0 2px 8px rgba(0,0,0,0.15)"}}>×</button>
+      <button onClick={onClose} aria-label="Chiudi l'anteprima" style={{position:"absolute",top:-14,right:-14,width:32,height:32,borderRadius:"50%",background:"var(--surface)",border:"1px solid var(--line)",color:"var(--ink)",fontSize:18,cursor:"pointer",lineHeight:1,fontFamily:"Montserrat,sans-serif",boxShadow:"0 2px 8px rgba(0,0,0,0.15)"}}>×</button>
     </div>
   </div>;
 }
@@ -580,11 +570,11 @@ function ReviewEditModal({review,onSave,onClose}){
   return <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:998,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
     <div onClick={e=>e.stopPropagation()} style={{background:"var(--surface)",borderRadius:20,padding:28,width:"100%",maxWidth:500,border:"1px solid var(--line)",boxShadow:"0 8px 30px rgba(0,0,0,0.12)",display:"flex",flexDirection:"column",gap:16,animation:"fadeSlideUp .3s ease"}}>
       <div style={{fontWeight:800,fontSize:16,color:"var(--ink)",letterSpacing:"-0.3px",fontFamily:"Montserrat,sans-serif"}}>Modifica Recensione</div>
-      <div><Lbl c="Nome"/><Inp value={r.name||""} onChange={e=>set("name",e.target.value)}/></div>
-      <div><Lbl c="Testo"/><textarea value={r.text||""} onChange={e=>set("text",e.target.value)} style={{width:"100%",background:"var(--bg)",border:"1px solid var(--line)",borderRadius:9,padding:"8px 12px",color:"var(--ink)",fontSize:12,outline:"none",boxSizing:"border-box",fontFamily:"Montserrat,sans-serif",resize:"vertical",minHeight:120}}/></div>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-        <div><Lbl c="Stelle (1-5)"/><Inp type="number" min={1} max={5} value={r.stars||5} onChange={e=>set("stars",+e.target.value)}/></div>
-        <div><Lbl c="Piattaforma"/><Inp value={r.platform||""} onChange={e=>set("platform",e.target.value)} placeholder="Google Maps"/></div>
+      <div><Lbl c="Nome" htmlFor="rec-mod-nome"/><Inp id="rec-mod-nome" value={r.name||""} onChange={e=>set("name",e.target.value)}/></div>
+      <div><Lbl c="Testo" htmlFor="rec-mod-testo"/><textarea id="rec-mod-testo" value={r.text||""} onChange={e=>set("text",e.target.value)} style={{width:"100%",background:"var(--bg)",border:"1px solid var(--line)",borderRadius:9,padding:"8px 12px",color:"var(--ink)",fontSize:12,outline:"none",boxSizing:"border-box",fontFamily:"Montserrat,sans-serif",resize:"vertical",minHeight:120}}/></div>
+      <div className="storie-due" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <div><Lbl c="Stelle (1-5)" htmlFor="rec-mod-stelle"/><Inp id="rec-mod-stelle" type="number" min={1} max={5} value={r.stars||5} onChange={e=>set("stars",+e.target.value)}/></div>
+        <div><Lbl c="Piattaforma" htmlFor="rec-mod-piattaforma"/><Inp id="rec-mod-piattaforma" value={r.platform||""} onChange={e=>set("platform",e.target.value)} placeholder="Google Maps"/></div>
       </div>
       <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
         <SBtn onClick={onClose}>Annulla</SBtn>
@@ -632,7 +622,7 @@ function ClientForm({init,onSave,onCancel}){
       <Lbl c="Info Cliente (opzionale)"/>
       <div style={{fontSize:11,color:M,marginBottom:10}}>Incolla il link del sito — l'AI compila automaticamente nome, città, servizi e tono</div>
       <div style={{display:"flex",gap:8}}>
-        <input value={siteUrl} onChange={e=>setSiteUrl(e.target.value)} onKeyDown={e=>e.key==="Enter"&&handleFetchUrl()} placeholder="https://www.studiofisio.it" style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:12,padding:"9px 14px",color:T,fontSize:12,outline:"none",fontFamily:"inherit"}}/>
+        <input aria-label="Link del sito dello studio" value={siteUrl} onChange={e=>setSiteUrl(e.target.value)} onKeyDown={e=>e.key==="Enter"&&handleFetchUrl()} placeholder="https://www.studiofisio.it" style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:12,padding:"9px 14px",color:T,fontSize:12,outline:"none",fontFamily:"inherit"}}/>
         <PBtn onClick={handleFetchUrl} disabled={fetchingUrl||analyzing||!siteUrl.trim()} sx={{fontSize:12,padding:"9px 14px",whiteSpace:"nowrap"}}>{fetchingUrl?"Scarico...":(analyzing?"Elaboro...":"Importa sito")}</PBtn>
       </div>
       {msg&&<div style={{fontSize:11,color:msg.startsWith("Info")?ACC:"#ffaa44",marginTop:8,fontFamily:"monospace"}}>{msg}</div>}
@@ -643,10 +633,10 @@ function ClientForm({init,onSave,onCancel}){
       </div>}
     </div>
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-      <div><Lbl c="Nome Studio"/><Inp value={f.name} onChange={e=>set("name",e.target.value)} placeholder="es. Studio Rossi"/></div>
-      <div><Lbl c="Citta"/><Inp value={f.city} onChange={e=>set("city",e.target.value)} placeholder="es. Milano"/></div>
+      <div><Lbl c="Nome Studio" htmlFor="cf-nome"/><Inp id="cf-nome" value={f.name} onChange={e=>set("name",e.target.value)} placeholder="es. Studio Rossi"/></div>
+      <div><Lbl c="Citta" htmlFor="cf-citta"/><Inp id="cf-citta" value={f.city} onChange={e=>set("city",e.target.value)} placeholder="es. Milano"/></div>
     </div>
-    <div><Lbl c="Focus (opzionale)"/><Inp value={f.focus} onChange={e=>set("focus",e.target.value)} placeholder="es. postura, atleti, mal di schiena"/></div>
+    <div><Lbl c="Focus (opzionale)" htmlFor="cf-focus"/><Inp id="cf-focus" value={f.focus} onChange={e=>set("focus",e.target.value)} placeholder="es. postura, atleti, mal di schiena"/></div>
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
       <UpZone label="Template 9:16" accept="image/png,image/jpeg" value={f.templateDataUrl} preview onChange={handleTpl} hint="Estrae colori brand"/>
       <UpZone label="Visual Identity PDF" accept="application/pdf,.pdf" value={f.viDataUrl} preview={false} onChange={handleVI} hint="Brand guide"/>
@@ -655,13 +645,13 @@ function ClientForm({init,onSave,onCancel}){
       <Lbl c="Colori Brand"/>
       <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
         {(f.brandColors||[]).map((c,i)=><div key={i} style={{display:"flex",gap:6,alignItems:"center"}}>
-          <input type="color" value={c} onChange={e=>{const n=[...f.brandColors];n[i]=e.target.value;set("brandColors",n);}} style={{width:34,height:34,borderRadius:8,border:GLASS_BD,background:"none",cursor:"pointer",padding:2}}/>
-          <input value={c} onChange={e=>{const n=[...f.brandColors];n[i]=e.target.value;set("brandColors",n);}} style={{width:80,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:8,padding:"4px 8px",color:T,fontSize:11,outline:"none",fontFamily:"monospace"}}/>
+          <input type="color" aria-label={"Colore del brand "+(i+1)} value={c} onChange={e=>{const n=[...f.brandColors];n[i]=e.target.value;set("brandColors",n);}} style={{width:34,height:34,borderRadius:8,border:GLASS_BD,background:"none",cursor:"pointer",padding:2}}/>
+          <input aria-label={"Codice del colore "+(i+1)} value={c} onChange={e=>{const n=[...f.brandColors];n[i]=e.target.value;set("brandColors",n);}} style={{width:80,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:8,padding:"4px 8px",color:T,fontSize:11,outline:"none",fontFamily:"monospace"}}/>
         </div>)}
       </div>
     </div>
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-      <div><Lbl c="Font Brand"/><Sel value={f.brandFont} onChange={e=>set("brandFont",e.target.value)}>{GFONTS.map(ft=><option key={ft} value={ft}>{ft}</option>)}</Sel></div>
+      <div><Lbl c="Font Brand" htmlFor="cf-font"/><Sel id="cf-font" value={f.brandFont} onChange={e=>set("brandFont",e.target.value)}>{GFONTS.map(ft=><option key={ft} value={ft}>{ft}</option>)}</Sel></div>
       <div><Lbl c="Sfondo"/><div style={{display:"flex",gap:7,marginTop:4}}><Chip sel={f.bgIsLight!==false} onClick={()=>set("bgIsLight",true)}>Chiaro</Chip><Chip sel={f.bgIsLight===false} onClick={()=>set("bgIsLight",false)}>Scuro</Chip></div></div>
     </div>
     <div style={{background:"rgba(85,70,151,0.03)",borderRadius:10,padding:"14px 18px",border:GLASS_BD}}>
@@ -679,39 +669,53 @@ function ClientForm({init,onSave,onCancel}){
   </div>;
 }
 
-function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,piano}){
-  const [jpg,setJpg]=useState(null);const [rend,setRend]=useState(false);
+// Opzioni del quiz scritte nella storia: vanno nell'adesivo quiz di Instagram.
+const opzioniQuiz=s=>String(s?.text||"").split("\n").map(x=>x.trim()).filter(x=>/^[A-D][.) ]/.test(x));
+
+function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto}){
+  const [jpg,setJpg]=useState(null);
+  // File da scaricare: per la domanda del quiz senza la guida «aggiungi qui l'adesivo».
+  const [finale,setFinale]=useState(null);
+  const [rend,setRend]=useState(false);
   // Motivo per cui la storia è uscita senza foto (null = ha la foto o non la prevede).
   const [senzaFoto,setSenzaFoto]=useState(null);
+  const domandaQuiz=story.cardType==="quiz_domanda";
   const render=useCallback(async(forza=false)=>{
     setRend(true);setSenzaFoto(null);
     try{
       await ensureFont(client.brandFont||"Montserrat");
       let pi=null;
-      const np=withPhotos&&(TYPES_WITH_PHOTO.includes(story.type)||TYPES_WITH_PHOTO.includes(story.cardType));
+      const np=withPhotos&&storiaConFoto(story);
       if(np&&story.photoQuery){
         onFoto&&onFoto(idx,"cerco");
-        const esito=await cercaFotoStoria.cerca(story.photoQuery,client.id,{forza,piano});
+        const esito=await cercaFotoPer(story,infoFoto,forza);
         if(esito.url)pi=await loadImg(esito.url);
         if(pi){onFoto&&onFoto(idx,"ok");}
         else{setSenzaFoto(fraseSenzaFoto(esito.url?"errore":esito.motivo));onFoto&&onFoto(idx,"senza");}
       }
-      setJpg(await renderJpeg(story,client,pi));
+      const fuoco=pi?await trovaVolto(pi):null;
+      setJpg(await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"guida"}));
+      setFinale(domandaQuiz?await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"vuoto"}):null);
     }catch(e){console.error(e);}
     setRend(false);
-  },[story,client,withPhotos,idx,onFoto,piano]);
+  },[story,client,withPhotos,idx,onFoto,infoFoto,domandaQuiz]);
   useEffect(()=>{render();},[render]);
-  const dl=()=>{if(!jpg)return;const a=document.createElement("a");a.href=jpg;a.download="storia_"+(client.name||"f").replace(/\s/g,"_")+"_"+(idx+1)+".jpg";a.click();};
+  const dl=()=>{const file=finale||jpg;if(!file)return;const a=document.createElement("a");a.href=file;a.download="storia_"+(client.name||"f").replace(/\s/g,"_")+"_"+(idx+1)+".jpg";a.click();};
+  const etichetta=etichettaTipo(story);
+  const opzioni=domandaQuiz?opzioniQuiz(story):[];
   return <div style={{background:S,borderRadius:14,overflow:"hidden",border:GLASS_BD,transition:"border-color .2s"}} onMouseEnter={e=>e.currentTarget.style.borderColor=ACC+"55"} onMouseLeave={e=>e.currentTarget.style.borderColor="rgba(85,70,151,0.10)"}>
-    <div style={{aspectRatio:"9/16",background:"#ddd",position:"relative",overflow:"hidden",cursor:jpg?"zoom-in":"default"}} onClick={()=>jpg&&onZoom(jpg)}>
+    <div role={jpg?"button":undefined} tabIndex={jpg?0:undefined} aria-label={jpg?"Ingrandisci la storia "+(idx+1):undefined} onKeyDown={e=>{if(jpg&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onZoom(jpg);}}} style={{aspectRatio:"9/16",background:"#ddd",position:"relative",overflow:"hidden",cursor:jpg?"zoom-in":"default"}} onClick={()=>jpg&&onZoom(jpg)}>
       {rend&&<div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:8,background:"#0a0a0a"}}><div style={{width:26,height:26,border:"3px solid "+ACC+"33",borderTop:"3px solid "+ACC,borderRadius:"50%",animation:"spin 1s linear infinite"}}/><span style={{fontSize:9,color:M,fontFamily:"monospace"}}>render</span></div>}
-      {jpg&&!rend&&<img src={jpg} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>}
-      {jpg&&!rend&&<div style={{position:"absolute",top:6,right:6,background:"rgba(0,0,0,0.4)",borderRadius:6,padding:"2px 6px",fontSize:9,color:"#fff"}}>zoom</div>}
+      {jpg&&!rend&&<img src={jpg} alt={"Storia "+(idx+1)+": "+(story.headline||etichetta)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>}
+      {jpg&&!rend&&<div aria-hidden="true" style={{position:"absolute",top:6,right:6,background:"rgba(0,0,0,0.4)",borderRadius:6,padding:"2px 6px",fontSize:9,color:"#fff"}}>zoom</div>}
     </div>
     <div style={{padding:"9px 11px",display:"flex",flexDirection:"column",gap:4}}>
-      <div style={{fontSize:10,color:ACC,fontWeight:700,fontFamily:"monospace"}}>{story.emoji} {story.typeLabel}</div>
+      <div style={{fontSize:10,color:ACC,fontWeight:700,fontFamily:"monospace"}}>{story.emoji} {etichetta}</div>
       <div style={{fontSize:11,color:T,lineHeight:1.4,fontWeight:600}}>{(story.headline||"").slice(0,50)}{(story.headline||"").length>50?"...":""}</div>
-      {story.da_rivedere&&story.da_rivedere.length>0&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600}} title="Promesse che un profilo sanitario non pubblica, o cose che il tuo brand non dice">
+      {opzioni.length>0&&<div style={{fontSize:10,color:"var(--ink2)",lineHeight:1.4,background:"rgba(85,70,151,0.06)",borderRadius:6,padding:"5px 7px"}}>
+        <b>Da scrivere nell'adesivo quiz:</b> {opzioni.join(" · ")}
+      </div>}
+      {story.da_rivedere&&story.da_rivedere.length>0&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600}} title="Semaforo: promesse, promozioni, fatti da verificare, cautele, cose che il tuo brand non dice">
         Da rivedere prima di pubblicare: {story.da_rivedere.join(" · ")}
       </div>}
       {senzaFoto&&!rend&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600}}>
@@ -719,8 +723,8 @@ function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,piano}){
         <button onClick={()=>render(true)} style={{background:"none",border:"none",padding:0,color:"#554697",fontWeight:800,fontSize:10,cursor:"pointer",textDecoration:"underline"}}>Riprova la foto</button>
       </div>}
       <div style={{display:"flex",gap:5,marginTop:4}}>
-        <button onClick={()=>onRegen(idx)} title="Rigenera questa storia" aria-label="Rigenera" style={{flex:"0 0 36px",height:30,background:"rgba(85,70,151,0.10)",border:"1px solid rgba(85,70,151,0.25)",borderRadius:7,color:"#554697",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",transition:"all 0.15s"}} onMouseEnter={e=>{e.currentTarget.style.background="rgba(85,70,151,0.20)";}} onMouseLeave={e=>{e.currentTarget.style.background="rgba(85,70,151,0.10)";}}><RefreshCw size={13} strokeWidth={2.5}/></button>
-        <button onClick={dl} disabled={!jpg} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
+        <button onClick={()=>onRegen(idx)} title="Rigenera questa storia" aria-label={"Rigenera la storia "+(idx+1)} style={{flex:"0 0 36px",height:30,background:"rgba(85,70,151,0.10)",border:"1px solid rgba(85,70,151,0.25)",borderRadius:7,color:"#554697",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",transition:"all 0.15s"}} onMouseEnter={e=>{e.currentTarget.style.background="rgba(85,70,151,0.20)";}} onMouseLeave={e=>{e.currentTarget.style.background="rgba(85,70,151,0.10)";}}><RefreshCw size={13} strokeWidth={2.5} aria-hidden="true"/></button>
+        <button onClick={dl} disabled={!jpg} aria-label={"Scarica la storia "+(idx+1)+" in JPG"} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
       </div>
     </div>
   </div>;
@@ -745,30 +749,53 @@ function groupReviews(reviews){
   return groups;
 }
 
-function ReviewCard({review,client,idx,onZoom,onEdit,titleColor,textColor,authorColor}){
+// Recensione in grafica. Revisione v4 (bloccante): «Mi ha guarito in due
+// sedute» diventava una storia parola per parola. Ora le card con esiti,
+// tempi o numero di sedute sono gialle e propongono il taglio della frase;
+// il nome è solo con le iniziali, di serie.
+function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,titleColor,textColor,authorColor,soloIn}){
   const [jpg,setJpg]=useState(null);const [rend,setRend]=useState(false);
   const render=useCallback(async()=>{
     setRend(true);
     try{
       await ensureFont(client.brandFont||"Montserrat");
-      setJpg(await renderReviewJpeg(review,client,{titleColor,textColor,authorColor}));
+      setJpg(await renderReviewJpeg(review,client,{titleColor,textColor,authorColor},soloIn));
     }catch(e){console.error(e);}
     setRend(false);
-  },[review,client,titleColor,textColor,authorColor]);
+  },[review,client,titleColor,textColor,authorColor,soloIn]);
   useEffect(()=>{render();},[render]);
   const dl=()=>{if(!jpg)return;const a=document.createElement("a");a.href=jpg;a.download="rec_"+(client.name||"f").replace(/\s/g,"_")+"_"+(idx+1)+".jpg";a.click();};
-  return <div style={{background:S,borderRadius:14,overflow:"hidden",border:GLASS_BD,transition:"border-color .2s"}} onMouseEnter={e=>e.currentTarget.style.borderColor=ACC+"55"} onMouseLeave={e=>e.currentTarget.style.borderColor="rgba(85,70,151,0.10)"}>
-    <div style={{aspectRatio:"9/16",background:"#dde8dd",position:"relative",overflow:"hidden",cursor:jpg?"zoom-in":"default"}} onClick={()=>jpg&&onZoom(jpg)}>
+  const lista=Array.isArray(review)?review:[review];
+  const conEsiti=lista.map(r=>({r,frasi:esitiDellaRecensione(testoRecensione(r?.text))})).filter(x=>x.frasi.length>0);
+  const avvisi=[...new Set(lista.flatMap(r=>avvisiRecensione(testoRecensione(r?.text),client)))];
+  const gialla=conEsiti.length>0||avvisi.length>0;
+  const nome=r=>nomeInGrafica(nomeAutore(r?.name),soloIn,soloIniziali)||"Paziente";
+  return <div style={{background:S,borderRadius:14,overflow:"hidden",border:gialla?"2px solid #f59e0b":GLASS_BD,transition:"border-color .2s"}}>
+    <div role={jpg?"button":undefined} tabIndex={jpg?0:undefined} aria-label={jpg?"Ingrandisci la storia recensioni "+(idx+1):undefined} onKeyDown={e=>{if(jpg&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onZoom(jpg);}}} style={{aspectRatio:"9/16",background:"#dde8dd",position:"relative",overflow:"hidden",cursor:jpg?"zoom-in":"default"}} onClick={()=>jpg&&onZoom(jpg)}>
       {rend&&<div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:8,background:"#0a0a0a"}}><div style={{width:26,height:26,border:"3px solid "+ACC+"33",borderTop:"3px solid "+ACC,borderRadius:"50%",animation:"spin 1s linear infinite"}}/><span style={{fontSize:9,color:M,fontFamily:"monospace"}}>render</span></div>}
-      {jpg&&!rend&&<img src={jpg} alt="" style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>}
-      <div style={{position:"absolute",top:6,left:6,background:ACC+"cc",borderRadius:6,padding:"2px 8px",fontSize:9,color:"#062020",fontWeight:700}}>rec</div>
+      {jpg&&!rend&&<img src={jpg} alt={"Storia recensioni "+(idx+1)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>}
+      <div aria-hidden="true" style={{position:"absolute",top:6,left:6,background:gialla?"#f59e0b":ACC+"cc",borderRadius:6,padding:"2px 8px",fontSize:9,color:gialla?"#1a1a1a":"#062020",fontWeight:700}}>{gialla?"da rivedere":"rec"}</div>
     </div>
     <div style={{padding:"9px 11px",display:"flex",flexDirection:"column",gap:4}}>
-      <div style={{fontSize:11,color:ACC,fontWeight:700}}>{"★".repeat(Array.isArray(review)?review[0].stars||5:review.stars||5)} {Array.isArray(review)?review.map(nomeMostrato).join(" · "):nomeMostrato(review)}</div>
-      <div style={{fontSize:10,color:M,lineHeight:1.4}}>{testoRecensione(Array.isArray(review)?review[0].text:review.text).replace(/\n+/g," ").slice(0,60)}...</div>
+      <div style={{fontSize:11,color:ACC,fontWeight:700}}>{"★".repeat(lista[0]?.stars||5)} {lista.map(nome).join(" · ")}</div>
+      <div style={{fontSize:10,color:M,lineHeight:1.4}}>{testoRecensione(lista[0]?.text).replace(/\n+/g," ").slice(0,60)}...</div>
+      {gialla&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600,background:"rgba(245,158,11,0.10)",borderRadius:6,padding:"6px 7px",display:"flex",flexDirection:"column",gap:5}}>
+        {conEsiti.map(({r,frasi},k)=>{
+          const proposta=recensioneSenzaEsiti(testoRecensione(r?.text));
+          return <div key={k}>
+            Racconta un esito: {frasi.map(f=>"«"+f+"»").join(" ")}. Pubblicato dallo studio diventa una promessa.
+            {proposta
+              ?<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Diventa: «{proposta.length>140?proposta.slice(0,140)+"…":proposta}»</div>
+                <button onClick={()=>onTaglia(r,proposta)} style={{marginTop:3,background:"#f59e0b",border:"none",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#1a1a1a"}}>Taglia l'esito</button></>
+              :<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Senza l'esito non resta abbastanza testo.</div>
+                <button onClick={()=>onTogli(r)} style={{marginTop:3,background:"transparent",border:"1px solid #b45309",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#b45309"}}>Togli questa recensione</button></>}
+          </div>;
+        })}
+        {avvisi.filter(a=>!/^Promesse e promozioni: Racconta un esito/.test(a)).map((a,k)=><div key={"a"+k}>{a}</div>)}
+      </div>}
       <div style={{display:"flex",gap:5,marginTop:4}}>
-        <button onClick={()=>onEdit(idx)} style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:7,color:M,fontSize:10,padding:"5px",cursor:"pointer"}}>edit</button>
-        <button onClick={dl} disabled={!jpg} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
+        <button onClick={()=>onEdit(idx)} aria-label={"Modifica la recensione "+(idx+1)} style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:7,color:M,fontSize:10,padding:"5px",cursor:"pointer"}}>modifica</button>
+        <button onClick={dl} disabled={!jpg} aria-label={"Scarica la storia recensioni "+(idx+1)+" in JPG"} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
       </div>
     </div>
   </div>;
@@ -785,13 +812,26 @@ export default function StoriesApp({ client: clientProp }){
   const [scheduleOpen,setScheduleOpen]=useState(false);
   const [scheduleItems,setScheduleItems]=useState([]);
   const [preparingSchedule,setPreparingSchedule]=useState(false);
-  const [qty,setQty]=useState(12);
-  const [types,setTypes]=useState([...(clientProp?.selectedTypes||["quiz","curiosita","consiglio","sapevi_che"])]);
+  // Revisione v4: si parte da 6 ma si può chiedere anche una storia sola (1-30).
+  const [qty,setQty]=useState(6);
+  // «Di cosa vuoi parlare», facoltativo, come in Post e Reel.
+  const [tema,setTema]=useState("");
+  const [temaConfermato,setTemaConfermato]=useState("");
+  const [types,setTypes]=useState(()=>{const t=tipiValidi(clientProp?.selectedTypes||["quiz","curiosita","consiglio","sapevi_che"]);return t.length?t:["quiz","curiosita","consiglio","sapevi_che"];});
   const [withPhotos,setWithPhotos]=useState(true);
   const [loading,setLoading]=useState(false);
   const [genMsg,setGenMsg]=useState("");
   const [err,setErr]=useState("");
+  // Blocchi pronti durante la generazione e contenuti che non sono arrivati.
+  const [avanzamento,setAvanzamento]=useState(null);
+  const [mancanti,setMancanti]=useState(0);
+  // Foto del brand scelte qui, storia per storia (undefined = sceglie il server).
+  const [fotoBrand,setFotoBrand]=useState({assegnate:[],caricate:false});
   const [reviews,setReviews]=useState([]);
+  // Nome del paziente in grafica: solo le iniziali, di serie (revisione v4).
+  const [soloIn,setSoloIn]=useState(true);
+  // Lotto di recensioni mostrato all'apertura della scheda (l'ultimo importato).
+  const [ultimoLotto,setUltimoLotto]=useState(null);
   const [manualText,setManualText]=useState("");
   const [rLoading,setRLoading]=useState(false);
   const [rMsg,setRMsg]=useState("");
@@ -836,45 +876,88 @@ export default function StoriesApp({ client: clientProp }){
     };
     reader.readAsDataURL(file);
   };
-  const generate=async()=>{
-    if(!genClient)return;setLoading(true);setErr("");setGenMsg("Generazione...");
+  const brandReale=!!genClient?.id&&genClient.id!=="active-brand"&&genClient.id!=="fisioaccordo-default";
+  // Foto del brand per un lotto: lette qui e spartite guardando il testo di
+  // ogni storia (prima le pertinenti, poi la generica, mai due di fila).
+  // Se non si riescono a leggere, sceglie il server come prima (piano).
+  const calcolaFoto=async(lista)=>{
+    const piano=nuovoPianoFoto(lista);
+    if(!withPhotos||!brandReale)return {piano,foto:{assegnate:[],caricate:false}};
+    const pool=await caricaFotoBrand(genClient.id);
+    if(!pool)return {piano,foto:{assegnate:[],caricate:false}};
+    const indici=[];lista.forEach((st,i)=>{if(storiaConFoto(st)&&st.photoQuery)indici.push(i);});
+    const scelte=assegnaFotoStorie(pool,indici.map(i=>testoFotoStoria(lista[i])),genClient.fotoMieSempre===true);
+    const assegnate=lista.map(()=>null);indici.forEach((i,k)=>{assegnate[i]=scelte[k];});
+    return {piano,foto:{assegnate,caricate:true}};
+  };
+  // Storie, piano e foto insieme (un solo aggiornamento): le storie non
+  // cercano la foto con il piano di un altro lotto.
+  const mostraLotto=async(lista)=>{
+    const {piano,foto}=await calcolaFoto(lista);
+    setFotoStato({});setPianoFoto(piano);setFotoBrand(foto);setStories(lista);
+  };
+  // Le foto del brand appena caricate ricevono le etichette prima di essere
+  // scelte (cosa mostrano, se hanno testo sopra). Al massimo 15 secondi.
+  const etichettaFoto=async()=>{
+    if(!withPhotos||!brandReale)return;
+    try{await invocaConTempo('generate-carousel-images',{action:'etichetta',brandId:genClient.id},15_000);}
+    catch(e){console.warn("[storie] etichette delle foto saltate:",e);}
+  };
+  const kitTesto=useMemo(()=>testoDelKit(genClient),[genClient]);
+  const generate=async(soloMancanti=false)=>{
+    if(!genClient||loading)return;
+    const quante=soloMancanti?mancanti:qty;
+    if(!quante)return;
+    const argomento=tema.trim();
+    // Tema fuori dal mestiere (stesso controllo di Post e Reel): si chiede conferma.
+    if(argomento&&argomento!==temaConfermato&&temaFuoriMestiere(argomento,kitTesto)){
+      setErr("«"+argomento+"» sembra fuori dal tuo mestiere: le storie parlerebbero d'altro. Se va bene così, premi di nuovo «Genera le Storie».");
+      setTemaConfermato(argomento);
+      return;
+    }
+    setLoading(true);setErr("");setGenMsg("Generazione...");
+    setAvanzamento({pronti:0,totale:dividiInBlocchi(quante).length,quante});
     try{
-      let l;
-      try{l=await generateStories(genClient,qty,types||genClient.selectedTypes);}
-      catch(e){
-        // Risposta arrivata ma non leggibile: un secondo tentativo, da soli.
-        if(!rispostaNonLeggibile(e))throw e;
-        console.warn("[storie] risposta non leggibile, riprovo una volta:",e);
-        l=await generateStories(genClient,qty,types||genClient.selectedTypes);
+      const r=await generateStories(genClient,quante,types||genClient.selectedTypes,argomento,(pronti,totale)=>setAvanzamento({pronti,totale,quante}));
+      if(!r.storie.length)throw (r.errori[0]||new Error("Nessuna storia"));
+      await etichettaFoto();
+      const lista=soloMancanti?rifinisciLotto([...stories,...r.storie]):r.storie;
+      await mostraLotto(lista);
+      setMancanti(r.mancanti);
+      if(r.mancanti>0){
+        const arrivate=quante-r.mancanti;
+        setErr("Sono arrivate "+arrivate+" storie su "+quante+". "+r.mancanti+" non sono arrivate: "+messaggioErroreStorie(r.errori[0])+" Le altre restano qui sotto.");
       }
-      // Prima di cercare le foto: quelle del brand non ancora guardate
-      // ricevono le etichette (cosa mostrano, se hanno testo sopra), così la
-      // scelta va per argomento. Al massimo 15 secondi, poi si va avanti.
-      if(withPhotos&&genClient.id&&genClient.id!=="active-brand"){
-        try{
-          await Promise.race([
-            supabase.functions.invoke('generate-carousel-images',{body:{action:'etichetta',brandId:genClient.id}}),
-            new Promise(r=>setTimeout(r,15000)),
-          ]);
-        }catch(e){console.warn("[storie] etichette delle foto saltate:",e);}
-      }
-      setFotoStato({});
-      setPianoFoto(nuovoPianoFoto(l));
-      setStories(l);
-      // Persist batch (non-blocking)
-      saveBatch('topic', { qty, types, label: (genClient.name||'') + ' — ' + qty + ' storie' }, l);
+      // Salvataggio nello Storico (non blocca)
+      saveBatch('topic', { qty: contaContenuti(lista), types, tema: argomento||undefined, label: (genClient.name||'') + ' — ' + contaContenuti(lista) + ' storie' + (argomento?' su «'+argomento+'»':'') }, lista);
     }
     catch(e){setErr(messaggioErroreStorie(e));console.error(e);}
-    setLoading(false);setGenMsg("");
+    setLoading(false);setGenMsg("");setAvanzamento(null);
   };
   const regenOne=async idx=>{
     const s=stories[idx];
+    if(!s)return;
+    // Un quiz si rifà intero (domanda e risposta insieme).
+    const quiz=s.cardType==="quiz_domanda"||s.cardType==="quiz_risposta";
+    const da=quiz&&s.cardType==="quiz_risposta"&&stories[idx-1]?.cardType==="quiz_domanda"?idx-1:idx;
+    const quanti=quiz&&stories[da+1]?.cardType==="quiz_risposta"?2:1;
+    const tipo=quiz?"quiz":(s.type||"curiosita");
     try{
-      const raw=await callAI([{role:"user",content:'Una storia "'+s.typeLabel+'" per '+genClient.name+'. SOLO JSON:\n{"type":"'+s.type+'","cardType":"'+(s.cardType||"normal")+'","typeLabel":"'+s.typeLabel+'","emoji":"...","headline":"...","text":"...","photoQuery":"..."}'+regoleCoseDaNonDire(genClient)}],500);
-      const nuova=segnaStoria(JSON.parse(raw.split("```json").join("").split("```").join("").trim()),genClient);
-      setStories(p=>p.map((x,i)=>i===idx?nuova:x));
-    }catch(e){console.error(e);}
+      const prompt=promptBlocco({cliente:genClient,compiti:[{tipo}],tema:tema.trim(),oggi:new Date(),extra:"Scrivi una storia diversa da questa: «"+(stories[da]?.headline||"")+"»."});
+      const r=await chiamaStorie([{role:"user",content:prompt}],{max:2048,json:true,pensiero:512,tempoMs:60_000,tempoServerS:50});
+      const nuove=normalizzaBlocco(leggiArrayStorie(r.testo),[tipo]).slice(0,quanti).map(n=>segnaStoria(n,genClient,tema.trim()));
+      if(nuove.length<quanti)throw new Error("La risposta è arrivata incompleta");
+      setStories(p=>rifinisciLotto([...p.slice(0,da),...nuove,...p.slice(da+quanti)]));
+    }catch(e){console.error(e);setErr("La storia "+(idx+1)+" non è stata rigenerata. "+messaggioErroreStorie(e));}
   };
+  // Info foto per ogni storia, stabili finché non cambia il piano.
+  const infoFoto=useMemo(()=>stories.map((_,i)=>{
+    const brand=fotoBrand.caricate?fotoBrand.assegnate[i]:undefined;
+    // Foto del brand scelta qui: il server serve solo per stock o immagine
+    // generata, senza brand (non rimetterebbe una foto del brand fuori tema).
+    if(fotoBrand.caricate)return {brand:brand||null,brandId:null,piano:{id:"senza-brand",query:[],indice:i}};
+    return {brand:undefined,brandId:genClient?.id||null,piano:pianoFoto[i]||null};
+  }),[stories,fotoBrand,pianoFoto,genClient]);
   const handleSchedule=async()=>{
     if(!stories.length)return;
     setPreparingSchedule(true);
@@ -885,21 +968,21 @@ export default function StoriesApp({ client: clientProp }){
       for(let i=0;i<stories.length;i++){
         setGenMsg("Anteprima "+(i+1)+"/"+stories.length+"...");
         let pi=null;
-        const np=withPhotos&&(TYPES_WITH_PHOTO.includes(stories[i].type)||TYPES_WITH_PHOTO.includes(stories[i].cardType));
-        if(np&&stories[i].photoQuery){const u=await fetchPhoto(stories[i].photoQuery,genClient?.id,pianoFoto[i]);if(u)pi=await loadImg(u);}
-        const dataUrl=await renderJpeg(stories[i],storyClient,pi);
+        const np=withPhotos&&storiaConFoto(stories[i]);
+        if(np&&stories[i].photoQuery){const u=(await cercaFotoPer(stories[i],infoFoto[i])).url;if(u)pi=await loadImg(u);}
+        const dataUrl=await renderJpeg(stories[i],storyClient,pi,{fuoco:pi?await trovaVolto(pi):null,adesivoQuiz:"vuoto"});
         items.push({
           id:String(i),
           render:()=>Promise.resolve(dataUrl),
           thumbnailDataUrl:dataUrl,
-          title:stories[i].headline||stories[i].typeLabel||("Storia "+(i+1)),
+          title:stories[i].headline||etichettaTipo(stories[i])||("Storia "+(i+1)),
         });
       }
       setScheduleItems(items);
       setScheduleOpen(true);
     }catch(e){
       console.error("schedule prepare error",e);
-      setErr("Errore preparazione anteprime");
+      setErr("Le anteprime da programmare non sono pronte. "+messaggioErrore(e));
     }
     setGenMsg("");
     setPreparingSchedule(false);
@@ -915,9 +998,9 @@ export default function StoriesApp({ client: clientProp }){
         setGenMsg("Rendering "+(i+1)+"/"+stories.length+"...");
         let pi=null;
         await ensureFont(genClient.brandFont||"Montserrat");
-      const np=withPhotos&&(TYPES_WITH_PHOTO.includes(stories[i].type)||TYPES_WITH_PHOTO.includes(stories[i].cardType));
-        if(np&&stories[i].photoQuery){const u=await fetchPhoto(stories[i].photoQuery,genClient?.id,pianoFoto[i]);if(u)pi=await loadImg(u);}
-        const dataUrl=await renderJpeg(stories[i],storyClient,pi);
+        const np=withPhotos&&storiaConFoto(stories[i]);
+        if(np&&stories[i].photoQuery){const u=(await cercaFotoPer(stories[i],infoFoto[i])).url;if(u)pi=await loadImg(u);}
+        const dataUrl=await renderJpeg(stories[i],storyClient,pi,{fuoco:pi?await trovaVolto(pi):null,adesivoQuiz:"vuoto"});
         const b64=dataUrl.split(",")[1];
         folder.file("storia_"+(i+1)+".jpg",b64,{base64:true});
       }
@@ -931,7 +1014,7 @@ export default function StoriesApp({ client: clientProp }){
       URL.revokeObjectURL(url);
       setGenMsg(stories.length+" storie scaricate!");
     }catch(e){
-      console.error(e);setGenMsg("Errore download");
+      console.error(e);setGenMsg("Download non riuscito. "+messaggioErrore(e));
     }
     setTimeout(()=>setGenMsg(""),4000);
   };;
@@ -940,26 +1023,26 @@ export default function StoriesApp({ client: clientProp }){
     try{
       const r=await parseManualText(manualText);
       if(Array.isArray(r)&&r.length>0){
-        setReviews(r);setRMsg(r.length+" recensioni!");
+        setReviews(r);setRMsg(r.length+" recensioni!");setUltimoLotto({auto:false});
         saveBatch('manual', { label: r.length+' recensioni manuali' }, r);
       }
       else setRErr("Nessuna recensione trovata nel testo.");
-    }catch(e){setRErr("Errore parsing. Controlla il testo.");console.error(e);}
+    }catch(e){setRErr("Non riesco a leggere le recensioni in questo testo. "+messaggioErrore(e));console.error(e);}
     setRLoading(false);setTimeout(()=>setRMsg(""),5000);
   };
   const handleGmapsScrape=async()=>{
     const url=gmapsUrl.trim();if(!url)return;
     setGmapsLoading(true);setRLoading(true);setRMsg("Scarico recensioni da Google Maps (può richiedere 1-3 min)...");setRErr("");
     try{
-      const { data, error: fnErr } = await supabase.functions.invoke('scrape-reviews', { body: { url } });
-      if(fnErr)throw new Error(fnErr.message||'Errore scraping');
+      // Fino a 3 minuti e mezzo, poi la richiesta si chiude (revisione v4).
+      const data=await invocaConTempo('scrape-reviews',{ url },210_000);
       if(data?.error)throw new Error(data.error);
-      if(data.reviews&&data.reviews.length>0){
-        setReviews(pulisciRecensioni(data.reviews));setRMsg(data.reviews.length+" recensioni trovate su Google Maps!");
+      if(data?.reviews&&data.reviews.length>0){
+        setReviews(pulisciRecensioni(data.reviews));setRMsg(data.reviews.length+" recensioni trovate su Google Maps!");setUltimoLotto({auto:false});
         saveBatch('reviews', { url, label: data.reviews.length+' recensioni da Google Maps' }, data.reviews);
       }
       else setRErr("Nessuna recensione trovata per questo link.");
-    }catch(e){setRErr("Errore: "+e.message);console.error("[gmaps scrape]",e);}
+    }catch(e){setRErr(messaggioErrore(e));console.error("[gmaps scrape]",e);}
     setGmapsLoading(false);setRLoading(false);setTimeout(()=>setRMsg(""),8000);
   };
   const handleFileReview=async(e)=>{
@@ -968,11 +1051,11 @@ export default function StoriesApp({ client: clientProp }){
     try{
       const r=await parseFileReviews(file);
       if(Array.isArray(r)&&r.length>0){
-        setReviews(r);setRMsg(r.length+" recensioni da "+file.name+"!");
+        setReviews(r);setRMsg(r.length+" recensioni da "+file.name+"!");setUltimoLotto({auto:false});
         saveBatch('file', { label: r.length+' recensioni da '+file.name, fileName: file.name }, r);
       }
       else setRErr("Nessuna recensione trovata nel file.");
-    }catch(e){setRErr("Errore: "+e.message);console.error("[parseFileReviews]",e);}
+    }catch(e){setRErr(messaggioErrore(e));console.error("[parseFileReviews]",e);}
     setRLoading(false);setTimeout(()=>setRMsg(""),5000);
     e.target.value="";
   };
@@ -984,6 +1067,17 @@ export default function StoriesApp({ client: clientProp }){
     if(res.authorColor)setRevAuthorColor(res.authorColor);
     setExtractingVI(false);
   };
+  // Revisione v4: la scheda Recensioni si apriva vuota e non diceva che i
+  // lotti importati stanno nello Storico. Ora mostra l'ultimo lotto importato.
+  useEffect(()=>{
+    if(mode!=="reviews"||reviews.length>0||ultimoLotto)return;
+    const b=storyBatches.find(x=>x.source_type!=="topic"&&Array.isArray(x.stories)&&x.stories.length>0);
+    if(!b)return;
+    setReviews(pulisciRecensioni(b.stories));
+    setUltimoLotto({auto:true,quando:b.created_at,label:b.source_meta?.label||""});
+  },[mode,reviews.length,ultimoLotto,storyBatches]);
+  const tagliaEsitoRec=(r,nuovo)=>setReviews(p=>p.map(x=>x===r?{...x,text:nuovo}:x));
+  const togliRec=r=>setReviews(p=>p.filter(x=>x!==r));
   const dlAllRev=async()=>{
     if(!reviews.length)return;
     setRMsg("Genero immagini...");
@@ -995,7 +1089,7 @@ export default function StoriesApp({ client: clientProp }){
       for(let i=0;i<groups.length;i++){
         setRMsg("Rendering "+(i+1)+"/"+groups.length+"...");
         await ensureFont(genClient.brandFont||"Montserrat");
-        const dataUrl=await renderReviewJpeg(groups[i],reviewClient,{titleColor:revTitleColor,textColor:revTextColor,authorColor:revAuthorColor});
+        const dataUrl=await renderReviewJpeg(groups[i],reviewClient,{titleColor:revTitleColor,textColor:revTextColor,authorColor:revAuthorColor},soloIn);
         // dataUrl = "data:image/jpeg;base64,..."
         const b64=dataUrl.split(",")[1];
         folder.file("rec_"+(i+1)+".jpg", b64, {base64:true});
@@ -1013,7 +1107,7 @@ export default function StoriesApp({ client: clientProp }){
       setRMsg(groups.length+" storie scaricate!");
     }catch(e){
       console.error(e);
-      setRMsg("Errore download");
+      setRMsg("Download non riuscito. "+messaggioErrore(e));
     }
     setTimeout(()=>setRMsg(""),4000);
   };
@@ -1029,7 +1123,15 @@ export default function StoriesApp({ client: clientProp }){
       ::-webkit-scrollbar{width:4px}
       ::-webkit-scrollbar-track{background:#000}
       ::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.15);border-radius:2px}
-      input::placeholder,textarea::placeholder{color:rgba(255,255,255,0.22)!important}
+      input::placeholder,textarea::placeholder{color:rgba(26,26,46,0.40)!important}
+      .storie-schede{display:flex;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+      .storie-schede::-webkit-scrollbar{display:none}
+      .storie-schede>button{flex:1 0 auto;white-space:nowrap}
+      .storie-impostazioni{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+      @media (max-width:480px){
+        .storie-impostazioni{grid-template-columns:1fr}
+        .storie-due,.storie-colori{grid-template-columns:1fr!important}
+      }
       input:focus,textarea:focus,select:focus{border-color:rgba(85,70,151,0.15)!important;box-shadow:0 0 0 3px rgba(85,70,151,0.03)!important}
       .glass-card{background:rgba(85,70,151,0.04);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(85,70,151,0.08);border-radius:20px}
       .btn-primary:hover:not(:disabled){background:#e8e8e8!important;transform:translateY(-1px)}
@@ -1049,25 +1151,31 @@ export default function StoriesApp({ client: clientProp }){
     <div style={{maxWidth:980,margin:"0 auto",padding:"28px 16px 80px"}}>
 
       {genClient&&<div style={{animation:"fadeSlideUp .4s ease"}}>
-        <div style={{display:"flex",gap:0,marginBottom:22,borderBottom:"1.5px solid var(--line)"}}>
+        {/* Schede scorrevoli: a 390 px «Storico» veniva tagliato (revisione v4). */}
+        <div className="storie-schede" role="tablist" aria-label="Sezioni delle storie" style={{gap:0,marginBottom:22,borderBottom:"1.5px solid var(--line)"}}>
           {[
             {id:"content",label:"Storie"+(stories.length>0?" ("+stories.length+")":"")},
             {id:"reviews",label:"Recensioni"+(reviews.length>0?" ("+reviews.length+")":"")},
             {id:"templates",label:"Template"},
             {id:"history",label:"Storico"+(storyBatches.length>0?" ("+storyBatches.length+")":"")},
           ].map(tab=>(
-            <button key={tab.id} onClick={()=>setMode(tab.id)} style={{flex:1,padding:"10px 16px",border:"none",borderBottom:mode===tab.id?"2px solid var(--rosa)":"2px solid transparent",background:"transparent",color:mode===tab.id?"var(--ink)":"var(--ink3)",fontWeight:800,fontSize:11,cursor:"pointer",fontFamily:"Montserrat,sans-serif",textTransform:"uppercase",letterSpacing:"0.6px",transition:"all .2s"}}>
+            <button key={tab.id} role="tab" aria-selected={mode===tab.id} onClick={()=>setMode(tab.id)} style={{padding:"10px 16px",border:"none",borderBottom:mode===tab.id?"2px solid var(--rosa)":"2px solid transparent",background:"transparent",color:mode===tab.id?"var(--ink)":"var(--ink3)",fontWeight:800,fontSize:11,cursor:"pointer",fontFamily:"Montserrat,sans-serif",textTransform:"uppercase",letterSpacing:"0.6px",transition:"all .2s"}}>
               {tab.label}
             </button>
           ))}
         </div>
 
         {mode==="content"&&<div>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:20,background:"var(--surface)",borderRadius:14,padding:"16px",border:"1px solid var(--line)"}}>
+          <div className="storie-impostazioni" style={{marginBottom:20,background:"var(--surface)",borderRadius:14,padding:"16px",border:"1px solid var(--line)"}}>
+            <div style={{gridColumn:"1 / -1"}}>
+              <Lbl c="Di cosa vuoi parlare (facoltativo)" htmlFor="storie-tema"/>
+              <Inp id="storie-tema" value={tema} maxLength={160} onChange={e=>setTema(e.target.value)} placeholder="es. vertigini quando ti alzi dal letto"/>
+              <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>Se lo lasci vuoto, le storie parlano dei temi del tuo Brand Kit.</div>
+            </div>
             <div>
-              <Lbl c={"Numero Storie: "+qty}/>
-              <input type="range" min={6} max={30} step={6} value={qty} onChange={e=>setQty(+e.target.value)} style={{width:"100%",accentColor:"var(--rosa)"}}/>
-              <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>I quiz generano 2 storie ciascuno</div>
+              <Lbl c={"Numero di storie: "+qty} htmlFor="storie-numero"/>
+              <input id="storie-numero" type="range" min={1} max={STORIE_MASSIMO} step={1} value={qty} onChange={e=>setQty(+e.target.value)} aria-valuetext={qty+" storie"} style={{width:"100%",accentColor:"var(--rosa)"}}/>
+              <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>Da 1 a {STORIE_MASSIMO}. I quiz generano 2 storie ciascuno. Ci vogliono circa {stimaTempo(qty).testo}.</div>
             </div>
             <div>
               <Lbl c={"Tipologie attive: "+((types||genClient.selectedTypes).length)+" di "+STORY_TYPES.length}/>
@@ -1075,7 +1183,7 @@ export default function StoriesApp({ client: clientProp }){
                 {STORY_TYPES.map(t=>{
                   const ts=types||genClient.selectedTypes;
                   const sel=ts.includes(t.id);
-                  return <Chip key={t.id} sel={sel} onClick={()=>{const cur=types?[...types]:[...genClient.selectedTypes];setTypes(sel?cur.filter(x=>x!==t.id):[...cur,t.id]);}}>{t.emoji} {t.label}</Chip>;
+                  return <Chip key={t.id} sel={sel} onClick={()=>{const cur=types?[...types]:[...genClient.selectedTypes];setTypes(sel?cur.filter(x=>x!==t.id):[...cur,t.id]);}}><span aria-hidden="true">{t.emoji}</span> {t.label}</Chip>;
                 })}
               </div>
               <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>Con la spunta ✓ = si genera. Clicca per attivare o togliere.</div>
@@ -1083,19 +1191,25 @@ export default function StoriesApp({ client: clientProp }){
             <div style={{gridColumn:"1 / -1"}}>
               <Lbl c="Immagini di sfondo"/>
               <div style={{display:"flex",gap:8,alignItems:"center"}}>
-                <Chip sel={withPhotos} onClick={()=>setWithPhotos(true)}>📷 Con foto</Chip>
-                <Chip sel={!withPhotos} onClick={()=>setWithPhotos(false)}>✕ Solo testo</Chip>
+                <Chip sel={withPhotos} onClick={()=>setWithPhotos(true)}><span aria-hidden="true">📷</span> Con foto</Chip>
+                <Chip sel={!withPhotos} onClick={()=>setWithPhotos(false)}><span aria-hidden="true">✕</span> Solo testo</Chip>
               </div>
               <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>Le foto appaiono solo nelle storie con testo, mai sui quiz</div>
             </div>
           </div>
-          {err&&<div style={{color:"#FF6B6B",fontSize:12,marginBottom:14,padding:"10px 14px",background:"#FF6B6B08",borderRadius:10}}>{err}</div>}
-          {loading&&<div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14,padding:"12px 14px",background:"var(--viola-dim)",border:"1px solid rgba(85,70,151,0.2)",borderRadius:10}}>
-            <div style={{width:18,height:18,border:"3px solid rgba(85,70,151,0.25)",borderTop:"3px solid var(--viola)",borderRadius:"50%",animation:"spin 1s linear infinite",flexShrink:0}}/>
-            <span style={{fontSize:12,fontWeight:600,color:"var(--ink)"}}>Scrivo {qty} storie per {genClient.name||"il brand"}… ci vogliono 20-60 secondi, resta su questa pagina.</span>
+          {err&&<div role="alert" style={{color:"#c2410c",fontSize:12,marginBottom:14,padding:"10px 14px",background:"#FF6B6B10",borderRadius:10,display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+            <span style={{flex:"1 1 240px"}}>{err}</span>
+            {mancanti>0&&!loading&&stories.length>0&&<SBtn sx={{padding:"7px 12px",color:"var(--ink)"}} onClick={()=>generate(true)}>Genera le {mancanti} mancanti</SBtn>}
+          </div>}
+          {loading&&<div role="status" style={{display:"flex",alignItems:"center",gap:10,marginBottom:14,padding:"12px 14px",background:"var(--viola-dim)",border:"1px solid rgba(85,70,151,0.2)",borderRadius:10}}>
+            <div aria-hidden="true" style={{width:18,height:18,border:"3px solid rgba(85,70,151,0.25)",borderTop:"3px solid var(--viola)",borderRadius:"50%",animation:"spin 1s linear infinite",flexShrink:0}}/>
+            <span style={{fontSize:12,fontWeight:600,color:"var(--ink)"}}>
+              Scrivo {avanzamento?.quante||qty} storie per {genClient.name||"il brand"}: ci vogliono circa {stimaTempo(avanzamento?.quante||qty).testo}, resta su questa pagina.
+              {avanzamento&&avanzamento.totale>1?" Blocchi da 6 pronti: "+avanzamento.pronti+" di "+avanzamento.totale+".":""}
+            </span>
           </div>}
           <div style={{display:"flex",gap:10,marginBottom:24,flexWrap:"wrap"}}>
-            <PBtn sx={{flex:1,padding:"14px",fontSize:14,minWidth:200}} disabled={loading} onClick={generate}>{loading?"Generazione...":"Genera le Storie"}</PBtn>
+            <PBtn sx={{flex:1,padding:"14px",fontSize:14,minWidth:200}} disabled={loading} onClick={()=>generate(false)}>{loading?"Generazione...":"Genera le Storie"}</PBtn>
             {stories.length>0&&<SBtn sx={{padding:"14px 20px"}} onClick={dlAll} disabled={!!genMsg||preparingSchedule}>{genMsg&&!preparingSchedule?"...":"Scarica Tutte"}</SBtn>}
             {stories.length>0&&<button onClick={handleSchedule} disabled={!!genMsg||preparingSchedule} style={{padding:"14px 20px",borderRadius:12,border:"none",cursor:preparingSchedule?"wait":"pointer",background:"linear-gradient(135deg, var(--viola) 0%, var(--rosa) 100%)",color:"#fff",fontSize:13,fontWeight:800,letterSpacing:"0.5px",textTransform:"uppercase",boxShadow:"0 4px 12px rgba(230,0,126,0.25)",opacity:(!!genMsg||preparingSchedule)?0.6:1}}>{preparingSchedule?"Preparo...":"⏰ Programma"}</button>}
           </div>
@@ -1108,7 +1222,7 @@ export default function StoriesApp({ client: clientProp }){
             </div>;
           })()}
           {stories.length>0&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(165px,1fr))",gap:12}}>
-            {stories.map((s,i)=><StoryItem key={i+"-"+(s.headline||"")+(s.cardType||"")} story={s} client={storyClient} onRegen={regenOne} idx={i} onZoom={setZoomJpg} withPhotos={withPhotos} onFoto={segnaFoto} piano={pianoFoto[i]||null}/>)}
+            {stories.map((s,i)=><StoryItem key={i+"-"+(s.headline||"")+(s.cardType||"")} story={s} client={storyClient} onRegen={regenOne} idx={i} onZoom={setZoomJpg} withPhotos={withPhotos} onFoto={segnaFoto} infoFoto={infoFoto[i]}/>)}
           </div>}
         </div>}
 
@@ -1119,14 +1233,14 @@ export default function StoriesApp({ client: clientProp }){
               <div style={{display:"flex",gap:6,alignItems:"center"}}>
                 {genClient.brandColors&&<div style={{display:"flex",gap:4,alignItems:"center"}}>
                   <span style={{fontSize:9,color:M,fontFamily:"monospace"}}>brand:</span>
-                  {genClient.brandColors.slice(0,5).map((col,i)=><div key={i} title={"Click per usare "+col} onClick={()=>{setRevTitleColor(col);setRevAuthorColor(col);}} style={{width:18,height:18,borderRadius:"50%",background:col,border:"2px solid "+(revTitleColor===col?"#fff":"#444"),cursor:"pointer",transition:"border .15s"}}/>)}
+                  {genClient.brandColors.slice(0,5).map((col,i)=><button key={i} type="button" title={"Usa "+col} aria-label={"Usa il colore "+col+" per titolo e autore"} onClick={()=>{setRevTitleColor(col);setRevAuthorColor(col);}} style={{width:18,height:18,padding:0,borderRadius:"50%",background:col,border:"2px solid "+(revTitleColor===col?"#fff":"#444"),cursor:"pointer",transition:"border .15s"}}/>)}
                 </div>}
                 <PBtn onClick={handleExtractVI} disabled={extractingVI} sx={{fontSize:10,padding:"5px 10px"}}>
                   {extractingVI?"Estraggo...":genClient.viBase64?"* Estrai dalla VI":"* Da brand colors"}
                 </PBtn>
               </div>
             </div>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
+            <div className="storie-colori" style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10}}>
               {[
                 {label:"Titolo",val:revTitleColor||"#2d6a2d",set:setRevTitleColor,reset:()=>setRevTitleColor(genClient.brandColors?.[0]||"#2d6a2d")},
                 {label:"Testo",val:revTextColor||"#2a2a2a",set:setRevTextColor,reset:()=>setRevTextColor("#2a2a2a")},
@@ -1135,22 +1249,22 @@ export default function StoriesApp({ client: clientProp }){
                 <div key={label} style={{display:"flex",flexDirection:"column",gap:6}}>
                   <div style={{fontSize:9,color:M,fontFamily:"monospace",textTransform:"uppercase",letterSpacing:"0.05em"}}>{label}</div>
                   <div style={{display:"flex",gap:5,alignItems:"center"}}>
-                    <input type="color" value={val} onChange={e=>set(e.target.value)}
+                    <input type="color" aria-label={"Colore "+label.toLowerCase()} value={val} onChange={e=>set(e.target.value)}
                       style={{width:32,height:32,borderRadius:8,border:"2px solid "+val,background:"none",cursor:"pointer",padding:1,flexShrink:0}}/>
-                    <input value={val} onChange={e=>set(e.target.value)}
+                    <input aria-label={"Codice del colore "+label.toLowerCase()} value={val} onChange={e=>set(e.target.value)}
                       style={{flex:1,background:"rgba(85,70,151,0.03)",border:GLASS_BD,borderRadius:6,padding:"4px 6px",color:T,fontSize:10,outline:"none",fontFamily:"monospace",minWidth:0}}/>
                   </div>
-                  <button onClick={reset} style={{fontSize:9,color:M,background:"none",border:"none",cursor:"pointer",textAlign:"left",padding:0,fontFamily:"monospace",opacity:0.7}}>{"← reset brand"}</button>
+                  <button onClick={reset} aria-label={"Rimetti il colore del brand: "+label.toLowerCase()} style={{fontSize:9,color:M,background:"none",border:"none",cursor:"pointer",textAlign:"left",padding:0,fontFamily:"monospace",opacity:0.7}}>{"← reset brand"}</button>
                 </div>
               ))}
             </div>
           </div>
           <div style={{background:S,borderRadius:14,padding:"18px",border:GLASS_BD,marginBottom:14,display:"flex",flexDirection:"column",gap:12}}>
             <div>
-              <Lbl c="Importa da Google Maps o MioDottore"/>
+              <Lbl c="Importa da Google Maps o MioDottore" htmlFor="rec-link"/>
               <div style={{fontSize:11,color:M,marginBottom:8}}>Incolla il link del centro: va bene anche quello corto di «Condividi» (maps.app.goo.gl) o la pagina MioDottore. Ci vogliono 1-3 minuti.</div>
               <div style={{display:"flex",gap:8}}>
-                <input value={gmapsUrl} onChange={e=>setGmapsUrl(e.target.value)} onKeyDown={e=>e.key==="Enter"&&handleGmapsScrape()} placeholder="https://www.google.com/maps/place/..." style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:12,padding:"9px 14px",color:T,fontSize:12,outline:"none",fontFamily:"inherit"}}/>
+                <input id="rec-link" value={gmapsUrl} onChange={e=>setGmapsUrl(e.target.value)} onKeyDown={e=>e.key==="Enter"&&handleGmapsScrape()} placeholder="https://www.google.com/maps/place/..." style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:12,padding:"9px 14px",color:T,fontSize:12,outline:"none",fontFamily:"inherit"}}/>
                 <PBtn onClick={handleGmapsScrape} disabled={gmapsLoading||!gmapsUrl.trim()} sx={{fontSize:12,padding:"9px 14px",whiteSpace:"nowrap"}}>{gmapsLoading?"Scarico...":"Importa Recensioni"}</PBtn>
               </div>
             </div>
@@ -1159,29 +1273,37 @@ export default function StoriesApp({ client: clientProp }){
             <div>
               <Lbl c="Carica File Recensioni"/>
               <div style={{fontSize:11,color:M,marginBottom:8}}>PDF, TXT, CSV, XLSX esportato come testo - l'AI estrae tutte le recensioni automaticamente</div>
-              <div onClick={()=>fileRevRef.current.click()} style={{border:"1.5px dashed rgba(255,255,255,0.2)",borderRadius:10,padding:"14px",background:"rgba(85,70,151,0.03)",cursor:"pointer",textAlign:"center",display:"flex",gap:10,alignItems:"center",justifyContent:"center"}}>
-                <span style={{fontSize:20}}>📎</span>
+              <div role="button" tabIndex={0} aria-label="Carica un file di recensioni (PDF, TXT, CSV, XLSX)" onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();fileRevRef.current.click();}}} onClick={()=>fileRevRef.current.click()} style={{border:"1.5px dashed var(--line)",borderRadius:10,padding:"14px",background:"rgba(85,70,151,0.03)",cursor:"pointer",textAlign:"center",display:"flex",gap:10,alignItems:"center",justifyContent:"center"}}>
+                <span aria-hidden="true" style={{fontSize:20}}>📎</span>
                 <span style={{fontSize:12,color:M}}>{rLoading?"Elaboro...":"Clicca per caricare PDF / TXT / CSV / XLSX"}</span>
               </div>
-              <input ref={fileRevRef} type="file" accept=".pdf,.txt,.csv,.xlsx,.xls" style={{display:"none"}} onChange={handleFileReview}/>
+              <input ref={fileRevRef} type="file" aria-label="File di recensioni" accept=".pdf,.txt,.csv,.xlsx,.xls" style={{display:"none"}} onChange={handleFileReview}/>
             </div>
             <div style={{borderTop:GLASS_BD,paddingTop:14}}>
-              <Lbl c="Oppure incolla testo"/>
+              <Lbl c="Oppure incolla testo" htmlFor="rec-testo"/>
               <div style={{fontSize:11,color:M,marginBottom:8}}>Copia da Google Maps o da qualsiasi fonte e incolla qui</div>
-              <textarea value={manualText} onChange={e=>setManualText(e.target.value)} placeholder={"Mario Rossi 5 stelle\nOttimo studio, personale professionale...\n\nGiulia Bianchi 5 stelle\nConsiglio vivamente..."} style={{width:"100%",background:"rgba(85,70,151,0.03)",border:GLASS_BD,borderRadius:10,padding:"10px 13px",color:T,fontSize:12,outline:"none",boxSizing:"border-box",fontFamily:"inherit",resize:"vertical",minHeight:100}}/>
+              <textarea id="rec-testo" value={manualText} onChange={e=>setManualText(e.target.value)} placeholder={"Mario Rossi 5 stelle\nOttimo studio, personale professionale...\n\nGiulia Bianchi 5 stelle\nConsiglio vivamente..."} style={{width:"100%",background:"rgba(85,70,151,0.03)",border:GLASS_BD,borderRadius:10,padding:"10px 13px",color:T,fontSize:12,outline:"none",boxSizing:"border-box",fontFamily:"inherit",resize:"vertical",minHeight:100}}/>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
                 <div style={{fontSize:11,color:rMsg?ACC:rErr?"#ffaa44":M,fontFamily:"monospace"}}>{rMsg||rErr||""}</div>
                 <PBtn onClick={parseManual} disabled={rLoading||!manualText.trim()} sx={{fontSize:12,padding:"9px 16px"}}>{rLoading?"Elaboro...":"Elabora"}</PBtn>
               </div>
             </div>
           </div>
+          {ultimoLotto?.auto&&reviews.length>0&&<div role="status" style={{fontSize:12,color:"var(--ink2)",marginBottom:12,padding:"10px 14px",background:"var(--viola-dim)",borderRadius:10,display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+            <span style={{flex:"1 1 240px"}}>Stai vedendo l'ultimo lotto importato{ultimoLotto.label?" («"+ultimoLotto.label+"»":""}{ultimoLotto.quando?(ultimoLotto.label?", ":" (")+new Date(ultimoLotto.quando).toLocaleString("it-IT",{dateStyle:"short",timeStyle:"short"})+")":(ultimoLotto.label?")":"")}. Tutti i lotti importati sono nello Storico.</span>
+            <SBtn sx={{padding:"6px 12px"}} onClick={()=>setMode("history")}>Apri lo Storico</SBtn>
+          </div>}
           {reviews.length>0&&<div>
-            <div style={{display:"flex",gap:10,marginBottom:14,alignItems:"center"}}>
-              <div style={{flex:1,fontSize:12,color:M,fontFamily:"monospace"}}>{reviews.length} recensioni</div>
+            <div style={{display:"flex",gap:10,marginBottom:14,alignItems:"center",flexWrap:"wrap"}}>
+              <div style={{flex:1,fontSize:12,color:M,fontFamily:"monospace"}}>{reviews.length} recensioni{(()=>{const n=reviews.filter(r=>esitiDellaRecensione(testoRecensione(r?.text)).length>0).length;return n?" · "+n+" da rivedere (in giallo)":"";})()}</div>
+              <label style={{display:"flex",gap:6,alignItems:"center",fontSize:12,fontWeight:600,color:"var(--ink2)",cursor:"pointer"}}>
+                <input type="checkbox" checked={soloIn} onChange={e=>setSoloIn(e.target.checked)}/>
+                Solo iniziali del paziente
+              </label>
               <SBtn onClick={dlAllRev} sx={{padding:"9px 16px"}}>Scarica Tutte</SBtn>
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(165px,1fr))",gap:12}}>
-              {(()=>{const g=groupReviews(reviews);return g.map((rv,i)=><ReviewCard key={i+(Array.isArray(rv)?rv[0].name:rv.name||"")} review={rv} client={reviewClient} idx={i} onZoom={setZoomJpg} onEdit={()=>setEditRIdx(reviews.indexOf(Array.isArray(rv)?rv[0]:rv))} titleColor={revTitleColor} textColor={revTextColor} authorColor={revAuthorColor}/>);})()}
+              {(()=>{const g=groupReviews(reviews);return g.map((rv,i)=><ReviewCard key={i+(Array.isArray(rv)?rv[0].name:rv.name||"")} review={rv} client={reviewClient} idx={i} onZoom={setZoomJpg} onEdit={()=>setEditRIdx(reviews.indexOf(Array.isArray(rv)?rv[0]:rv))} onTaglia={tagliaEsitoRec} onTogli={togliRec} titleColor={revTitleColor} textColor={revTextColor} authorColor={revAuthorColor} soloIn={soloIn}/>);})()}
             </div>
           </div>}
         </div>}
@@ -1204,7 +1326,7 @@ export default function StoriesApp({ client: clientProp }){
                   :bg.id==="banda"
                   ?{background:`linear-gradient(170deg, transparent 28%, ${c1}16 29% 45%, transparent 46% 62%, ${c2}1a 63%), #f7f7fa`,borderBottom:`3px solid ${c1}`}
                   :{background:`radial-gradient(circle at 90% 8%, ${c1}1d 0 34%, transparent 35%), radial-gradient(circle at 6% 94%, ${c2}17 0 38%, transparent 39%), #f7f7fa`};
-                return <button key={bg.id} onClick={()=>{setStoryTemplate(null);setReviewTemplate(null);setDefaultBg(bg.id);}} style={{width:96,cursor:"pointer",background:"transparent",border:"none",padding:0}}>
+                return <button key={bg.id} aria-pressed={sel} aria-label={"Sfondo pronto: "+bg.label} onClick={()=>{setStoryTemplate(null);setReviewTemplate(null);setDefaultBg(bg.id);}} style={{width:96,cursor:"pointer",background:"transparent",border:"none",padding:0}}>
                   <div style={{aspectRatio:"9/16",borderRadius:10,border:sel?"3px solid var(--rosa)":"1px solid var(--line)",boxSizing:"border-box",...anteprima}}/>
                   <div style={{fontSize:10,fontWeight:sel?800:500,color:sel?"var(--rosa)":"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>{sel?"✓ ":""}{bg.label}</div>
                 </button>;
@@ -1220,15 +1342,15 @@ export default function StoriesApp({ client: clientProp }){
             {storyTemplate?(
               <div style={{position:"relative",marginBottom:14}}>
                 <img src={storyTemplate} alt="Template attivo" style={{width:"100%",maxHeight:380,objectFit:"contain",borderRadius:12,border:"1px solid var(--line)"}}/>
-                <button onClick={()=>{setStoryTemplate(null);setReviewTemplate(null);}} style={{position:"absolute",top:8,right:8,width:24,height:24,borderRadius:"50%",background:"rgba(0,0,0,0.5)",border:"none",color:"#fff",fontSize:14,cursor:"pointer",lineHeight:1}}>×</button>
+                <button onClick={()=>{setStoryTemplate(null);setReviewTemplate(null);}} aria-label="Rimuovi il template caricato" style={{position:"absolute",top:8,right:8,width:24,height:24,borderRadius:"50%",background:"rgba(0,0,0,0.5)",border:"none",color:"#fff",fontSize:14,cursor:"pointer",lineHeight:1}}>×</button>
               </div>
             ):(
-              <div onClick={()=>templateFileRef.current?.click()} style={{border:"2px dashed var(--line)",borderRadius:12,padding:30,textAlign:"center",cursor:"pointer",marginBottom:14,background:"var(--bg)"}}>
+              <div role="button" tabIndex={0} aria-label="Carica un'immagine 9:16 come template" onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();templateFileRef.current?.click();}}} onClick={()=>templateFileRef.current?.click()} style={{border:"2px dashed var(--line)",borderRadius:12,padding:30,textAlign:"center",cursor:"pointer",marginBottom:14,background:"var(--bg)"}}>
                 <span style={{fontSize:28,opacity:0.3,display:"block",marginBottom:6}}>↑</span>
                 <span style={{fontSize:11,color:"var(--ink3)",fontFamily:"Montserrat,sans-serif"}}>Carica immagine 9:16 personalizzata</span>
               </div>
             )}
-            <input ref={templateFileRef} type="file" accept="image/*" style={{display:"none"}} onChange={e=>handleTemplateUpload("story",e)}/>
+            <input ref={templateFileRef} type="file" aria-label="Template 9:16" accept="image/*" style={{display:"none"}} onChange={e=>handleTemplateUpload("story",e)}/>
           </div>
 
         </div>}
@@ -1255,8 +1377,8 @@ export default function StoriesApp({ client: clientProp }){
                 const sourceColor=isStories?"#3b82f6":(b.source_type==="reviews"?"#10b981":(b.source_type==="manual"?"#f59e0b":"#8b5cf6"));
                 const sourceLabel=isStories?"Storie":(b.source_type==="reviews"?"Recensioni Google":(b.source_type==="manual"?"Recensioni manuali":"Recensioni da file"));
                 const reload=()=>{
-                  if(isStories){setPianoFoto(nuovoPianoFoto(b.stories));setStories(b.stories||[]);setMode("content");}
-                  else{setReviews(pulisciRecensioni(b.stories));setMode("reviews");}
+                  if(isStories){setMancanti(0);setErr("");mostraLotto(b.stories||[]);setMode("content");}
+                  else{setReviews(pulisciRecensioni(b.stories));setUltimoLotto({auto:false});setMode("reviews");}
                 };
                 return(
                   <div key={b.id} style={{background:"var(--surface)",border:"1px solid var(--line)",borderRadius:12,padding:"14px 16px",display:"flex",alignItems:"center",gap:12}}>
@@ -1276,8 +1398,8 @@ export default function StoriesApp({ client: clientProp }){
                     <button onClick={reload} style={{padding:"7px 14px",fontSize:11,fontWeight:700,background:"var(--rosa)",color:"#fff",border:"none",borderRadius:8,cursor:"pointer",letterSpacing:"0.4px"}}>
                       ↻ Ricarica
                     </button>
-                    <button onClick={()=>{if(confirm("Eliminare questo batch?"))deleteBatch(b.id);}} style={{padding:"7px 10px",fontSize:11,fontWeight:700,background:"transparent",color:"#ef4444",border:"1px solid rgba(239,68,68,0.3)",borderRadius:8,cursor:"pointer"}}>
-                      🗑
+                    <button aria-label="Elimina questo lotto dallo Storico" title="Elimina" onClick={()=>{if(confirm("Eliminare questo lotto dallo Storico?"))deleteBatch(b.id);}} style={{padding:"7px 10px",fontSize:11,fontWeight:700,background:"transparent",color:"#ef4444",border:"1px solid rgba(239,68,68,0.3)",borderRadius:8,cursor:"pointer"}}>
+                      <span aria-hidden="true">🗑</span>
                     </button>
                   </div>
                 );
