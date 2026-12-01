@@ -1,7 +1,7 @@
 // Regole pure della sezione Post e caroselli (note revisione v4, 27/11/2026).
 import { describe, it, expect } from 'vitest';
 import {
-  eAvvisoDiServizio, parolaChiave, parolaSulTema, ctaDecisa, unaSolaCta, senzaInviti, pluraleConIo, ctaPerPersona,
+  eAvvisoDiServizio, parolaChiave, parolaChiaveSicura, parolaSulTema, ctaDecisa, unaSolaCta, senzaInviti, pluraleConIo, ctaPerPersona,
   ultimiContenuti, paroleDelTema, fotoPerTema, fotoAbbastanzaGrande, postoFoto, slideDaCopy, copertinaTroppoLunga, stimaTempi,
 } from '../postCaroselli.ts';
 import type { CopiaConCta } from '../postCaroselli.ts';
@@ -30,6 +30,17 @@ describe('parola chiave della CTA', () => {
 
   it('senza parti del corpo prende la parola piena più lunga', () => {
     expect(parolaChiave('Come scegliere il materasso giusto')).toBe('MATERASSO');
+  });
+
+  it('mai una parola della promozione o della scadenza (prova dal vivo del 01/12/2026)', () => {
+    const bf = parolaChiaveSicura(['Offerta Black Friday: prima visita gratis e -30% sul pacchetto da 10 sedute, solo fino a domenica']);
+    expect(['OFFERTA', 'BLACK', 'FRIDAY', 'GRATIS', 'PACCHETTO', 'SEDUTE', 'DOMENICA']).not.toContain(bf);
+    expect(parolaChiaveSicura(['Ultimi posti di novembre per la valutazione del collo'])).toBe('COLLO');
+  });
+
+  it('mai una parola che il brand non dice', () => {
+    expect(parolaChiaveSicura(['La postura giusta alla scrivania'], ['postura'])).not.toBe('POSTURA');
+    expect(parolaChiaveSicura(['Come scegliere il materasso giusto'], [])).toBe('MATERASSO');
   });
 
   it('controlla che la parola c\'entri col tema', () => {

@@ -399,6 +399,56 @@ export function engagement(v: Pick<VideoLetto, 'views' | 'likes' | 'commenti' | 
   return Math.round((parti.reduce((s, n) => s + n, 0) / v.views) * 10000) / 10000;
 }
 
+// ── Stesso video su due piattaforme ─────────────────────────────────────
+// Prova dal vivo del 01/12/2026: il video che l'autore pubblica sia su
+// Instagram sia su TikTok compariva due volte in libreria (stessa
+// didascalia, due card). Si tiene la prima copia della lista, che è già in
+// ordine (outlier, visualizzazioni o salvataggi): quella andata meglio.
+
+export type PerDoppione = { handle: string; didascalia?: string | null; durata_s?: number | null };
+
+type Impronta = { handle: string; testo: string; durata: number | null };
+
+/** La didascalia ridotta a lettere e numeri: emoji, accenti, maiuscole e punteggiatura non contano. */
+export function testoPerDoppione(didascalia: string | null | undefined): string {
+  return String(didascalia || '')
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function impronta(v: PerDoppione): Impronta {
+  return { handle: String(v.handle || '').toLowerCase(), testo: testoPerDoppione(v.didascalia).slice(0, 60), durata: v.durata_s ?? null };
+}
+
+function stesseImpronte(a: Impronta, b: Impronta): boolean {
+  if (a.handle !== b.handle) return false;
+  const corto = Math.min(a.testo.length, b.testo.length);
+  // Didascalie troppo corte («Ogni volta così») non bastano a dire che è lo stesso video.
+  if (corto < 20 || a.testo.slice(0, corto) !== b.testo.slice(0, corto)) return false;
+  return a.durata === null || b.durata === null || Math.abs(a.durata - b.durata) <= 2;
+}
+
+/** Stesso video su due piattaforme: stesso autore, una didascalia che comincia come l'altra, durata quasi uguale. */
+export function stessoVideo(a: PerDoppione, b: PerDoppione): boolean {
+  return stesseImpronte(impronta(a), impronta(b));
+}
+
+/** Toglie i video già comparsi prima nella lista o in `giaVisti` (le pagine già caricate). */
+export function senzaDoppioni<T extends PerDoppione>(lista: T[], giaVisti: PerDoppione[] = []): T[] {
+  const tenuti = giaVisti.map(impronta);
+  const fuori: T[] = [];
+  for (const v of lista) {
+    const i = impronta(v);
+    if (tenuti.some((w) => stesseImpronte(i, w))) continue;
+    tenuti.push(i);
+    fuori.push(v);
+  }
+  return fuori;
+}
+
 export type LivelloSoldi = 'forte' | 'buono' | 'prova';
 
 /** Quanto «fa soldi» un'inserzione, da quanto resta accesa e da quante varianti ha. */
@@ -955,7 +1005,20 @@ export function leggiCopione(raw: string, tipo: TipoCopia): Copione {
     copione.frasi.unshift(copione.hook_parlato);
   }
   copione.durata_stimata_s = durataDalleFrasi(copione.frasi);
+  copione.come_girarlo = durataComeLeFrasi(copione.come_girarlo, copione.durata_stimata_s);
   return copione;
+}
+
+/**
+ * In «Come girarlo» la durata scritta dal modello diventa quella calcolata
+ * dalle parole (prova dal vivo del 01/12/2026: la scheda diceva «circa 36
+ * secondi detti» e sotto «Durata totale circa 40-45 secondi»).
+ */
+export function durataComeLeFrasi(righe: string[], secondi: number | null): string[] {
+  if (!secondi) return righe;
+  return righe.map((r) => (/\bdurata\b|\bdura\s+circa\b/i.test(r)
+    ? r.replace(/(?:circa\s+)?\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:secondi|sec\.?|s)\b/gi, `circa ${secondi} secondi`)
+    : r));
 }
 
 /**

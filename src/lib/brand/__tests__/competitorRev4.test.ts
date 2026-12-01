@@ -63,4 +63,20 @@ describe('solo su quello che si è letto', () => {
     expect(a.content_ideas.map((i: { idea: string }) => i.idea)).toEqual(['Tre posizioni da evitare al computer']);
     expect(a.tolte).toBe(6);
   });
+
+  // Analisi salvata il 18/07/2026, riletta nella prova dal vivo del 01/12/2026.
+  it('analisi salvate prima della v4: fuori le voci «ipotetiche» e i casi studio dei pazienti', () => {
+    const a = pulisciAnalisiCompetitor({
+      strengths: ['Contenuti educativi chiari', 'Capacità di interagire con la community tramite domande e risposte (ipotetico)'],
+      content_strategy: { best_format: 'Reel', main_topics: ['Esercizi pratici per la postura', 'Storie di successo e testimonianze (ipotetiche)'] },
+      opportunities: ['Creare rubriche fisse', 'Approfondire casi studio reali (anonimizzati) dei pazienti'],
+    }, { sanitario: true });
+    expect(a.strengths).toEqual(['Contenuti educativi chiari']);
+    expect(a.content_strategy.main_topics).toEqual(['Esercizi pratici per la postura']);
+    expect(a.content_strategy.best_format).toBe('Reel');
+    expect(a.opportunities).toEqual(['Creare rubriche fisse']);
+    expect(a.tolte).toBe(3);
+    const altro = pulisciAnalisiCompetitor({ content_strategy: { main_topics: ['Storie di successo dei clienti', 'Tendenze (ipotetiche)'] } }, { sanitario: false });
+    expect(altro.content_strategy.main_topics).toEqual(['Storie di successo dei clienti']);
+  });
 });

@@ -7,6 +7,7 @@ import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { argomentoVideo, numeroBreve, urlIncorporato } from '@/lib/brand/virali';
 import { messaggioErrore } from '@/lib/errors';
 import { listaVideo, PER_PAGINA, type FiltriVideo, type VideoVirale } from '@/services/virali';
+import { senzaDoppioni } from '@/lib/brand/virali';
 import DuplicaPanel from './DuplicaPanel';
 import {
   BadgeOutlier, Copertina, Filtro, OPZIONI_PROFESSIONE, dataBreve, etichettaPaese, etichettaPiattaforma, etichettaProfessione,
@@ -96,7 +97,8 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null; escludiHandle?: s
     setErrore(null);
     try {
       const nuovi = await listaVideo(filtriEffettivi(), p);
-      setVideo((prima) => (p === 0 ? nuovi : [...prima, ...nuovi]));
+      // Lo stesso video su Instagram e TikTok si vede una volta sola.
+      setVideo((prima) => (p === 0 ? senzaDoppioni(nuovi) : [...prima, ...senzaDoppioni(nuovi, prima)]));
       setAltri(nuovi.length === PER_PAGINA);
       setPagina(p);
     } catch (e) {

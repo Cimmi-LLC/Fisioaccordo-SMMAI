@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  alSingolare, anniSbagliati, autotestSenzaCautela, avvisiSemaforo, consigliAssoluti, conCautela, eAlPlurale,
+  alSingolare, anniSbagliati, autotestSenzaCautela, avvisiSemaforo, causeEscluse, consigliAssoluti, conCautela, eAlPlurale,
   esitiInRecensione, fattiNonNelKit, giaDetto, hashtagSicuri, promozioniSanitarie, regolaFattiStudio, regolaTono,
   semaforo, soloIniziali, tagliaEsito, temaFuoriMestiere,
 } from '../semaforo';
@@ -68,6 +68,34 @@ describe('consigli assoluti e cautele', () => {
 
   it('esercizio sul collo senza sintomi importanti: niente cautela obbligatoria', () => {
     expect(autotestSenzaCautela('Prova questo domattina: gira piano la testa a destra e a sinistra.')).toEqual([]);
+  });
+});
+
+describe('cause mediche escluse (prova dal vivo del 01/12/2026)', () => {
+  it('trova «non è l\'orecchio» e «l\'orecchio non c\'entra nulla» del carosello sulle vertigini', () => {
+    const t = 'Ti gira la testa appena sveglio? Non è l\'orecchio. Pensi subito a un calo di pressione o alla labirintite. Ma in molti casi, l\'orecchio non c\'entra nulla.';
+    const v = causeEscluse(t);
+    expect(v).toHaveLength(2);
+    expect(v[0].frase).toBe('Non è l\'orecchio.');
+    expect(v[0].proposta).toMatch(/una delle cause/);
+  });
+
+  it('trova «la pressione non c\'entra» e «non serve il medico»', () => {
+    expect(causeEscluse('La pressione non c\'entra niente.')).toHaveLength(1);
+    expect(causeEscluse('Non serve andare dal medico per questo.')).toHaveLength(1);
+    expect(causeEscluse('Non dipende dalla labirintite.')).toHaveLength(1);
+  });
+
+  it('lascia stare chi allarga le cause o parla d\'altro', () => {
+    expect(causeEscluse('Non è solo l\'orecchio: anche il collo può contare.')).toEqual([]);
+    expect(causeEscluse('Il collo può essere una delle cause: le altre le esclude il medico.')).toEqual([]);
+    expect(causeEscluse('Non è normale avere dolore tutti i giorni.')).toEqual([]);
+  });
+
+  it('finisce nella riga Cautele del semaforo', () => {
+    const r = semaforo('Non è l\'orecchio: è il collo.', { sanitario: true });
+    expect(r.find((x) => x.id === 'cautele')!.verde).toBe(false);
+    expect(semaforo('Non è l\'orecchio: è il collo.', { sanitario: false }).find((x) => x.id === 'cautele')!.verde).toBe(true);
   });
 });
 

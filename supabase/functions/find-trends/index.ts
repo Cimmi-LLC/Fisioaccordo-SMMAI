@@ -27,7 +27,7 @@ async function videoDellaLibreria(admin: ReturnType<typeof adminClient>, profess
     const esclusi = new Set(((fuori || []) as Array<{ handle: string; ultimo_errore: string | null }>).filter((a) => eFuoriNicchia(a.ultimo_errore)).map((a) => a.handle));
     const { data } = await admin
       .from("virali_video_vista")
-      .select("id, handle, piattaforma, url, views, outlier, didascalia, trascrizione, analisi")
+      .select("id, handle, piattaforma, url, views, outlier, durata_s, didascalia, trascrizione, analisi")
       .eq("professione", professione)
       .eq("sponsorizzata_probabile", false)
       .order("outlier", { ascending: false, nullsFirst: false })

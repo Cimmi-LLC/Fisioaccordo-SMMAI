@@ -221,9 +221,20 @@ export type OpzioniRecensioni = {
   };
   /** Nome da scrivere quando la recensione non ne ha uno. */
   senzaNome?: string;
+  /** Titolo della storia (vedi titoloRecensioni). */
+  titolo?: string;
 };
 
-/** Impagina una storia di recensioni: titolo «Cosa dicono di noi:» e da 1 a 3 card. */
+/**
+ * Titolo della storia di recensioni secondo la persona del Brand Kit. Prova
+ * dal vivo del 01/12/2026: con persona «Io» la grafica diceva «Cosa dicono
+ * di noi:».
+ */
+export function titoloRecensioni(persona: unknown): string {
+  return String(persona || '').trim().toLocaleLowerCase('it') === 'io' ? 'Cosa dicono di me:' : 'Cosa dicono di noi:';
+}
+
+/** Impagina una storia di recensioni: titolo «Cosa dicono di noi:» (o «di me:») e da 1 a 3 card. */
 export function impaginaRecensioni(lista: Recensione[], o: OpzioniRecensioni): Impaginato {
   const { W, H, font: fn, misura, colori } = o;
   const n = Math.max(1, lista.length);
@@ -260,7 +271,7 @@ export function impaginaRecensioni(lista: Recensione[], o: OpzioniRecensioni): I
   const titleY = inizio + TITLE_FS - 2;
 
   const el: Elemento[] = [];
-  const titolo = 'Cosa dicono di noi:';
+  const titolo = o.titolo || titoloRecensioni('noi');
   const tFont = '900 ' + TITLE_FS + 'px ' + fn;
   const tW = misura(titolo, tFont), pillPad = 28, pillH = TITLE_FS + 20;
   el.push({ tipo: 'pillola', x: (W - tW) / 2 - pillPad, y: titleY - TITLE_FS + 2, w: tW + pillPad * 2, h: pillH, riempi: colori.pillolaTitolo });

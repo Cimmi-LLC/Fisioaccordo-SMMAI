@@ -440,7 +440,7 @@ const ViralAnalyzer: React.FC = () => {
                       </span>
                     )}
                     <span className="text-xs" style={{ color: 'var(--ink3)' }}>
-                      {new Date(a.created_at).toLocaleDateString()}
+                      {new Date(a.created_at).toLocaleDateString('it-IT')}
                     </span>
                   </button>
                   <button

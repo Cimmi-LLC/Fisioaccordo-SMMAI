@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aCapo, impaginaRecensioni, impaginaStoria, type Elemento, type Misura } from '../storieDisegno';
+import { aCapo, impaginaRecensioni, impaginaStoria, titoloRecensioni, type Elemento, type Misura } from '../storieDisegno';
 
 // Misura finta: ogni carattere è largo poco più di metà del corpo del font.
 const misura: Misura = (t, font) => {
@@ -88,6 +88,16 @@ describe('impaginaRecensioni: card centrate', () => {
       });
     }
   }
+
+  it('con la persona «io» il titolo è «Cosa dicono di me:» (prova dal vivo del 01/12/2026)', () => {
+    expect(titoloRecensioni('io')).toBe('Cosa dicono di me:');
+    expect(titoloRecensioni('noi')).toBe('Cosa dicono di noi:');
+    expect(titoloRecensioni(null)).toBe('Cosa dicono di noi:');
+    const { elementi } = impaginaRecensioni([r('Ottimo')], { W, H, conTemplate: false, font: base.font, misura, colori, titolo: titoloRecensioni('Io') });
+    expect(testi(elementi).some((t) => t.testo === 'Cosa dicono di me:')).toBe(true);
+    const noi = impaginaRecensioni([r('Ottimo')], { W, H, conTemplate: false, font: base.font, misura, colori });
+    expect(testi(noi.elementi).some((t) => t.testo === 'Cosa dicono di noi:')).toBe(true);
+  });
 
   it('recensione senza nome: «Paziente», mai vuoto', () => {
     const { elementi } = impaginaRecensioni([r('Ottimo', null)], { W, H, conTemplate: false, font: base.font, misura, colori });

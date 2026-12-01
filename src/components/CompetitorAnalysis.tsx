@@ -55,6 +55,13 @@ const CompetitorAnalysis: React.FC = () => {
   const idSintesi = useId();
   const sanitario = resolveProfession(activeBrand as Parameters<typeof resolveProfession>[0]).id !== 'altro';
 
+  // Cambiando brand si chiude l'analisi aperta: le «Opportunità per te» erano scritte per l'altro.
+  useEffect(() => {
+    setResult(null);
+    setCurrentId(null);
+    setEditing(false);
+  }, [activeBrandId]);
+
   // Anche le analisi già salvate: via i «non deducibile», il punteggio e le
   // idee che un sanitario non pubblica (revisione v4).
   const pulisci = (data: any) => pulisciAnalisiCompetitor(togliNonDeducibili(data), { sanitario });
@@ -410,7 +417,7 @@ const CompetitorAnalysis: React.FC = () => {
                   >
                     <Badge variant="outline" className="text-xs">{a.platform}</Badge>
                     <span className="truncate flex-1 font-medium" style={{ color: 'var(--ink)' }}>{a.competitor_name}</span>
-                    <span className="text-xs" style={{ color: 'var(--ink3)' }}>{new Date(a.created_at).toLocaleDateString()}</span>
+                    <span className="text-xs" style={{ color: 'var(--ink3)' }}>{new Date(a.created_at).toLocaleDateString('it-IT')}</span>
                   </button>
                   <button
                     title="Elimina analisi"

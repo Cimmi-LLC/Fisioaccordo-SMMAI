@@ -150,10 +150,19 @@ export function notaLetti(a: unknown): string | null {
 }
 
 /**
+ * Quello che l'analisi stessa dice inventato: «Capacità di interagire con la
+ * community (ipotetico)», «Storie di successo e testimonianze (ipotetiche)»
+ * (analisi salvata del 18/07/2026, riletta nella prova dal vivo del 01/12/2026).
+ */
+const IPOTETICO = /\bipotetic\p{L}*/iu;
+
+/**
  * Cose che dai post letti non si vedono: storie, highlight, bio, link,
- * sticker, dirette, messaggi, risposte ai commenti, grafica e immagini.
+ * sticker, dirette, messaggi, risposte ai commenti, grafica e immagini,
+ * e quello che l'analisi dice ipotetico.
  */
 const NON_LETTO = [
+  IPOTETICO,
   /\bstories\b|\bstori(?:e|a)\b(?!\s+di\s+successo)/iu,
   /\bhighlight|\bin\s+evidenza\b/iu,
   /\bbio(?:grafia)?\b|\blink\s+(?:in|nella)\s+bio\b|\blinktree\b|\bfoto\s+(?:del\s+)?profilo\b/iu,
@@ -198,6 +207,15 @@ export function pulisciAnalisiCompetitor<T>(a: T, opz: { sanitario: boolean }): 
     const f = filtraIdee(r.content_ideas as Array<Record<string, unknown>>, (i) => [i?.idea, i?.why].map((x) => String(x ?? '')).join('\n'), opz);
     tolte += f.tolte.length;
     r.content_ideas = f.tenute;
+  }
+  // Gli argomenti del competitor, come i punti di forza: fuori quelli
+  // inventati e quelli che inviterebbero a copiare testimonianze o promozioni.
+  const cs = r.content_strategy;
+  if (cs && typeof cs === 'object' && Array.isArray(cs.main_topics)) {
+    const prima = cs.main_topics.length;
+    const main_topics = cs.main_topics.filter((t: unknown) => !IPOTETICO.test(String(t ?? '')) && !ideaDaScartare(String(t ?? ''), opz));
+    tolte += prima - main_topics.length;
+    r.content_strategy = { ...cs, main_topics };
   }
   return { ...(r as T), tolte } as T & { tolte?: number };
 }

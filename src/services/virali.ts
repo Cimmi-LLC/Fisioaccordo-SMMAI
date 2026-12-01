@@ -2,7 +2,7 @@
 // Le tabelle virali_* non sono ancora nei tipi generati: si passa da `any`.
 
 import { supabase } from '@/integrations/supabase/client';
-import { videoAdatto, type AnalisiVideo, type CategoriaInserzione, type Copione, type Paese, type Piattaforma, type TipoCopia } from '@/lib/brand/virali';
+import { senzaDoppioni, videoAdatto, type AnalisiVideo, type CategoriaInserzione, type Copione, type Paese, type Piattaforma, type TipoCopia } from '@/lib/brand/virali';
 import { contaParole } from '@/lib/brand/copioneReel';
 import { messaggioErrore as inItaliano } from '@/lib/errors';
 
@@ -135,8 +135,8 @@ export async function videoDaRifare(professione: string, escludiId: string | nul
   if (escludiId) q = q.neq('id', escludiId);
   const { data, error } = await q.order('outlier', { ascending: false, nullsFirst: false }).limit(40);
   if (error) throw error;
-  return ((data || []) as VideoVirale[])
-    .filter((v) => (v.analisi ? videoAdatto(v.analisi).adatto : contaParole(v.trascrizione) >= 25))
+  return senzaDoppioni(((data || []) as VideoVirale[])
+    .filter((v) => (v.analisi ? videoAdatto(v.analisi).adatto : contaParole(v.trascrizione) >= 25)))
     .slice(0, quanti);
 }
 

@@ -921,6 +921,7 @@ export type Database = {
       generated_contents: {
         Row: {
           audience: string | null
+          brand_id: string | null
           content_text: string
           created_at: string | null
           engagement_stats: Json | null
@@ -939,6 +940,7 @@ export type Database = {
         }
         Insert: {
           audience?: string | null
+          brand_id?: string | null
           content_text: string
           created_at?: string | null
           engagement_stats?: Json | null
@@ -957,6 +959,7 @@ export type Database = {
         }
         Update: {
           audience?: string | null
+          brand_id?: string | null
           content_text?: string
           created_at?: string | null
           engagement_stats?: Json | null
