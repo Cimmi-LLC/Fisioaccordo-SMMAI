@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Copy, Smartphone, Clapperboard } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { copioneDaLeggere, type Copione } from '@/lib/brand/virali';
+import { copioneDaLeggere, durataDalleFrasi, senzaNomiDiCampo, type Copione } from '@/lib/brand/virali';
 import DaRivedere from '@/components/DaRivedere';
 import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
@@ -24,8 +24,21 @@ const Blocco: React.FC<{ titolo: string; children: React.ReactNode }> = ({ titol
   </div>
 );
 
-const CopioneView: React.FC<{ copione: Copione }> = ({ copione }) => {
+const CopioneView: React.FC<{ copione: Copione }> = ({ copione: originale }) => {
   const { toast } = useToast();
+  // Anche i copioni salvati prima del 01/12/2026: durata dalle parole dette
+  // (non quella dell'originale) e nessun nome di campo a schermo.
+  const copione: Copione = {
+    ...originale,
+    testo_in_alto: senzaNomiDiCampo(originale.testo_in_alto),
+    hook_visivo: senzaNomiDiCampo(originale.hook_visivo),
+    frasi: originale.frasi.map(senzaNomiDiCampo),
+    testi_a_schermo: originale.testi_a_schermo.map((t) => ({ ...t, testo: senzaNomiDiCampo(t.testo) })),
+    come_girarlo: originale.come_girarlo.map(senzaNomiDiCampo),
+    cosa_serve: originale.cosa_serve.map(senzaNomiDiCampo),
+    lead_magnet: senzaNomiDiCampo(originale.lead_magnet),
+    durata_stimata_s: durataDalleFrasi(originale.frasi),
+  };
   const copia = async (testo: string, cosa: string) => {
     try {
       // Negli appunti senza asterischi: Instagram non legge il markdown.
@@ -41,7 +54,11 @@ const CopioneView: React.FC<{ copione: Copione }> = ({ copione }) => {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-lg font-black" style={{ color: 'var(--ink)' }}><InlineMarkdown testo={copione.titolo} /></span>
         <Badge variant="outline">{copione.tipo === 'esatta' ? 'Copia esatta' : 'Copia vicina'}</Badge>
-        {copione.durata_stimata_s ? <Badge variant="outline">~{Math.round(copione.durata_stimata_s)} s</Badge> : null}
+        {copione.durata_stimata_s ? (
+          <Badge variant="outline" title="Calcolata dalle parole del copione, a 2,5 parole al secondo">
+            circa {Math.round(copione.durata_stimata_s)} secondi detti
+          </Badge>
+        ) : null}
       </div>
 
       <div
@@ -78,7 +95,7 @@ const CopioneView: React.FC<{ copione: Copione }> = ({ copione }) => {
         </ol>
       </Blocco>
       {copione.parola_chiave && (
-        <Blocco titolo="Lead magnet">
+        <Blocco titolo="Chi commenta riceve">
           Parola da commentare: <span className="font-bold">{copione.parola_chiave}</span>
           {copione.lead_magnet ? <> · <InlineMarkdown testo={copione.lead_magnet} /></> : null}
         </Blocco>
@@ -99,11 +116,11 @@ const CopioneView: React.FC<{ copione: Copione }> = ({ copione }) => {
 
       <div className="flex flex-wrap gap-2 pt-1">
         <Button size="sm" onClick={() => copia(copioneDaLeggere(copione), 'Copione')}>
-          <Copy className="h-4 w-4 mr-1" /> Copia il copione
+          <Copy className="h-4 w-4 mr-1" aria-hidden="true" /> Copia il copione
         </Button>
         {copione.didascalia && (
           <Button size="sm" variant="outline" onClick={() => copia(copione.didascalia, 'Didascalia')}>
-            <Copy className="h-4 w-4 mr-1" /> Copia la didascalia
+            <Copy className="h-4 w-4 mr-1" aria-hidden="true" /> Copia la didascalia
           </Button>
         )}
       </div>
