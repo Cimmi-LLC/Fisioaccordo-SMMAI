@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { signedUrl } from '@/lib/storage';
 import { daGuardare } from '@/lib/brand/fotoBrand';
+import { messaggioErrore } from '@/lib/errors';
 
 export interface BrandPhoto {
   id: string;
@@ -53,7 +54,7 @@ export const useBrandPhotos = (brandId: string | null) => {
       setPhotos(enriched);
     } catch (e: any) {
       console.error('[useBrandPhotos] load failed:', e);
-      toast({ title: 'Errore caricamento foto', description: e.message, variant: 'destructive' });
+      toast({ title: 'Foto non caricate', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setLoading(false);
     }
@@ -119,7 +120,7 @@ export const useBrandPhotos = (brandId: string | null) => {
   const addFromFile = useCallback(async (file: File, caption?: string, tags?: string[]) => {
     if (!user || !brandId) {
       console.warn('[useBrandPhotos] addFromFile: missing user or brandId', { user: !!user, brandId });
-      toast({ title: 'Errore', description: 'Brand non selezionato. Salva prima il brand.', variant: 'destructive' });
+      toast({ title: 'Nessuno studio scelto', description: 'Salva prima il brand, poi carica le foto.', variant: 'destructive' });
       return null;
     }
     console.log('[useBrandPhotos] uploading', file.name, file.size, 'user:', user.id, 'brand:', brandId);
@@ -176,8 +177,7 @@ export const useBrandPhotos = (brandId: string | null) => {
       return withUrl;
     } catch (e: any) {
       console.error('[useBrandPhotos] addFromFile failed:', e);
-      const msg = e?.message || e?.error || JSON.stringify(e);
-      toast({ title: 'Upload fallito', description: msg, variant: 'destructive' });
+      toast({ title: 'Foto non caricata', description: messaggioErrore(e), variant: 'destructive' });
       return null;
     } finally {
       setBusy(false);
@@ -196,7 +196,7 @@ export const useBrandPhotos = (brandId: string | null) => {
       setPhotos(prev => prev.filter(p => p.id !== photo.id));
     } catch (e: any) {
       console.error('[useBrandPhotos] remove failed:', e);
-      toast({ title: 'Eliminazione fallita', description: e.message, variant: 'destructive' });
+      toast({ title: 'Foto non eliminata', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setBusy(false);
     }
@@ -215,7 +215,7 @@ export const useBrandPhotos = (brandId: string | null) => {
       setPhotos(prev => prev.map(p => (p.id === photo.id ? (data as BrandPhoto) : p)));
     } catch (e: any) {
       console.error('[useBrandPhotos] updateMeta failed:', e);
-      toast({ title: 'Salvataggio fallito', description: e.message, variant: 'destructive' });
+      toast({ title: 'Didascalia non salvata', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setBusy(false);
     }

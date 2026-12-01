@@ -1,0 +1,79 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { rinviaConAnnulla, eseguiAzioniInAttesa } from '../conAnnulla';
+import { tempoMassimo, fetchConTempo, TEMPO_LETTURA_MS } from '../fetchConTempo';
+import { fotoPiccola, avvisoFotoPiccola } from '../fotoMisura';
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('conAnnulla', () => {
+  it('fa partire l\'azione dopo 10 secondi', () => {
+    vi.useFakeTimers();
+    const esegui = vi.fn();
+    rinviaConAnnulla(esegui);
+    vi.advanceTimersByTime(9_999);
+    expect(esegui).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(esegui).toHaveBeenCalledTimes(1);
+  });
+
+  it('«Annulla» la ferma, e dopo che è partita non si annulla più', () => {
+    vi.useFakeTimers();
+    const esegui = vi.fn();
+    const a = rinviaConAnnulla(esegui);
+    expect(a.annulla()).toBe(true);
+    vi.advanceTimersByTime(20_000);
+    expect(esegui).not.toHaveBeenCalled();
+    const b = rinviaConAnnulla(esegui);
+    vi.advanceTimersByTime(10_000);
+    expect(b.annulla()).toBe(false);
+    expect(esegui).toHaveBeenCalledTimes(1);
+  });
+
+  it('se la pagina si chiude le azioni in attesa partono subito, una volta sola', () => {
+    vi.useFakeTimers();
+    const esegui = vi.fn();
+    rinviaConAnnulla(esegui);
+    eseguiAzioniInAttesa();
+    vi.advanceTimersByTime(20_000);
+    expect(esegui).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('fetchConTempo', () => {
+  const BASE = 'https://x.supabase.co';
+  it('le Edge Functions non hanno limite, il database sì', () => {
+    expect(tempoMassimo(`${BASE}/functions/v1/generate-content`, 'POST')).toBeNull();
+    expect(tempoMassimo(`${BASE}/rest/v1/brands?select=*`)).toBe(TEMPO_LETTURA_MS);
+    expect(tempoMassimo(`${BASE}/auth/v1/token`, 'POST')).toBeGreaterThan(TEMPO_LETTURA_MS);
+    expect(tempoMassimo(`${BASE}/storage/v1/object/user-photos/a.jpg`, 'POST')).toBeGreaterThan(60_000);
+  });
+
+  it('chiude una richiesta appesa al database', async () => {
+    vi.useFakeTimers();
+    const appesa = vi.fn((_: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+    }));
+    const f = fetchConTempo(appesa as unknown as typeof fetch);
+    const p = f(`${BASE}/rest/v1/brands`);
+    vi.advanceTimersByTime(TEMPO_LETTURA_MS);
+    await expect(p).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('non tocca le chiamate alle Edge Functions', async () => {
+    const base = vi.fn(async () => new Response('ok'));
+    const f = fetchConTempo(base as unknown as typeof fetch);
+    await f(`${BASE}/functions/v1/generate-carousel-slides`, { method: 'POST' });
+    expect((base.mock.calls[0] as unknown[])[1]).toEqual({ method: 'POST' });
+  });
+});
+
+describe('fotoMisura', () => {
+  it('avvisa sotto i 1080 pixel sul lato corto', () => {
+    expect(fotoPiccola(420, 280)).toBe(true);
+    expect(fotoPiccola(400, 461)).toBe(true);
+    expect(fotoPiccola(1080, 1350)).toBe(false);
+    expect(fotoPiccola(0, 0)).toBe(false);
+    expect(avvisoFotoPiccola(420, 280)).toContain('420×280');
+    expect(avvisoFotoPiccola(2000, 1500)).toBeNull();
+  });
+});
