@@ -8,6 +8,7 @@
 // pausa dopo un errore, e il motivo detto in italiano.
 
 import { contrasto } from './brand/layouts';
+import { messaggioErrore } from './errors';
 
 export type MotivoFoto = 'tempo' | 'errore' | 'nessuna';
 
@@ -36,13 +37,15 @@ export function pianoFotoStorie<T extends { photoQuery?: string | null }>(
   storie: T[],
   conFoto: (storia: T) => boolean,
   id: string,
+  /** Testo della storia per il piano (titolo + ricerca): di serie la sola ricerca. */
+  testoPiano: (storia: T) => string = (s) => String(s?.photoQuery || '').trim(),
 ): Array<PostoNelPiano | null> {
   const posti: number[] = [];
   storie.forEach((s, i) => { if (conFoto(s) && String(s?.photoQuery || '').trim()) posti.push(i); });
   const esito: Array<PostoNelPiano | null> = storie.map(() => null);
   for (let da = 0; da < posti.length; da += FOTO_PER_PIANO) {
     const blocco = posti.slice(da, da + FOTO_PER_PIANO);
-    const query = blocco.map((i) => String(storie[i].photoQuery).trim());
+    const query = blocco.map((i) => testoPiano(storie[i]).slice(0, 120));
     const idBlocco = `${id}/${da / FOTO_PER_PIANO}`;
     blocco.forEach((i, k) => { esito[i] = { id: idBlocco, query, indice: k }; });
   }
@@ -50,7 +53,8 @@ export function pianoFotoStorie<T extends { photoQuery?: string | null }>(
 }
 
 export type OpzioniCercaFoto = {
-  chiama: (query: string, brandId: string | null, piano?: PostoNelPiano | null) => Promise<RispostaFoto>;
+  /** `segnale` si chiude allo scadere del tempo massimo: la richiesta va chiusa davvero. */
+  chiama: (query: string, brandId: string | null, piano?: PostoNelPiano | null, segnale?: AbortSignal) => Promise<RispostaFoto>;
   /** Ricerche in corso insieme (le altre aspettano il loro turno). */
   inParallelo?: number;
   /** Oltre questo tempo la storia esce senza foto. */
@@ -100,11 +104,12 @@ export function creaCercaFoto(opzioni: OpzioniCercaFoto) {
   const unaRicerca = async (query: string, brandId: string | null, piano: PostoNelPiano | null): Promise<EsitoFoto> => {
     await turno();
     let sveglia: ReturnType<typeof setTimeout> | undefined;
+    const ctrl = new AbortController();
     try {
       const scaduto = new Promise<EsitoFoto>((r) => {
-        sveglia = setTimeout(() => r({ url: null, motivo: 'tempo' }), tempoMassimo);
+        sveglia = setTimeout(() => { ctrl.abort(); r({ url: null, motivo: 'tempo' }); }, tempoMassimo);
       });
-      const chiamata = opzioni.chiama(query, brandId, piano).then<EsitoFoto, EsitoFoto>(
+      const chiamata = opzioni.chiama(query, brandId, piano, ctrl.signal).then<EsitoFoto, EsitoFoto>(
         (r) => (r?.url ? { url: r.url, motivo: null } : { url: null, motivo: r?.errore ? 'errore' : 'nessuna' }),
         () => ({ url: null, motivo: 'errore' }),
       );
@@ -151,25 +156,14 @@ export function creaCercaFoto(opzioni: OpzioniCercaFoto) {
 }
 
 /**
- * Messaggio per chi ha premuto «Genera le Storie» e non le ha avute. Il
- * server manda già frasi leggibili («Gemini è temporaneamente sovraccarico.
- * Riprova tra 30 secondi.»): si mostrano quelle. Gli errori tecnici diventano
- * una frase che dice cosa fare.
+ * Messaggio per chi ha premuto «Genera le Storie» e non le ha avute: la
+ * traduzione comune degli errori (src/lib/errors.ts). Le frasi del server già
+ * in italiano («Gemini è temporaneamente sovraccarico…») passano così come
+ * sono. Revisione v4: niente più «di solito al secondo tentativo passa», che
+ * a 18 e a 30 storie non era vero.
  */
 export function messaggioErroreStorie(err: unknown): string {
-  const testo = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  const t = testo.trim();
-  if (!t) return 'Le storie non sono arrivate. Riprova fra un minuto.';
-  if (/no json array|unexpected token|unexpected end|json|is not valid/i.test(t)) {
-    return 'La risposta è arrivata in un formato che non riesco a leggere. Riprova: di solito al secondo tentativo passa.';
-  }
-  if (/non-2xx|failed to fetch|failed to send|networkerror|load failed|timeout|timed out/i.test(t)) {
-    return 'Il server non ha risposto in tempo. Aspetta un minuto e riprova.';
-  }
-  if (/ai api error|ai call failed/i.test(t)) {
-    return 'Il servizio che scrive le storie ha dato errore. Riprova fra un minuto.';
-  }
-  return t.length > 220 ? t.slice(0, 220) + '…' : t;
+  return messaggioErrore(err, 'Le storie non sono arrivate. Riprova fra un minuto.');
 }
 
 /** true quando conviene ritentare da soli una volta (risposta non leggibile). */
@@ -191,4 +185,213 @@ export function coloreLeggibile(hex: string | null | undefined, minimo = 2.2): s
   const c = String(hex || '').trim();
   if (!/^#[0-9a-f]{6}$/i.test(c)) return INCHIOSTRO_STORIE;
   return contrasto(c, '#ffffff') >= minimo ? c : INCHIOSTRO_STORIE;
+}
+
+// ── Tipologie ───────────────────────────────────────────────────────────
+
+export type TipoStoria = { id: string; label: string; emoji: string };
+
+/**
+ * Tipologie delle storie. Revisione v4 (27/11/2026): «Prima e Dopo» è
+ * diventata «Cosa succede in visita» (il prima/dopo per un sanitario è una
+ * promessa di risultato).
+ */
+export const TIPI_STORIA: TipoStoria[] = [
+  { id: 'quiz', label: 'Quiz (2 card)', emoji: '❓' },
+  { id: 'curiosita', label: 'Curiosità', emoji: '💡' },
+  { id: 'mito_verita', label: 'Mito o Verità?', emoji: '🔍' },
+  { id: 'consiglio', label: 'Consiglio', emoji: '🌿' },
+  { id: 'sapevi_che', label: 'Lo Sapevi Che?', emoji: '🧠' },
+  { id: 'domanda_aperta', label: 'Domanda Aperta', emoji: '💬' },
+  { id: 'mini_esercizio', label: 'Mini Esercizio', emoji: '🏃' },
+  { id: 'cosa_succede_visita', label: 'Cosa succede in visita', emoji: '🩺' },
+];
+
+/** Tipologie (e card) che possono avere la foto. I quiz no: c'è l'adesivo. */
+export const TIPI_CON_FOTO = ['curiosita', 'consiglio', 'mini_esercizio', 'mito_verita', 'sapevi_che', 'domanda_aperta', 'cosa_succede_visita', 'prima_dopo'];
+
+/** Solo le tipologie che esistono ancora (una scelta salvata può avere «prima_dopo»). */
+export function tipiValidi(scelti: unknown): string[] {
+  const ids = new Set(TIPI_STORIA.map((t) => t.id));
+  const lista = (Array.isArray(scelti) ? scelti : []).map((x) => (x === 'prima_dopo' ? 'cosa_succede_visita' : String(x))).filter((x) => ids.has(x));
+  return [...new Set(lista)];
+}
+
+type ConTipo = { type?: string | null; cardType?: string | null; typeLabel?: string | null };
+
+/**
+ * Scritta della tipologia sulla storia. Revisione v4: in «Solo testo»
+ * l'etichetta restava un pallino vuoto quando il modello non scriveva
+ * typeLabel. Ora la scritta viene dal tipo, sempre.
+ */
+export function etichettaTipo(s: ConTipo | null | undefined): string {
+  if (s?.cardType === 'quiz_domanda') return 'Quiz';
+  if (s?.cardType === 'quiz_risposta') return 'Risposta del quiz';
+  if (s?.type === 'prima_dopo') return 'Cosa succede in visita';
+  const t = TIPI_STORIA.find((x) => x.id === s?.type);
+  if (t) return t.label.replace(/\s*\(.*\)$/, '');
+  const scritta = String(s?.typeLabel || '').trim();
+  return scritta || 'Storia';
+}
+
+// ── Generazione a blocchi ───────────────────────────────────────────────
+//
+// Revisione v4: oltre le 12 storie non usciva niente. A 30 la risposta
+// arrivava troncata (tutte le storie in una chiamata sola, «formato che non
+// riesco a leggere»), a 18 il server non rispondeva in tempo. Ora si chiede
+// un blocco da 6 per chiamata, tutti insieme; i blocchi riusciti restano e si
+// ritenta solo quello fallito.
+
+export const STORIE_PER_BLOCCO = 6;
+export const STORIE_MASSIMO = 30;
+/** Oltre questo tempo un blocco si chiude (il server si ferma prima, a 100 s). */
+export const BLOCCO_TEMPO_MASSIMO_MS = 120_000;
+
+/** Quante storie per blocco: 14 → [6, 6, 2]. */
+export function dividiInBlocchi(qty: number, dimensione = STORIE_PER_BLOCCO): number[] {
+  const n = Math.max(1, Math.min(STORIE_MASSIMO, Math.round(Number(qty) || 1)));
+  const d = Math.max(1, Math.round(dimensione));
+  const out: number[] = [];
+  for (let resto = n; resto > 0; resto -= d) out.push(Math.min(d, resto));
+  return out;
+}
+
+export type EsitoBlocchi<T> = {
+  /** Le storie arrivate, nell'ordine dei blocchi. */
+  storie: T[];
+  /** Per ogni blocco le sue storie, o null se non è arrivato. */
+  blocchi: Array<T[] | null>;
+  /** Contenuti chiesti dai blocchi non arrivati. */
+  mancanti: number;
+  /** L'ultimo errore di ogni blocco non arrivato. */
+  errori: unknown[];
+};
+
+export type OpzioniBlocchi = {
+  dimensione?: number;
+  /** Tentativi in più per un blocco fallito (gli altri non si rifanno). */
+  ritentativi?: number;
+  pausaMs?: number;
+  /** Avvisa a ogni blocco arrivato (pronti, totale). */
+  avanzamento?: (pronti: number, totale: number) => void;
+};
+
+/**
+ * Genera `qty` contenuti a blocchi, tutti i blocchi insieme. Un blocco che
+ * fallisce (o torna vuoto) si ritenta da solo; quelli riusciti restano.
+ */
+export async function generaABlocchi<T>(
+  qty: number,
+  genera: (n: number, indice: number, totale: number) => Promise<T[]>,
+  opz: OpzioniBlocchi = {},
+): Promise<EsitoBlocchi<T>> {
+  const misure = dividiInBlocchi(qty, opz.dimensione);
+  const ritentativi = Math.max(0, opz.ritentativi ?? 1);
+  const pausa = Math.max(0, opz.pausaMs ?? 1500);
+  const blocchi: Array<T[] | null> = misure.map(() => null);
+  const errori: Array<unknown> = misure.map(() => null);
+  let pronti = 0;
+  await Promise.all(misure.map(async (n, k) => {
+    for (let tentativo = 0; tentativo <= ritentativi; tentativo++) {
+      if (tentativo > 0 && pausa) await new Promise((r) => setTimeout(r, pausa));
+      try {
+        const lista = await genera(n, k, misure.length);
+        if (!Array.isArray(lista) || lista.length === 0) throw new Error('Nessuna storia nel blocco');
+        blocchi[k] = lista;
+        errori[k] = null;
+        pronti++;
+        opz.avanzamento?.(pronti, misure.length);
+        return;
+      } catch (e) {
+        errori[k] = e;
+      }
+    }
+  }));
+  return {
+    storie: blocchi.flatMap((b) => b || []),
+    blocchi,
+    mancanti: misure.reduce((tot, n, k) => tot + (blocchi[k] ? 0 : n), 0),
+    errori: errori.filter((e) => e !== null),
+  };
+}
+
+/** Contenuti in una lista di card: un quiz (domanda + risposta) vale uno. */
+export function contaContenuti(storie: Array<{ cardType?: string | null }>): number {
+  return (storie || []).filter((s) => s?.cardType !== 'quiz_risposta').length;
+}
+
+/**
+ * Tempo d'attesa stimato sul numero chiesto: i blocchi vanno insieme, quindi
+ * conta il blocco più grande più un po' per ogni blocco in più.
+ */
+export function stimaTempo(qty: number): { min: number; max: number; testo: string } {
+  const misure = dividiInBlocchi(qty);
+  const grande = Math.max(...misure);
+  const tondo = (x: number) => Math.max(5, Math.round(x / 5) * 5);
+  const min = tondo(10 + grande * 3);
+  const max = tondo(20 + grande * 6 + (misure.length - 1) * 6);
+  const testo = max < 90 ? `${min}-${max} secondi` : `${Math.max(1, Math.round(min / 60))}-${Math.ceil(max / 60)} minuti`;
+  return { min, max, testo };
+}
+
+/**
+ * Legge l'array JSON delle storie. Se la risposta è arrivata a metà tiene le
+ * storie complete che ci sono (meglio 5 storie che nessuna).
+ */
+export function leggiArrayStorie<T = Record<string, unknown>>(raw: string): T[] {
+  const pulito = String(raw || '').replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+  const s = pulito.indexOf('[');
+  if (s === -1) throw new Error('No JSON array');
+  const e = pulito.lastIndexOf(']');
+  if (e > s) {
+    try { return JSON.parse(pulito.slice(s, e + 1)); } catch { /* troncato o sporco: sotto */ }
+  }
+  let fine = pulito.lastIndexOf('}');
+  for (let giri = 0; fine > s && giri < 60; giri++) {
+    try {
+      const lista = JSON.parse(pulito.slice(s, fine + 1) + ']');
+      if (Array.isArray(lista)) return lista;
+    } catch { /* prova la graffa prima */ }
+    fine = pulito.lastIndexOf('}', fine - 1);
+  }
+  throw new Error('No JSON array');
+}
+
+// ── Titoli ──────────────────────────────────────────────────────────────
+
+/**
+ * Al massimo `massimo` punti esclamativi nei titoli di un lotto (revisione v4:
+ * c'erano in quasi tutti). Gli altri diventano un punto o spariscono.
+ */
+export function limitaEsclamativi<T extends { headline?: string | null }>(storie: T[], massimo = 1): T[] {
+  let usati = 0;
+  return (storie || []).map((s) => {
+    const h = String(s?.headline || '');
+    if (!h.includes('!')) return s;
+    if (usati < massimo) {
+      usati++;
+      return { ...s, headline: h.replace(/!{2,}/g, '!').replace(/!(?=.*!)/g, '.') };
+    }
+    const nuovo = h.replace(/\s*!+\s*$/, '').replace(/!+/g, '.').replace(/\s+\./g, '.').trim();
+    return { ...s, headline: nuovo };
+  });
+}
+
+const TITOLO_PROMESSA = /\bsollievo\b|\baddio\b|\bvia\s+(?:il|la|lo|i|le|gli)\b|\bbasta\s+(?:con\s+)?(?:il|la|lo|i|le|gli)?\s*(?:dolor|mal|fastidi)\p{L}*|\brisolv\p{L}*|\bguari\p{L}*|\belimin\p{L}*|\bliberat\p{L}*\s+da\b|\bliberati\b|\bin\s+pochi\s+(?:giorni|minuti|secondi)\b|\bsubito\b|\brapid[oaie]\b|\bveloce\b|\bimmediat\p{L}*|\bper\s+sempre\b|\bdefinitiv\p{L}*|\bmiracol\p{L}*|\bsenza\s+(?:più\s+)?dolore\b/iu;
+
+/** Il titolo promette un esito («Sollievo rapido per il collo!») invece di dire cosa c'è nella storia. */
+export function titoloConPromessa(titolo: string | null | undefined): boolean {
+  return TITOLO_PROMESSA.test(String(titolo || ''));
+}
+
+// ── Recensioni ──────────────────────────────────────────────────────────
+
+/**
+ * Nome da mettere in grafica: con «solo iniziali» (di serie) «Maria Rossi»
+ * diventa «M. R.» (revisione v4: in grafica c'erano nome e cognome).
+ */
+export function nomeInGrafica(nome: string | null | undefined, soloIn: boolean, iniziali: (n: string) => string): string {
+  const n = String(nome || '').trim();
+  if (!n) return '';
+  return soloIn ? iniziali(n) : n;
 }
