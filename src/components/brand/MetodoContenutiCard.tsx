@@ -9,7 +9,7 @@
 // modifiche» della pagina riscriveva le frasi lette all'apertura. Ora i campi
 // stanno nel modulo del Brand Kit e si salvano tutti col pulsante della pagina.
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Quote, X, Plus } from 'lucide-react';
@@ -25,6 +25,7 @@ const MetodoContenutiCard: React.FC<{
   onChange: (campo: Campo, valore: string[] | string) => void;
 }> = ({ frasi, convinzione, profilo, onChange }) => {
   const [nuovaFrase, setNuovaFrase] = useState('');
+  const id = useId();
 
   const addFrase = () => {
     const v = nuovaFrase.trim();
@@ -44,7 +45,7 @@ const MetodoContenutiCard: React.FC<{
       </p>
 
           <div>
-            <label className="text-[10px] font-black uppercase" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
+            <label htmlFor={`${id}-frasi`} className="text-[10px] font-black uppercase" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
               Le frasi dei tuoi pazienti (come le dicono loro, parola per parola)
             </label>
             <p className="text-[11px] mb-2" style={{ color: 'var(--ink3)' }}>
@@ -54,14 +55,15 @@ const MetodoContenutiCard: React.FC<{
               {frasi.map((f, i) => (
                 <Badge key={i} variant="secondary" className="text-[11px] pl-2 pr-1 py-0.5 gap-1">
                   «{f}»
-                  <button onClick={() => onChange('frasi_pazienti', frasi.filter((_, j) => j !== i))} className="hover:text-red-500">
-                    <X className="h-3 w-3" />
+                  <button type="button" aria-label={`Togli la frase «${f}»`} onClick={() => onChange('frasi_pazienti', frasi.filter((_, j) => j !== i))} className="hover:text-red-500">
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               ))}
             </div>
             <div className="flex gap-1.5">
               <Input
+                id={`${id}-frasi`}
                 value={nuovaFrase}
                 onChange={e => setNuovaFrase(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addFrase(); } }}
@@ -70,30 +72,30 @@ const MetodoContenutiCard: React.FC<{
                 className="text-xs h-8"
                 style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '8px' }}
               />
-              <button onClick={addFrase} disabled={!nuovaFrase.trim() || frasi.length >= MAX_FRASI} className="px-2 h-8 rounded-lg text-xs font-bold disabled:opacity-30" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--viola)', border: 'none', cursor: 'pointer' }}>
-                <Plus className="h-3.5 w-3.5" />
+              <button type="button" aria-label="Aggiungi la frase del paziente" onClick={addFrase} disabled={!nuovaFrase.trim() || frasi.length >= MAX_FRASI} className="px-2 h-8 rounded-lg text-xs font-bold disabled:opacity-30" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--viola)', border: 'none', cursor: 'pointer' }}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
 
           <div>
-            <label className="text-[10px] font-black uppercase" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
+            <label htmlFor={`${id}-convinzione`} className="text-[10px] font-black uppercase" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
               La convinzione del settore da ribaltare
             </label>
             <p className="text-[11px] mb-2" style={{ color: 'var(--ink3)' }}>
               Cosa crede la gente che tu sai essere sbagliato (es. «il mal di schiena si cura col riposo»).
             </p>
-            <Input value={convinzione} onChange={e => onChange('convinzione_da_ribaltare', e.target.value)} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
+            <Input id={`${id}-convinzione`} value={convinzione} onChange={e => onChange('convinzione_da_ribaltare', e.target.value)} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
           </div>
 
           <div>
-            <label className="text-[10px] font-black uppercase" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
+            <label htmlFor={`${id}-profilo`} className="text-[10px] font-black uppercase" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
               Il profilo da cui vuoi distinguerti
             </label>
             <p className="text-[11px] mb-2" style={{ color: 'var(--ink3)' }}>
               Il tipo di profilo che detesti e a cui NON vuoi somigliare (es. «il collega che posta frasi motivazionali con foto stock»).
             </p>
-            <Input value={profilo} onChange={e => onChange('profilo_detestato', e.target.value)} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
+            <Input id={`${id}-profilo`} value={profilo} onChange={e => onChange('profilo_detestato', e.target.value)} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
           </div>
 
     </div>

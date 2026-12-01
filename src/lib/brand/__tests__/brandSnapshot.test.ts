@@ -40,4 +40,10 @@ describe('preview', () => {
     expect(preview('x'.repeat(200), 10)).toHaveLength(10);
     expect(preview(null)).toBe('—');
   });
+
+  it('i «Fatti dello studio» entrano nelle versioni; una versione vecchia senza il campo vale vuoto', () => {
+    const vecchia = { descrizione: 'x' };
+    expect(diffSnapshot(pickSnapshot(vecchia), pickSnapshot({ descrizione: 'x', fatti_studio: '' }))).toEqual([]);
+    expect(diffSnapshot(pickSnapshot(vecchia), pickSnapshot({ descrizione: 'x', fatti_studio: 'La visita dura 50 minuti.' }))).toEqual(['fatti_studio']);
+  });
 });
