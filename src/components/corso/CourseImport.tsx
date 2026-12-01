@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Loader2, Upload } from 'lucide-react';
 import { parseCourse } from '@/lib/course/parseCourse';
 import { replaceCourse } from '@/services/course';
+import { messaggioErrore } from '@/lib/errors';
 
 interface Props {
   hasCourse: boolean;
@@ -29,7 +30,7 @@ const CourseImport: React.FC<Props> = ({ hasCourse, onImported }) => {
       setMsg({ ok: true, text: `Importato e verificato: ${parsed.modules} moduli, ${lessons} lezioni, ${parsed.tasks} compiti.` });
       onImported();
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : 'Importazione non riuscita.' });
+      setMsg({ ok: false, text: messaggioErrore(e, 'Importazione non riuscita. Controlla il file e riprova.') });
     } finally {
       setBusy(false);
       if (input.current) input.current.value = '';
