@@ -4,6 +4,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { cleanWebsiteUrl } from '@/utils/url';
 import { siteGroundedColors } from '@/lib/siteColors';
+import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
 
 export { siteGroundedColors };
 
@@ -34,7 +35,11 @@ export async function analyzeWebsite(rawUrl: string): Promise<SiteAnalysis> {
     throw new Error('Ho letto il sito ma l\'analisi non è riuscita. Riprova tra un minuto.');
   }
   const siteColors = (scrape.cssColors || []) as string[];
-  const profile = { ...analysis.brandProfile };
+  // Promesse e promozioni del sito riscritte o tolte prima del confronto
+  // (anche se la funzione di analisi lo fa già: così vale anche con quella vecchia).
+  const profile = kitSenzaPromesse({ ...analysis.brandProfile }, {
+    sanitario: String(analysis.brandProfile?.professione || '') !== 'altro',
+  }).profilo as Record<string, any>;
   const fixed = siteGroundedColors(profile, siteColors, { primario: '', secondario: '', terziario: '' });
   Object.assign(profile, fixed);
   return { url, profile, siteColors };

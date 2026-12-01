@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Globe, Instagram, X, Plus, CheckCircle2 } from 'lucide-react';
 import { BrandProfile, EMPTY_BRAND, TONO_OPTIONS, PERSONA_OPTIONS, categorieOptionsFor } from '@/types/brand';
 import { detectProfession, isProfessionId } from '@/lib/brand/profession';
+import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
 import logo from '@/assets/logo-fisioaccordo.png';
 import SinglePhotoUpload from '@/components/brand/SinglePhotoUpload';
 import ProfessionSelect from '@/components/brand/ProfessionSelect';
@@ -298,7 +299,11 @@ const Onboarding = () => {
     }
 
     // Success — populate brand (preserve EMPTY_BRAND defaults for unset fields)
-    const profile = analyzeData.brandProfile;
+    // Promesse e promozioni del sito riscritte o tolte anche qui, nel caso la
+    // funzione di analisi non sia ancora quella aggiornata (kitPulito.ts).
+    const profile = kitSenzaPromesse(analyzeData.brandProfile, {
+      sanitario: String(analyzeData.brandProfile?.professione || '') !== 'altro',
+    }).profilo as Record<string, any>;
     // Process logo: if it has a white background, strip it and re-upload as PNG
     // Da Instagram il logo e la foto profilo (data URL: i link del CDN scadono).
     let processedLogo = daInstagram ? (logoDataUrl || '') : (profile.logo_url || '');
