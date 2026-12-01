@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  avvisiRecensione, avvisiStoria, briefStorie, compitiDelLotto, esitiDellaRecensione, fuoriNicchia,
+  avvisiDoppioni, avvisiRecensione, avvisiStoria, briefStorie, compitiDelLotto, LATI_DEL_TEMA, esitiDellaRecensione, fuoriNicchia,
   normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, testoDelKit, type ClienteStorie,
 } from '../storiePrompt';
 import { REGOLA_SEMAFORO } from '../brand/semaforo';
@@ -39,9 +39,34 @@ describe('compiti del lotto (frasi dei pazienti e convinzione su tutto il lotto)
     expect(c.map((x) => x.tipo)).toEqual(['consiglio', 'curiosita', 'consiglio', 'curiosita', 'consiglio', 'curiosita']);
     expect(c.every((x) => x.spunto?.startsWith('tema:'))).toBe(true);
   });
-  it('con un argomento scelto non si aggiungono temi diversi', () => {
+  it('con un argomento scelto non si aggiungono temi diversi, ma ogni storia ne prende un lato', () => {
     const c = compitiDelLotto(3, ['consiglio'], { ...studio, kit: {} }, 'vertigini al risveglio');
-    expect(c.every((x) => !x.spunto)).toBe(true);
+    expect(c.some((x) => x.spunto?.includes('tema:'))).toBe(false);
+    expect(new Set(c.map((x) => x.spunto)).size).toBe(3);
+  });
+  it('14 storie su un argomento: mai la stessa tipologia con lo stesso lato in due blocchi (prova dal vivo del 01/12/2026)', () => {
+    const tipi = ['quiz', 'curiosita', 'mito_verita', 'consiglio', 'sapevi_che', 'domanda_aperta', 'mini_esercizio', 'cosa_succede_visita'];
+    const c = compitiDelLotto(14, tipi, { ...studio, kit: {} }, 'mal di testa che parte dal collo');
+    const miti = c.filter((x) => x.tipo === 'mito_verita');
+    expect(miti).toHaveLength(2);
+    expect(miti[0].spunto).not.toBe(miti[1].spunto);
+    const coppie = c.map((x) => x.tipo + '|' + x.spunto);
+    expect(new Set(coppie).size).toBe(c.length);
+    expect(LATI_DEL_TEMA.length).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('doppioni nel lotto', () => {
+  it('segna la seconda storia con lo stesso titolo, non le risposte dei quiz', () => {
+    const a = avvisiDoppioni([
+      { headline: 'Mal di testa: è solo stress?', cardType: 'normal' },
+      { headline: 'Risposta: B', cardType: 'quiz_risposta' },
+      { headline: 'Risposta: B', cardType: 'quiz_risposta' },
+      { headline: 'Mal di testa: e solo stress', cardType: 'normal' },
+    ]);
+    expect(a[0]).toEqual([]);
+    expect(a[2]).toEqual([]);
+    expect(a[3][0]).toMatch(/storia 1/);
   });
 });
 
@@ -120,6 +145,13 @@ describe('semaforo sulle storie', () => {
   it('fuori nicchia: solo se il Kit nomina parti del corpo', () => {
     expect(fuoriNicchia('esercizio per la schiena', testoDelKit(studio))).toEqual(['schiena']);
     expect(fuoriNicchia('esercizio per la schiena', 'studio di nutrizione')).toEqual([]);
+  });
+  it('una parte del corpo usata come riferimento del gesto non è fuori nicchia (prova dal vivo del 01/12/2026)', () => {
+    const kit = testoDelKit(studio);
+    expect(fuoriNicchia('Esercizio per il collo\n1. Siedi dritto, spalle rilassate.\n2. Inclina lentamente la testa verso la spalla.', kit)).toEqual([]);
+    expect(fuoriNicchia('Rilassa le spalle e porta il mento indietro.', kit)).toEqual([]);
+    expect(fuoriNicchia('Rinforza le spalle con un elastico.', kit)).toEqual(['spalla']);
+    expect(fuoriNicchia('Il dolore alla spalla quando alzi il braccio.', kit)).toEqual(['spalla', 'braccio']);
   });
 });
 

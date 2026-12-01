@@ -97,8 +97,56 @@ export function compitiDelLotto(qty: number, tipi: string[], cliente: ClienteSto
       let k = 0;
       for (const c of compiti) if (!c.spunto) c.spunto = `tema: ${temi[k++ % temi.length]}`;
     }
+  } else {
+    // Con un argomento scelto ogni storia ne prende un lato diverso, contato
+    // su tutto il lotto: i blocchi scritti in parallelo non si vedono fra
+    // loro. Prova dal vivo del 01/12/2026: su 14 storie «Mal di testa: è
+    // solo stress?» è uscita uguale nel primo e nel terzo blocco.
+    compiti.forEach((c, i) => {
+      if (c.spunto?.startsWith('ribalta')) return;
+      const lato = `lato dell'argomento: ${LATI_DEL_TEMA[i % LATI_DEL_TEMA.length]}`;
+      c.spunto = c.spunto ? `${c.spunto}; ${lato}` : lato;
+    });
   }
   return compiti;
+}
+
+/** I lati di un argomento, uno per storia (10 lati × 8 tipologie: nessuna coppia si ripete fino a 40 storie). */
+export const LATI_DEL_TEMA = [
+  'da dove nasce nella vita di tutti i giorni',
+  'un\'abitudine della giornata che lo peggiora',
+  'una convinzione diffusa che non è vera',
+  'un gesto semplice da provare',
+  'quando è il caso di farsi vedere',
+  'cosa guardi tu in visita',
+  'chi ne soffre più spesso',
+  'il momento della giornata in cui si sente di più',
+  'cosa evitare',
+  'le domande che ti fanno più spesso',
+];
+
+/** «Mal di testa: è solo stress?» → «mal di testa e solo stress». */
+function titoloPiano(s: unknown): string {
+  return String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/**
+ * Per ogni storia del lotto, l'avviso se il titolo è uguale a quello di una
+ * storia prima (le risposte dei quiz, «Risposta: B», non contano).
+ */
+export function avvisiDoppioni(storie: Array<{ headline?: string | null; cardType?: string | null }>): string[][] {
+  const visti = new Map<string, number>();
+  return storie.map((s, i) => {
+    if (s?.cardType === 'quiz_risposta') return [];
+    const t = titoloPiano(s?.headline);
+    if (!t) return [];
+    const prima = visti.get(t);
+    if (prima === undefined) {
+      visti.set(t, i);
+      return [];
+    }
+    return [`Doppione: stesso titolo della storia ${prima + 1} («${s.headline}») → rigenera questa storia.`];
+  });
 }
 
 /** Testo del Brand Kit (le «fonti» del semaforo: i numeri che stanno qui non sono inventati). */
@@ -144,7 +192,7 @@ const LUNGHEZZE: Record<string, string> = {
   curiosita: 'curiosita: 1-2 frasi brevi (max 150 caratteri)',
   sapevi_che: 'sapevi_che: 1-2 frasi brevi (max 150 caratteri)',
   consiglio: 'consiglio: 2-3 frasi corte separate da \\n (max 200 caratteri)',
-  mini_esercizio: 'mini_esercizio: 3-4 passi numerati separati da \\n (max 200 caratteri)',
+  mini_esercizio: 'mini_esercizio: 3-4 passi numerati separati da \\n, ogni passo col tu all\'imperativo («Siediti», «Inclina la testa»), mai all\'infinito («Inclinare») (max 200 caratteri)',
   mito_verita: 'mito_verita: 1 affermazione comune + la verità (max 150 caratteri)',
   domanda_aperta: 'domanda_aperta: domanda breve + invito a rispondere (max 100 caratteri)',
   cosa_succede_visita: 'cosa_succede_visita: cosa succede in visita, in 2-4 passi brevi separati da \\n (cosa ti chiedo, cosa guardo, cosa ti spiego). Durata, prezzo o esito mai, se non stanno nei fatti dello studio (max 200 caratteri)',
@@ -285,7 +333,27 @@ export function rifinisciLotto<T extends { headline?: string | null }>(storie: T
 export function fuoriNicchia(testoStoria: string, kit: string): string[] {
   const dKit = distrettiIn(kit);
   if (dKit.size === 0) return [];
-  return [...distrettiIn(testoStoria)].filter((d) => !dKit.has(d));
+  return [...distrettiIn(senzaPuntiDiRiferimento(testoStoria))].filter((d) => !dKit.has(d));
+}
+
+// Parti del corpo nominate come punto di riferimento di un gesto, non come
+// tema. Prova dal vivo del 01/12/2026: «Siedi dritto, spalle rilassate.
+// Inclina la testa verso la spalla» (esercizio per il collo) era segnato
+// «parla di spalla».
+const PARTI = String.raw`(?:spall\p{L}*|bracci\p{L}*|gomit\p{L}*|pols\p{L}*|schien\p{L}*|anc[ah]\p{L}*|fianc\p{L}*|gamb\p{L}*|ginocch\p{L}*|pied\p{L}*)`;
+const ART = String.raw`(?:(?:la|le|il|lo|i|gli)\s+|l')?`;
+const PUNTI_DI_RIFERIMENTO = [
+  new RegExp(String.raw`(?:verso|sopra|sotto|dietro|davanti\s+a|vicino\s+a|lungo|tra|fra)\s+${ART}${PARTI}`, 'giu'),
+  new RegExp(String.raw`spall[ae]\s+(?:rilassat\p{L}*|bass\p{L}*|giù|indietro|ferm\p{L}*|dritt\p{L}*|morbid\p{L}*|apert\p{L}*|lontan\p{L}*|abbassat\p{L}*)`, 'giu'),
+  new RegExp(String.raw`(?:rilassa|abbassa|ammorbidisci|porta\s+indietro|tieni\s+ferme)\s+(?:bene\s+)?le\s+spalle`, 'giu'),
+  new RegExp(String.raw`pied[ei]\s+(?:a\s+terra|appoggiat\p{L}*|parallel\p{L}*|unit\p{L}*|piatt\p{L}*)`, 'giu'),
+  new RegExp(String.raw`bracci[ao]\s+(?:rilassat\p{L}*|distes\p{L}*|incrociat\p{L}*|lungo\s+i\s+fianchi)`, 'giu'),
+];
+
+function senzaPuntiDiRiferimento(testo: string): string {
+  let t = String(testo || '');
+  for (const re of PUNTI_DI_RIFERIMENTO) t = t.replace(re, ' ');
+  return t;
 }
 
 export type OpzioniAvvisi = { tema?: string; oggi?: Date };

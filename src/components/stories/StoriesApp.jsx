@@ -6,7 +6,7 @@ import { soloIniziali, temaFuoriMestiere } from "@/lib/brand/semaforo";
 import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
 import { messaggioErrore } from "@/lib/errors";
 import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, STORIE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi } from "@/lib/storie";
-import { avvisiRecensione, avvisiStoria, compitiDelLotto, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, testoDelKit } from "@/lib/storiePrompt";
+import { avvisiDoppioni, avvisiRecensione, avvisiStoria, compitiDelLotto, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, testoDelKit } from "@/lib/storiePrompt";
 import { caricaFotoBrand, invocaConTempo } from "@/lib/storieChiamate";
 import { useStoryTemplates } from "@/hooks/useStoryTemplates";
 import { useStoryBatches } from "@/hooks/useStoryBatches";
@@ -528,7 +528,10 @@ async function generateStories(client,qty,activeTypes,tema,avanzamento){
     const r=await chiamaStorie([{role:"user",content}],{max:8192,json:true,pensiero:1024,tempoMs:BLOCCO_TEMPO_MASSIMO_MS,tempoServerS:100});
     return normalizzaBlocco(leggiArrayStorie(r.testo),ammessi);
   },{avanzamento});
-  const storie=rifinisciLotto(esito.storie).map(st=>segnaStoria(st,client,tema));
+  const segnate=rifinisciLotto(esito.storie).map(st=>segnaStoria(st,client,tema));
+  // Stesso titolo in due blocchi (prova dal vivo del 01/12/2026): la seconda si segna.
+  const doppi=avvisiDoppioni(segnate);
+  const storie=segnate.map((st,i)=>doppi[i].length?{...st,da_rivedere:[...(st.da_rivedere||[]),...doppi[i]]}:st);
   return { storie, mancanti:Math.max(0,qty-contaContenuti(storie)), errori:esito.errori };
 }
 
