@@ -5,7 +5,7 @@ import { Loader2, CopyPlus, Wand2, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { analizzaVideo, scriviCopione, videoDaRifare, type Sorgente, type VideoVirale } from '@/services/virali';
-import { argomentoVideo, numeroBreve, videoAdatto, type AnalisiVideo, type Copione, type TipoCopia } from '@/lib/brand/virali';
+import { argomentoVideo, numeroBreve, senzaNomiDiCampo, videoAdatto, type AnalisiVideo, type Copione, type TipoCopia } from '@/lib/brand/virali';
 import { messaggioErrore } from '@/lib/errors';
 import CopioneView from './CopioneView';
 import { BadgeOutlier, Copertina } from './comuni';
@@ -190,10 +190,10 @@ const DuplicaPanel: React.FC<{
       {analisi && !copione && (
         <div className="space-y-2 text-sm" style={{ color: 'var(--ink)' }}>
           <div className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--ink3)' }}>Perché funziona</div>
-          <div><span className="font-semibold">Format:</span> <InlineMarkdown testo={analisi.format} /> · <span className="font-semibold">Hook:</span> <InlineMarkdown testo={analisi.hook.tipo_parlato} /></div>
+          <div><span className="font-semibold">Format:</span> <InlineMarkdown testo={senzaNomiDiCampo(analisi.format)} /> · <span className="font-semibold">Hook:</span> <InlineMarkdown testo={senzaNomiDiCampo(analisi.hook.tipo_parlato)} /></div>
           {analisi.hook.parlato && <div><span className="font-semibold">Prima frase:</span> «<InlineMarkdown testo={analisi.hook.parlato} />»</div>}
           {/* Il modello scrive spesso «**Titolo:** motivo»: il grassetto si rende, non si vedono gli asterischi. */}
-          <ul className="list-disc pl-5 space-y-1">{analisi.perche_funziona.map((p, i) => <li key={i}><InlineMarkdown testo={p} /></li>)}</ul>
+          <ul className="list-disc pl-5 space-y-1">{analisi.perche_funziona.map((p, i) => <li key={i}><InlineMarkdown testo={senzaNomiDiCampo(p)} /></li>)}</ul>
         </div>
       )}
 
