@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { RefreshCw } from "lucide-react";
-import { SFONDI_PRONTI, dipingi, disegnaSfondo, impaginaRecensioni, impaginaStoria } from "@/lib/storieDisegno";
+import { SFONDI_PRONTI, dipingi, disegnaSfondo, impaginaRecensioni, impaginaStoria, titoloRecensioni } from "@/lib/storieDisegno";
 import { nomeAutore, testoRecensione } from "@/lib/brand/recensioni";
 import { soloIniziali, temaFuoriMestiere } from "@/lib/brand/semaforo";
 import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
@@ -489,6 +489,7 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
   const { elementi }=impaginaRecensioni(pulisciRecensioni(reviewList).map(r=>({...r,name:nomeInGrafica(r.name,soloIn,soloIniziali)})),{
     W,H,conTemplate:!!client.templateDataUrl,font:fn,misura,
+    titolo:titoloRecensioni(client.kit?.persona_scrittura),
     colori:{
       titolo: colorOverrides.titleColor || (bgLight ? darkCol : lightCol),
       autore: colorOverrides.authorColor || (bgLight ? darkCol : lightCol),

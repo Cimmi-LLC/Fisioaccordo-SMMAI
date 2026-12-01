@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
@@ -16,14 +16,21 @@ export const useActiveBrand = () => {
   const [brands, setBrands] = useState<BrandProfile[]>([]);
   const [activeBrandId, setActiveBrandIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Prova dal vivo del 01/12/2026: il menu del brand tornava su
+  // «Caricamento brand...» da solo. A ogni rinnovo del login (TOKEN_REFRESHED)
+  // l'oggetto `user` cambia anche se l'utente è lo stesso: si ricaricava
+  // tutto, col caricamento a vista. Ora conta solo l'id, e il caricamento si
+  // mostra solo la prima volta per quell'utente; dopo si aggiorna in silenzio.
+  const userId = user?.id ?? null;
+  const caricatoPer = useRef<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
+    if (!userId) return;
+    if (caricatoPer.current !== userId) setLoading(true);
     try {
       const [brandsRes, settingsRes] = await Promise.all([
-        supabase.from('brands').select('*').eq('user_id', user.id).order('created_at', { ascending: true }),
-        supabase.from('user_settings').select('active_brand_id').eq('user_id', user.id).maybeSingle(),
+        supabase.from('brands').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+        supabase.from('user_settings').select('active_brand_id').eq('user_id', userId).maybeSingle(),
       ]);
 
       // Una lettura fallita (o chiusa per tempo) non vale «nessun brand»:
@@ -39,6 +46,7 @@ export const useActiveBrand = () => {
       const valid = candidate && list.some(b => b.id === candidate) ? candidate : list[0]?.id || null;
       setActiveBrandIdState(valid);
       if (typeof window !== 'undefined' && valid) localStorage.setItem(LS_KEY, valid);
+      caricatoPer.current = userId;
     } catch (err) {
       // Un fetch fallito non deve lasciare l'app senza brand in silenzio:
       // lo stato precedente resta, il chiamante vede loading=false e puo
@@ -47,7 +55,7 @@ export const useActiveBrand = () => {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
