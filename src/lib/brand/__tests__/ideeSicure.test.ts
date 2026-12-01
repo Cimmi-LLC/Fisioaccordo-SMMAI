@@ -78,4 +78,36 @@ describe('video di esempio per un tema', () => {
     expect(esempiPerTema('Pavimento pelvico', video)).toEqual([]);
     expect(esempiPerTema('cervicale e vertigini', video).map((x) => x.id)).toEqual(['2', '1']);
   });
+
+  // Prova dal vivo del 01/12/2026 sui 300 video di fisioterapia della libreria.
+  it('«Vertigini posizionali» porta ai video sulle vertigini, non a quelli che dicono «posizione» o «meglio»', () => {
+    const libreria = [
+      { id: 'dormire', handle: 'a', piattaforma: 'instagram', url: 'u1', views: 500000, outlier: 7.2, didascalia: 'La posizione migliore per dormire? Quella che ti fa riposare meglio #cuscino #sonno' },
+      { id: 'ernia', handle: 'b', piattaforma: 'instagram', url: 'u2', views: 260000, outlier: 9.1, didascalia: 'Ernia lombare: come gestirla meglio tutti i giorni' },
+      { id: 'vertigini', handle: 'c', piattaforma: 'tiktok', url: 'u3', views: 30000, outlier: 1.2, didascalia: 'Sintomi cervicali: vertigini, sbandamenti e nausea' },
+    ];
+    expect(esempiPerTema('Vertigini posizionali: capirle per gestirle meglio', libreria).map((x) => x.id)).toEqual(['vertigini']);
+  });
+
+  it('conta dove il video dice di cosa parla: una parola in fondo a una storia lunga non basta, gli hashtag sì', () => {
+    const storia = 'Tre anni fa ho lasciato il lavoro in banca per seguire la mia passione, e ogni mattina mi chiedo ancora se ho fatto bene a cambiare strada. '
+      + 'Poi mi ricordo il viaggio in treno di quel giorno e sorrido.';
+    const conTag = 'Oggi vi mostro la routine che seguo ogni mattina appena sveglio, prima del caffè, da più di dieci anni, anche quando sono di corsa. '
+      + 'Provatela e ditemi. #cervicale #viaggio';
+    const libreria = [
+      { id: 'storia', handle: 'x', piattaforma: 'instagram', url: 'u1', views: 900000, outlier: 40, didascalia: storia },
+      { id: 'tag', handle: 'y', piattaforma: 'tiktok', url: 'u2', views: 1000, outlier: 1, didascalia: conTag },
+    ];
+    expect(esempiPerTema('Prevenire la cervicalgia durante i viaggi', libreria).map((x) => x.id)).toEqual(['tag']);
+  });
+
+  it('lo stesso video su Instagram e TikTok compare una volta', () => {
+    const d = 'Collo rigido la mattina? Tre movimenti lenti da fare prima di alzarti dal letto';
+    const libreria = [
+      { id: 'ig', handle: 'studio.postura', piattaforma: 'instagram', url: 'u1', views: 40000, outlier: 1.8, durata_s: 35.4, didascalia: d },
+      { id: 'tt', handle: 'studio.postura', piattaforma: 'tiktok', url: 'u2', views: 30000, outlier: 1.7, durata_s: 35, didascalia: d },
+      { id: 'altro', handle: 'z', piattaforma: 'instagram', url: 'u3', views: 1000, outlier: 1, didascalia: 'Esercizio veloce per collo e spalle' },
+    ];
+    expect(esempiPerTema('Il freddo e il tuo collo', libreria).map((x) => x.id)).toEqual(['ig', 'altro']);
+  });
 });

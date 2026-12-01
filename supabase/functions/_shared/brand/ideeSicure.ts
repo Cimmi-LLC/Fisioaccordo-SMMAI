@@ -17,7 +17,7 @@
 
 import { claimSanitari } from './metodoCopy.ts';
 import { consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
-import { argomentoVideo, type AnalisiVideo } from './virali.ts';
+import { argomentoVideo, senzaDoppioni, type AnalisiVideo } from './virali.ts';
 
 /** I campi del Brand Kit che servono qui (riga di `brands` letta con select('*')). */
 export type KitPerIdee = {
@@ -92,6 +92,34 @@ const VUOTE = new Set([
   'trattamenti', 'terapia', 'terapie', 'fisioterapia', 'fisioterapista', 'riabilitazione', 'movimento', 'prevenzione', 'idee', 'temi',
   'tema', 'post', 'reel', 'video', 'pazienti', 'paziente', 'persone', 'vita', 'giorno', 'giorni', 'modo', 'cause', 'causa', 'sintomi',
   'with', 'your', 'that', 'this', 'from', 'pain', 'what', 'when', 'have',
+  // Parole generiche dei titoli dei Trend e delle didascalie (prova dal vivo del
+  // 01/12/2026): «Vertigini posizionali: capirle per gestirle meglio» si legava
+  // a «Ernia lombare» e a «La posizione migliore per dormire» solo per
+  // «gestire», «meglio» e «posizione».
+  'capire', 'capirle', 'capirlo', 'capirla', 'capirli', 'gestire', 'gestirle', 'gestirlo', 'gestirla', 'gestirli', 'meglio', 'migliore',
+  'migliori', 'migliorare', 'migliora', 'peggiorare', 'peggiora', 'peggiorano', 'fare', 'farli', 'farlo', 'farla', 'farle', 'farti',
+  'fatto', 'fatti', 'importanza', 'importante', 'importanti', 'ruolo', 'aspettarsi', 'aspettare', 'aspettarti', 'necessita',
+  'necessario', 'necessaria', 'segnali', 'segnale', 'segni', 'normale', 'normali', 'comune', 'comuni', 'errori', 'errore', 'falsi',
+  'falso', 'miti', 'mito', 'credenze', 'verita', 'vero', 'vera', 'veri', 'vere', 'sfatiamo', 'sfatiamone', 'smontiamo', 'passi', 'passo',
+  'primi', 'primo', 'prime', 'solo', 'sola', 'soli', 'soltanto', 'preoccuparsi', 'preoccuparti', 'ignorare', 'evitare', 'evita',
+  'evitarli', 'prevenire', 'prevenirla', 'prevenirlo', 'proteggere', 'proteggerti', 'proteggersi', 'sapere', 'conoscere', 'iniziare',
+  'tornare', 'stare', 'sentire', 'senti', 'attenzione', 'informazioni', 'informazione', 'grazie', 'storia', 'storie', 'successo',
+  'problema', 'problemi', 'aiuta', 'aiutare', 'aiutano', 'aiuto', 'basta', 'questi', 'queste', 'quella', 'quello', 'quelli', 'quelle',
+  'essere', 'avere', 'hanno', 'fanno', 'sempre', 'ancora', 'molto', 'molti', 'molte', 'molta', 'poco', 'tanto', 'tanti', 'tante',
+  'nostro', 'nostra', 'nostri', 'nostre', 'tuoi', 'tutte', 'tutta', 'loro', 'altro', 'altri', 'altre', 'altra', 'cose', 'assolutamente',
+  'davvero', 'proprio', 'subito', 'oggi', 'puoi', 'devi', 'vuoi', 'scopri', 'ecco', 'quanto', 'quanti', 'quante', 'tipo', 'tipi',
+  'parte', 'nuovo', 'nuova', 'nuovi', 'semplice', 'semplici', 'facile', 'facili', 'utile', 'utili', 'delicato', 'delicata',
+  'delicati', 'delicate', 'guida', 'trucchi', 'trucco', 'segreto', 'segreti', 'connessione', 'collegamento', 'legame', 'differenza',
+  'differenze', 'dell', 'nell', 'sull', 'dall', 'dalla', 'dalle', 'dagli', 'dallo', 'negli', 'sugli', 'agli', 'allo', 'stesso',
+  'stessa', 'cosi', 'quindi', 'pero', 'invece', 'oppure', 'circa', 'oltre', 'verso', 'contro', 'sotto', 'sopra', 'dentro', 'fuori',
+  'insieme', 'deve', 'devono', 'possono', 'vuole', 'serve', 'servono', 'corpo', 'manda', 'parla', 'dice', 'succede', 'indica',
+  'momento', 'tempo', 'volta', 'volte', 'anni', 'anno', 'mesi', 'mese', 'settimana', 'minuti', 'punto', 'punti', 'motivo', 'motivi',
+  'fine', 'inizio', 'caso', 'casi', 'esempio', 'bene', 'buono', 'buona', 'grande', 'persona', 'posizione', 'posizioni', 'casa',
+  'seduta', 'sedute', 'natale', 'natalizio', 'natalizia', 'natalizie', 'natalizi', 'feste', 'festivo', 'festive', 'vacanze', 'vacanza',
+  'inverno', 'invernale', 'invernali', 'estate', 'estivo', 'estiva', 'estive', 'estivi', 'autunno', 'primavera', 'link', 'commenta',
+  'scrivi', 'salva', 'condividi', 'segui', 'seguimi', 'https', 'here', 'about', 'more', 'just', 'like', 'some', 'will', 'they', 'them',
+  'their', 'into', 'also', 'only', 'very', 'much', 'most', 'best', 'better', 'good', 'make', 'help', 'know', 'need', 'want', 'tips',
+  'follow', 'comment', 'share', 'save',
 ]);
 
 /** Radici di 5 lettere delle parole che contano (vertigine/vertigini → «verti»). */
@@ -183,6 +211,7 @@ export type VideoPerEsempio = {
   url: string;
   views: number | null;
   outlier: number | null;
+  durata_s?: number | null;
   didascalia?: string | null;
   trascrizione?: string | null;
   analisi?: AnalisiVideo | null;
@@ -198,24 +227,47 @@ export type EsempioTema = {
   argomento: string;
 };
 
+/** Dove un video dice di cosa parla: analisi, inizio della didascalia e hashtag. */
+function testaDelVideo(v: VideoPerEsempio): string {
+  const didascalia = String(v.didascalia || '');
+  const hashtag = didascalia.match(/#[\p{L}\p{N}_]+/gu) || [];
+  return [v.analisi?.topic, v.analisi?.seed, didascalia.slice(0, 150), hashtag.join(' ')].join(' ');
+}
+
 /**
- * Uno o due video della libreria Video virali che parlano dello stesso tema
- * (parole in comune fra tema e argomento, didascalia o trascrizione), i più
- * sopra la media del loro canale per primi. Vuoto se nessuno ne parla.
+ * Uno o due video della libreria Video virali che parlano dello stesso tema,
+ * i più sopra la media del loro canale per primi. Vuoto se nessuno ne parla.
+ * Prova dal vivo del 01/12/2026, su 300 video di fisioterapia: un video vale
+ * solo se dice una parola del tema in testa (analisi, inizio della didascalia,
+ * hashtag), perché una parola detta per caso in fondo a una storia lunga non
+ * basta; la prima parola del tema pesa di più, perché di solito è l'argomento
+ * («Vertigini posizionali»). Lo stesso video su Instagram e TikTok vale uno.
  */
 export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 2): EsempioTema[] {
   const T = radici(tema);
   if (T.length === 0) return [];
-  return (Array.isArray(video) ? video : [])
+  const trovati = (Array.isArray(video) ? video : [])
     .map((v) => {
-      const testo = [v.analisi?.topic, v.analisi?.seed, v.didascalia, String(v.trascrizione || '').slice(0, 600)].join(' ');
-      const V = new Set(radici(testo));
-      return { v, comuni: T.filter((r) => V.has(r)).length };
+      const testa = new Set(radici(testaDelVideo(v)));
+      const resto = new Set(radici([v.didascalia, String(v.trascrizione || '').slice(0, 600)].join(' ')));
+      let punti = 0;
+      let inTesta = false;
+      T.forEach((r, i) => {
+        const peso = 1 / (1 + 0.5 * i);
+        if (testa.has(r)) {
+          punti += peso;
+          inTesta = true;
+        } else if (resto.has(r)) {
+          punti += peso / 4;
+        }
+      });
+      return { v, punti, inTesta };
     })
-    .filter((x) => x.comuni > 0)
-    .sort((a, b) => b.comuni - a.comuni || (b.v.outlier ?? 0) - (a.v.outlier ?? 0) || (b.v.views ?? 0) - (a.v.views ?? 0))
+    .filter((x) => x.inTesta)
+    .sort((a, b) => b.punti - a.punti || (b.v.outlier ?? 0) - (a.v.outlier ?? 0) || (b.v.views ?? 0) - (a.v.views ?? 0));
+  return senzaDoppioni(trovati.map((x) => x.v))
     .slice(0, massimo)
-    .map(({ v }) => ({
+    .map((v) => ({
       id: v.id,
       handle: v.handle,
       piattaforma: v.piattaforma,
