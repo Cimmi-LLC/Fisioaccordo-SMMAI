@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ExternalLink, Loader2, CalendarDays, Layers } from 'lucide-react';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
-import { ETICHETTA_SOLDI, livelloSoldi, urlInserzione } from '@/lib/brand/virali';
+import { ETICHETTA_SOLDI, inserzioneNonUsabile, livelloSoldi, urlInserzione } from '@/lib/brand/virali';
+import { messaggioErrore } from '@/lib/errors';
 import { listaInserzioni, PER_PAGINA, urlCopertina, type FiltriInserzioni, type InserzioneVirale } from '@/services/virali';
 import DuplicaPanel from './DuplicaPanel';
 import { Copertina, Filtro, OPZIONI_PROFESSIONE, dataBreve, etichettaPaese, etichettaProfessione } from './comuni';
@@ -48,14 +48,14 @@ const InserzioneDialog: React.FC<{ a: InserzioneVirale | null; onClose: () => vo
               </div>
             )}
             <a href={urlInserzione(a.ad_id)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-sm font-semibold" style={{ color: 'var(--rosa)' }}>
-              <ExternalLink className="h-4 w-4" /> Vedi nella Libreria inserzioni
+              <ExternalLink className="h-4 w-4" aria-hidden="true" /> Vedi nella Libreria inserzioni
             </a>
           </div>
           <div className="space-y-4 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm" style={{ color: 'var(--ink)' }}>
               <BadgeSoldi a={a} />
-              <span className="flex items-center gap-1"><CalendarDays className="h-4 w-4" /> accesa da {a.giorni ?? '?'} giorni</span>
-              {a.varianti > 1 && <span className="flex items-center gap-1"><Layers className="h-4 w-4" /> {a.varianti} varianti</span>}
+              <span className="flex items-center gap-1"><CalendarDays className="h-4 w-4" aria-hidden="true" /> accesa da {a.giorni ?? '?'} giorni</span>
+              {a.varianti > 1 && <span className="flex items-center gap-1"><Layers className="h-4 w-4" aria-hidden="true" /> {a.varianti} varianti</span>}
             </div>
             <div className="text-xs" style={{ color: 'var(--ink3)' }}>
               {etichettaProfessione(a.professione)} · ricerca «{a.ricerca}» · dal {dataBreve(a.iniziata_il)}
@@ -80,8 +80,10 @@ const InserzioneDialog: React.FC<{ a: InserzioneVirale | null; onClose: () => vo
 const InserzioniTab: React.FC = () => {
   const { activeBrand } = useActiveBrand();
   const professioneBrand = (activeBrand as { professione?: string | null } | null)?.professione || 'fisioterapista';
+  // Solo studi e professionisti sanitari (note revisione v4): i prodotti non si mostrano più.
   const [filtri, setFiltri] = useState<FiltriInserzioni>({ paese: 'tutti', professione: 'brand', giorniMinimi: 30, ordine: 'giorni', ancheProdotti: false });
   const [lista, setLista] = useState<InserzioneVirale[]>([]);
+  const [nascoste, setNascoste] = useState(0);
   const [pagina, setPagina] = useState(0);
   const [altri, setAltri] = useState(false);
   const [caricando, setCaricando] = useState(false);
@@ -93,11 +95,15 @@ const InserzioniTab: React.FC = () => {
     setErrore(null);
     try {
       const nuove = await listaInserzioni({ ...filtri, professione: filtri.professione === 'brand' ? professioneBrand : filtri.professione }, p);
-      setLista((prima) => (p === 0 ? nuove : [...prima, ...nuove]));
+      // Fuori le inserzioni che un sanitario non può fare: promesse di
+      // risultato, garanzie, promozioni, palestre e chi non è un professionista sanitario.
+      const usabili = nuove.filter((a) => !inserzioneNonUsabile(a, professioneBrand));
+      setLista((prima) => (p === 0 ? usabili : [...prima, ...usabili]));
+      setNascoste((n) => (p === 0 ? 0 : n) + (nuove.length - usabili.length));
       setAltri(nuove.length === PER_PAGINA);
       setPagina(p);
     } catch (e) {
-      setErrore(e instanceof Error ? e.message : String(e));
+      setErrore(messaggioErrore(e));
     } finally {
       setCaricando(false);
     }
@@ -117,34 +123,29 @@ const InserzioniTab: React.FC = () => {
           opzioni={[{ id: '0', label: 'Tutte' }, { id: '30', label: '30 giorni' }, { id: '60', label: '60 giorni' }, { id: '90', label: '90 giorni' }]} />
         <Filtro etichetta="Ordina per" valore={filtri.ordine} onChange={(v) => set('ordine', v as FiltriInserzioni['ordine'])} larghezza="w-56"
           opzioni={[{ id: 'giorni', label: 'Accese da più tempo' }, { id: 'varianti', label: 'Più varianti' }]} />
-        <label className="flex items-center gap-2 text-xs font-semibold pb-2" style={{ color: 'var(--ink3)' }}
-          title="Creme, solette, tutori, materassi: inserzioni che vendono un prodotto invece di una visita o di un percorso.">
-          <Switch className="data-[state=unchecked]:bg-black/20" checked={filtri.ancheProdotti} onCheckedChange={(c) => set('ancheProdotti', c)} />
-          Mostra anche i prodotti
-        </label>
       </div>
       <p className="text-xs" style={{ color: 'var(--ink3)' }}>
-        Un'inserzione che resta accesa per settimane sta facendo soldi: nessuno paga per mesi un video che non vende. Tante varianti dello stesso video = lo stanno spingendo. Di serie vedi solo le inserzioni di studi e professionisti della salute.
+        Inserzioni video di studi e professionisti sanitari, ordinate da quanto tempo restano accese: se uno studio tiene accesa un'inserzione per settimane, di solito funziona. Tante varianti dello stesso video vogliono dire che la stanno spingendo.
+        Non vedi le inserzioni che promettono risultati, offrono sconti o visite gratis, o che sono di palestre e negozi: un professionista sanitario non le può rifare.
+        {nascoste > 0 ? ` Qui ne abbiamo nascoste ${nascoste}.` : ''}
       </p>
 
       {errore && <div className="text-sm" style={{ color: 'var(--rosa)' }}>{errore}</div>}
       {!caricando && lista.length === 0 && !errore && (
         <div className="rounded-2xl p-8 text-center text-sm" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink)' }}>
-          Nessuna inserzione con questi filtri. Le inserzioni si aggiornano una volta al mese.
-          {!filtri.ancheProdotti && ' Prova «Mostra anche i prodotti» o un\'altra professione.'}
+          Nessuna inserzione con questi filtri. Le inserzioni si aggiornano una volta al mese: prova un'altra professione o «Tutte» in «Accese da almeno».
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {lista.map((a) => (
-          <button key={a.id} onClick={() => setAperta(a)} className="text-left rounded-2xl overflow-hidden border bg-white hover:shadow-md transition-shadow">
+          <button key={a.id} onClick={() => setAperta(a)} className="text-left rounded-2xl overflow-hidden border bg-white hover:shadow-md transition-shadow" aria-label={`Apri l'inserzione di ${a.pagina}`}>
             <div className="relative">
               <Copertina percorso={a.copertina} alt={a.pagina} className="w-full aspect-[4/5]" />
               <div className="absolute top-2 left-2"><BadgeSoldi a={a} /></div>
               <div className="absolute bottom-2 left-2 flex gap-1">
                 <Badge className="text-white" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>{a.giorni ?? '?'} giorni</Badge>
                 {a.varianti > 1 && <Badge className="text-white" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>{a.varianti} varianti</Badge>}
-                {a.categoria === 'prodotto' && <Badge className="text-white" style={{ backgroundColor: 'var(--viola)' }}>Prodotto</Badge>}
               </div>
             </div>
             <div className="p-2 space-y-0.5">
