@@ -4,6 +4,7 @@ import {
   argomentoVideo,
   senzaDoppioni,
   stessoVideo,
+  durataComeLeFrasi,
   durataDalleFrasi,
   eFuoriNicchia,
   fuoriNicchia,
@@ -196,5 +197,25 @@ describe('libreria: stesso video su Instagram e TikTok (prova dal vivo del 01/12
       { handle: 'X', didascalia: 'Perché la città è così? Ecco cosa fare!!' },
       { handle: 'x', didascalia: '👉 perche la citta e cosi ecco cosa fare #fyp #perte' },
     )).toBe(true);
+  });
+});
+
+describe('copione: la durata in «Come girarlo» è quella delle frasi (prova del 01/12/2026)', () => {
+  it('sostituisce la durata scritta dal modello, non i tempi degli esercizi', () => {
+    expect(durataComeLeFrasi([
+      'Durata totale circa 40-45 secondi, mantenendo un ritmo rapido simile all\'originale.',
+      'Il video dura circa 50 s.',
+      'Tieni la posizione 10 secondi e mostrala una volta.',
+      'Inquadratura fissa a mezzo busto.',
+    ], 36)).toEqual([
+      'Durata totale circa 36 secondi, mantenendo un ritmo rapido simile all\'originale.',
+      'Il video dura circa 36 secondi.',
+      'Tieni la posizione 10 secondi e mostrala una volta.',
+      'Inquadratura fissa a mezzo busto.',
+    ]);
+  });
+
+  it('senza durata calcolata non tocca niente', () => {
+    expect(durataComeLeFrasi(['Durata 40 secondi'], null)).toEqual(['Durata 40 secondi']);
   });
 });

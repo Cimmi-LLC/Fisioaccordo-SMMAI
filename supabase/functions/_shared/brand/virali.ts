@@ -1005,7 +1005,20 @@ export function leggiCopione(raw: string, tipo: TipoCopia): Copione {
     copione.frasi.unshift(copione.hook_parlato);
   }
   copione.durata_stimata_s = durataDalleFrasi(copione.frasi);
+  copione.come_girarlo = durataComeLeFrasi(copione.come_girarlo, copione.durata_stimata_s);
   return copione;
+}
+
+/**
+ * In «Come girarlo» la durata scritta dal modello diventa quella calcolata
+ * dalle parole (prova dal vivo del 01/12/2026: la scheda diceva «circa 36
+ * secondi detti» e sotto «Durata totale circa 40-45 secondi»).
+ */
+export function durataComeLeFrasi(righe: string[], secondi: number | null): string[] {
+  if (!secondi) return righe;
+  return righe.map((r) => (/\bdurata\b|\bdura\s+circa\b/i.test(r)
+    ? r.replace(/(?:circa\s+)?\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:secondi|sec\.?|s)\b/gi, `circa ${secondi} secondi`)
+    : r));
 }
 
 /**
