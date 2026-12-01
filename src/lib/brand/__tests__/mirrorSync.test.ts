@@ -14,6 +14,7 @@ MIRRORED.push('coloriSito.ts');
 MIRRORED.push('analisiCompetitor.ts');
 MIRRORED.push('recensioni.ts');
 MIRRORED.push('semaforo.ts');
+MIRRORED.push('postCaroselli.ts');
 
 describe('sincronizzazione mirror Vite <-> Deno', () => {
   it.each(MIRRORED)('%s e byte-identico tra src e _shared', (file) => {
