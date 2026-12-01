@@ -189,7 +189,7 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
     if (!generatedContent) return;
 
     try {
-      loadingState.startLoading('💾 Salvataggio contenuto...');
+      loadingState.startLoading('Salvo il contenuto');
       
       const { error } = await contentService.saveContent({
         title: formData.description,
@@ -207,19 +207,18 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
         throw error;
       }
 
-      loadingState.finishLoading(true, '✅ Contenuto salvato!');
+      loadingState.finishLoading(true, 'Contenuto salvato');
       
       toast({
-        title: "✅ Contenuto salvato!",
+        title: "Contenuto salvato",
         description: "Il post è stato aggiunto ai tuoi contenuti salvati"
       });
     } catch (error) {
       console.error('Errore durante il salvataggio:', error);
-      loadingState.finishLoading(false, '❌ Errore salvataggio');
-      const { extractErrorMessage } = await import('@/lib/errors');
+      loadingState.finishLoading(false, 'Contenuto non salvato');
       toast({
-        title: "❌ Errore salvataggio",
-        description: extractErrorMessage(error),
+        title: "Contenuto non salvato",
+        description: messaggioErrore(error, 'Non sono riuscito a salvarlo. Copia il testo e riprova tra poco.'),
         variant: "destructive"
       });
     }
