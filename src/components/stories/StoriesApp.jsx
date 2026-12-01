@@ -1254,7 +1254,7 @@ export default function StoriesApp({ client: clientProp }){
                     <input aria-label={"Codice del colore "+label.toLowerCase()} value={val} onChange={e=>set(e.target.value)}
                       style={{flex:1,background:"rgba(85,70,151,0.03)",border:GLASS_BD,borderRadius:6,padding:"4px 6px",color:T,fontSize:10,outline:"none",fontFamily:"monospace",minWidth:0}}/>
                   </div>
-                  <button onClick={reset} aria-label={"Rimetti il colore del brand: "+label.toLowerCase()} style={{fontSize:9,color:M,background:"none",border:"none",cursor:"pointer",textAlign:"left",padding:0,fontFamily:"monospace",opacity:0.7}}>{"← reset brand"}</button>
+                  <button onClick={reset} aria-label={"Rimetti il colore del brand: "+label.toLowerCase()} style={{fontSize:9,color:M,background:"none",border:"none",cursor:"pointer",textAlign:"left",padding:0,fontFamily:"monospace",opacity:0.7}}>{"← colore del brand"}</button>
                 </div>
               ))}
             </div>
