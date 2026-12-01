@@ -2,7 +2,9 @@
 // Le tabelle virali_* non sono ancora nei tipi generati: si passa da `any`.
 
 import { supabase } from '@/integrations/supabase/client';
-import type { AnalisiVideo, CategoriaInserzione, Copione, Paese, Piattaforma, TipoCopia } from '@/lib/brand/virali';
+import { videoAdatto, type AnalisiVideo, type CategoriaInserzione, type Copione, type Paese, type Piattaforma, type TipoCopia } from '@/lib/brand/virali';
+import { contaParole } from '@/lib/brand/copioneReel';
+import { messaggioErrore as inItaliano } from '@/lib/errors';
 
 const db = supabase as any;
 
@@ -27,6 +29,7 @@ export type VideoVirale = {
   engagement: number | null;
   copertina: string | null;
   analisi: AnalisiVideo | null;
+  trascrizione?: string | null;
 };
 
 export type InserzioneVirale = {
@@ -90,6 +93,8 @@ export type FiltriVideo = {
   ordine: OrdineVideo;
   nascondiSponsorizzate: boolean;
   soloHandle?: string[] | null;
+  /** Account fuori nicchia: i loro video non entrano in classifica. */
+  escludiHandle?: string[] | null;
 };
 
 export const PER_PAGINA = 48;
@@ -107,12 +112,32 @@ export async function listaVideo(f: FiltriVideo, pagina: number): Promise<VideoV
   if (f.giorni) q = q.gte('pubblicato_il', new Date(Date.now() - f.giorni * 86400000).toISOString());
   if (f.nascondiSponsorizzate) q = q.eq('sponsorizzata_probabile', false);
   if (f.soloHandle && f.soloHandle.length) q = q.in('handle', f.soloHandle);
+  // Gli handle sono solo [a-z0-9._] (vincolo della tabella): si possono mettere fra virgolette così.
+  if (f.escludiHandle && f.escludiHandle.length) q = q.not('handle', 'in', `(${f.escludiHandle.map((h) => `"${h}"`).join(',')})`);
   if (f.ordine === 'salvati') q = q.not('salvataggi', 'is', null).order('salvataggi', { ascending: false });
   else if (f.ordine === 'views') q = q.order('views', { ascending: false, nullsFirst: false });
   else q = q.order('outlier', { ascending: false, nullsFirst: false }).order('views', { ascending: false, nullsFirst: false });
   const { data, error } = await q.range(pagina * PER_PAGINA, pagina * PER_PAGINA + PER_PAGINA - 1);
   if (error) throw error;
   return (data || []) as VideoVirale[];
+}
+
+/**
+ * Tre video della libreria che si possono rifare per uno studio (parlato o
+ * struttura trasferibile), della stessa professione: si propongono quando il
+ * video aperto non è adatto (note revisione v4, video di ballo).
+ */
+export async function videoDaRifare(professione: string, escludiId: string | null, quanti = 3): Promise<VideoVirale[]> {
+  let q = db.from('virali_video_vista').select('*')
+    .eq('sponsorizzata_probabile', false)
+    .or('trascrizione.not.is.null,analisi.not.is.null');
+  if (professione) q = q.eq('professione', professione);
+  if (escludiId) q = q.neq('id', escludiId);
+  const { data, error } = await q.order('outlier', { ascending: false, nullsFirst: false }).limit(40);
+  if (error) throw error;
+  return ((data || []) as VideoVirale[])
+    .filter((v) => (v.analisi ? videoAdatto(v.analisi).adatto : contaParole(v.trascrizione) >= 25))
+    .slice(0, quanti);
 }
 
 export type FiltriInserzioni = {
@@ -195,11 +220,19 @@ export async function eliminaRicerca(id: string) {
   if (error) throw error;
 }
 
-export async function listaCopioni(brandId: string): Promise<CopioneSalvato[]> {
+/**
+ * I copioni dell'utente: stessa fonte della scheda «Copioni video»
+ * dell'Archivio (virali_copioni per user_id). Note revisione v4: il copione
+ * stava in Archivio e «I miei copioni» diceva «Ancora nessun copione»,
+ * perché qui si filtrava per il brand attivo.
+ */
+export async function listaCopioni(): Promise<CopioneSalvato[]> {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth?.user) return [];
   const { data, error } = await db
     .from('virali_copioni')
     .select('*')
-    .eq('brand_id', brandId)
+    .eq('user_id', auth.user.id)
     .order('creato_il', { ascending: false })
     .limit(100);
   if (error) throw error;
@@ -221,35 +254,56 @@ export async function inserzionePerId(id: string): Promise<InserzioneVirale | nu
   return (data as InserzioneVirale) || null;
 }
 
-/** Errore leggibile da una chiamata a una funzione (corpo JSON con "error"). */
+/** Errore leggibile da una chiamata a una funzione (corpo JSON con "error"), in italiano. */
 async function messaggioErrore(error: unknown): Promise<string> {
   const ctx = (error as { context?: Response })?.context;
   if (ctx && typeof ctx.json === 'function') {
     try {
       const body = await ctx.json();
-      if (body?.error) return String(body.error);
+      if (body?.error) return inItaliano(String(body.error));
     } catch { /* corpo non JSON */ }
   }
-  return error instanceof Error ? error.message : 'Errore sconosciuto';
+  return inItaliano(error);
 }
 
 async function chiama<T>(funzione: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke(funzione, { body });
   if (error) throw new Error(await messaggioErrore(error));
-  if ((data as { error?: string })?.error) throw new Error((data as { error: string }).error);
+  if ((data as { error?: string })?.error) throw new Error(inItaliano((data as { error: string }).error));
   return data as T;
 }
 
 export type Sorgente = { videoId: string } | { inserzioneId: string };
 
 export function analizzaVideo(sorgente: Sorgente) {
-  return chiama<{ analisi: AnalisiVideo }>('duplica-video', { azione: 'analizza', ...sorgente });
+  return chiama<{ analisi: AnalisiVideo; adatto?: { adatto: boolean; motivo: string } }>('duplica-video', { azione: 'analizza', ...sorgente });
 }
 
+/** Il copione, oppure nonAdatto con il motivo se il video non si può rifare per uno studio. */
 export function scriviCopione(sorgente: Sorgente, brandId: string, tipo: TipoCopia, argomento?: string) {
-  return chiama<{ analisi: AnalisiVideo; copione: Copione; copioneId: string | null }>('duplica-video', {
+  return chiama<{ analisi: AnalisiVideo; copione?: Copione; copioneId?: string | null; nonAdatto?: boolean; motivo?: string }>('duplica-video', {
     azione: 'copione', ...sorgente, brandId, tipo, argomento: argomento || '',
   });
+}
+
+export type VerificaProfilo = {
+  ok: boolean;
+  /** false = profilo inesistente o privato: non si aggiunge. */
+  trovato?: boolean;
+  /** Quota Apify finita: si aggiunge col paese scelto, si legge al prossimo giro. */
+  non_verificato?: boolean;
+  handle?: string;
+  nome?: string | null;
+  lingua?: string | null;
+  lingua_nome?: string | null;
+  paese?: Paese;
+  fuori_nicchia?: string | null;
+  messaggio?: string;
+};
+
+/** Prima di aggiungere un account: esiste, è pubblico, che lingua parla, di cosa parla. */
+export function verificaProfilo(piattaforma: Piattaforma, handle: string, paese: Paese, professione: string) {
+  return chiama<VerificaProfilo>('virali-raccolta', { azione: 'verifica', piattaforma, handle, paese, professione });
 }
 
 export function raccogliAccount(accountId: string) {

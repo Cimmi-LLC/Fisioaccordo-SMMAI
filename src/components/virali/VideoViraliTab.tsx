@@ -4,7 +4,8 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ExternalLink, Eye, Heart, MessageCircle, Share2, Bookmark, Loader2 } from 'lucide-react';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
-import { numeroBreve, urlIncorporato } from '@/lib/brand/virali';
+import { argomentoVideo, numeroBreve, urlIncorporato } from '@/lib/brand/virali';
+import { messaggioErrore } from '@/lib/errors';
 import { listaVideo, PER_PAGINA, type FiltriVideo, type VideoVirale } from '@/services/virali';
 import DuplicaPanel from './DuplicaPanel';
 import {
@@ -16,7 +17,7 @@ const Numero: React.FC<{ icona: React.ReactNode; valore: number | null; titolo: 
     <span className="flex items-center gap-1" title={titolo}>{icona}{numeroBreve(valore)}</span>
   );
 
-const VideoDialog: React.FC<{ video: VideoVirale | null; onClose: () => void }> = ({ video, onClose }) => {
+const VideoDialog: React.FC<{ video: VideoVirale | null; onClose: () => void; onApri: (v: VideoVirale) => void }> = ({ video, onClose, onApri }) => {
   if (!video) return null;
   const incorporato = urlIncorporato(video.piattaforma, video.external_id, video.shortcode);
   return (
@@ -40,7 +41,7 @@ const VideoDialog: React.FC<{ video: VideoVirale | null; onClose: () => void }> 
               <Copertina percorso={video.copertina} alt={video.handle} className="w-full rounded-xl aspect-[9/16]" />
             )}
             <a href={video.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-sm font-semibold" style={{ color: 'var(--rosa)' }}>
-              <ExternalLink className="h-4 w-4" /> Apri su {etichettaPiattaforma(video.piattaforma)}
+              <ExternalLink className="h-4 w-4" aria-hidden="true" /> Apri su {etichettaPiattaforma(video.piattaforma)}
             </a>
           </div>
           <div className="space-y-4 min-w-0">
@@ -62,7 +63,7 @@ const VideoDialog: React.FC<{ video: VideoVirale | null; onClose: () => void }> 
                 <p className="mt-2 whitespace-pre-line">{video.didascalia}</p>
               </details>
             )}
-            <DuplicaPanel key={video.id} sorgente={{ videoId: video.id }} analisiIniziale={video.analisi} />
+            <DuplicaPanel key={video.id} sorgente={{ videoId: video.id }} analisiIniziale={video.analisi} onApriVideo={onApri} />
           </div>
         </div>
       </DialogContent>
@@ -70,7 +71,7 @@ const VideoDialog: React.FC<{ video: VideoVirale | null; onClose: () => void }> 
   );
 };
 
-const VideoViraliTab: React.FC<{ soloHandle?: string[] | null }> = ({ soloHandle }) => {
+const VideoViraliTab: React.FC<{ soloHandle?: string[] | null; escludiHandle?: string[] | null }> = ({ soloHandle, escludiHandle }) => {
   const { activeBrand } = useActiveBrand();
   const professioneBrand = (activeBrand as { professione?: string | null } | null)?.professione || 'fisioterapista';
   const [filtri, setFiltri] = useState<FiltriVideo>({
@@ -87,7 +88,8 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null }> = ({ soloHandle
     ...filtri,
     professione: filtri.professione === 'brand' ? professioneBrand : filtri.professione,
     soloHandle: soloHandle || null,
-  }), [filtri, professioneBrand, soloHandle]);
+    escludiHandle: escludiHandle || null,
+  }), [filtri, professioneBrand, soloHandle, escludiHandle]);
 
   const carica = useCallback(async (p: number) => {
     setCaricando(true);
@@ -98,7 +100,7 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null }> = ({ soloHandle
       setAltri(nuovi.length === PER_PAGINA);
       setPagina(p);
     } catch (e) {
-      setErrore(e instanceof Error ? e.message : String(e));
+      setErrore(messaggioErrore(e));
     } finally {
       setCaricando(false);
     }
@@ -135,13 +137,17 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null }> = ({ soloHandle
 
       {!caricando && video.length === 0 && !errore && (
         <div className="rounded-2xl p-8 text-center text-sm" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink)' }}>
-          Nessun video con questi filtri. La libreria si aggiorna una volta al mese: prova «Tutte» le professioni o un periodo più lungo.
+          Nessun video con questi filtri. La libreria si aggiorna una volta a settimana: prova «Tutte» le professioni o un periodo più lungo.
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {video.map((v) => (
-          <button key={v.id} onClick={() => setAperto(v)} className="text-left rounded-2xl overflow-hidden border bg-white hover:shadow-md transition-shadow">
+        {video.map((v) => {
+          // Di cosa parla il video, da quello che è già salvato (note revisione v4: card mute).
+          const argomento = argomentoVideo(v);
+          return (
+          <button key={v.id} onClick={() => setAperto(v)} className="text-left rounded-2xl overflow-hidden border bg-white hover:shadow-md transition-shadow"
+            aria-label={`Apri il video di @${v.handle}${argomento ? `: ${argomento}` : ''}`}>
             <div className="relative">
               <Copertina percorso={v.copertina} alt={`@${v.handle}`} className="w-full aspect-[9/16]" />
               <div className="absolute top-2 left-2 flex gap-1"><BadgeOutlier valore={v.outlier} /></div>
@@ -150,13 +156,15 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null }> = ({ soloHandle
               </div>
             </div>
             <div className="p-2 space-y-0.5">
-              <div className="text-sm font-bold truncate" style={{ color: 'var(--ink)' }}>@{v.handle}</div>
+              {argomento && <div className="text-xs font-semibold line-clamp-2" style={{ color: 'var(--ink)' }}>{argomento}</div>}
+              <div className="text-xs font-bold truncate" style={{ color: argomento ? 'var(--ink3)' : 'var(--ink)' }}>@{v.handle}</div>
               <div className="text-xs truncate" style={{ color: 'var(--ink3)' }}>
                 {etichettaPiattaforma(v.piattaforma)} · {etichettaPaese(v.paese)} · {dataBreve(v.pubblicato_il)}
               </div>
             </div>
           </button>
-        ))}
+          );
+        })}
       </div>
 
       {caricando && <div className="flex justify-center py-4"><Loader2 className="h-6 w-6 animate-spin" style={{ color: 'var(--viola)' }} /></div>}
@@ -164,7 +172,7 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null }> = ({ soloHandle
         <div className="flex justify-center"><Button variant="outline" onClick={() => carica(pagina + 1)}>Mostra altri</Button></div>
       )}
 
-      <VideoDialog video={aperto} onClose={() => setAperto(null)} />
+      <VideoDialog video={aperto} onClose={() => setAperto(null)} onApri={setAperto} />
     </div>
   );
 };

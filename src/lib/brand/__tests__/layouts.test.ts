@@ -1,6 +1,6 @@
 // Test dei 3 layout disegnati dal server e dei testi di prova.
 import { describe, it, expect } from 'vitest';
-import { spazioPerFoto, altezzaTesto,
+import { spazioPerFoto, altezzaTesto, righeDi, postSingolo,
   LAYOUT_IDS, alberoSlide, coloriLayout, contrasto, corpoAdatto, estraiDato, evidenziaAuto, nomeCorto,
   GIALLO_EVIDENZA, chiusura, genomaDelPilota, layoutConsigliato, layoutDiBase, produceConNb2, templateVecchio, vuoleFoto,
   type InputSlide, type Nodo,
@@ -45,8 +45,31 @@ describe('coloriLayout', () => {
     expect(contrasto(c.evidenza, c.a_fondo)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('il grigio Tailwind del kit sbagliato non diventa evidenza: giallo', () => {
-    expect(coloriLayout('#dc2626', '#9ca3af').evidenza).toBe(GIALLO_EVIDENZA);
+  it('il grigio Tailwind del kit sbagliato non diventa evidenza: una tinta del primario, non il giallo fisso', () => {
+    const c = coloriLayout('#dc2626', '#9ca3af');
+    expect(c.evidenza).not.toBe('#9ca3af');
+    expect(c.evidenza).not.toBe(GIALLO_EVIDENZA);
+    expect(contrasto(c.evidenza, c.a_fondo)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("l'evidenza è un colore del Kit: il terziario se il secondario non si legge (note revisione v4)", () => {
+    const c = coloriLayout('#7b2cbf', '#1d3557', '#2ec4b6');
+    expect(c.evidenza).toBe('#2ec4b6');
+  });
+
+  it('fra secondario e terziario vince il più leggibile sul fondo', () => {
+    const c = coloriLayout('#6d3cf0', '#f4a261', '#ffd166');
+    expect(['#f4a261', '#ffd166']).toContain(c.evidenza);
+    const altro = c.evidenza === '#f4a261' ? '#ffd166' : '#f4a261';
+    expect(contrasto(c.evidenza, c.a_fondo)).toBeGreaterThanOrEqual(contrasto(altro, c.a_fondo));
+  });
+
+  it('senza colori del Kit utilizzabili non esce mai il giallo fisso', () => {
+    for (const p of ['#1f6feb', '#047857', '#dc2626', '#6d3cf0']) {
+      const c = coloriLayout(p);
+      expect(c.evidenza).not.toBe(GIALLO_EVIDENZA);
+      expect(contrasto(c.evidenza, c.a_fondo)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('colore non valido: ripiega sul viola', () => {
@@ -339,7 +362,7 @@ describe('volto in copertina (avatar)', () => {
 
   it('una foto orizzontale o senza misure resta col ritaglio normale', () => {
     const base = alberoSlide({ ...BASE, foto: ritratto.foto, layout: 'brand_pieno', role: 'cover' });
-    const larga = alberoSlide({ ...BASE, foto: ritratto.foto, fotoVolto: true, fotoDim: { w: 1600, h: 900 }, layout: 'brand_pieno', role: 'cover' });
+    const larga = alberoSlide({ ...BASE, foto: ritratto.foto, fotoVolto: true, fotoDim: { w: 2400, h: 900 }, layout: 'brand_pieno', role: 'cover' });
     const senzaMisure = alberoSlide({ ...BASE, foto: ritratto.foto, fotoVolto: true, layout: 'brand_pieno', role: 'cover' });
     expect(altezzeImg(larga)).toEqual(altezzeImg(base));
     expect(altezzeImg(senzaMisure)).toEqual(altezzeImg(base));
@@ -362,5 +385,29 @@ describe('spazioPerFoto: la foto sta sempre sotto il testo (revisione del 18/11/
     const r = spazioPerFoto([124, 108, 96, 84], fine, { margine: 70, primaDa: 700, fondo: 1260, minimo: 340 });
     expect(r).not.toBeNull();
     expect(r!.top).toBeGreaterThanOrEqual(fine(r!.corpo) + 70);
+  });
+});
+
+describe('note revisione v4 (27/11/2026): copertina e post singolo', () => {
+  it('il titolo scritto dallo strumento si stima su 4 righe a 124 px, come esce davvero', () => {
+    // Prima la stima diceva 3 righe: la foto partiva troppo in alto e copriva il sottotitolo.
+    expect(righeDi('Stretching o rinforzo: cosa serve al tuo collo?', 124, 904)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('con un titolo lungo la foto della copertina parte sotto il sottotitolo stimato', () => {
+    const titolo = evidenziaAuto('Stretching o rinforzo: cosa serve al tuo collo?');
+    const sotto = 'Scorri: ti spiego cosa cambia davvero per il collo che si blocca';
+    const albero = alberoSlide({ ...BASE, layout: 'brand_pieno', role: 'cover', titolo, testo: sotto, foto: 'data:image/jpeg;base64,AAAA', fotoDim: { w: 1200, h: 1600 } });
+    expect(testi(albero)).toContain(sotto);
+    expect(stiliPuliti(albero)).toBe(true);
+  });
+
+  it('post singolo: niente numero, contatore né «SCORRI»', () => {
+    for (const layout of LAYOUT_IDS) {
+      const t = testi(alberoSlide({ ...BASE, layout, role: 'cover', indice: 0, totale: 1 })).join(' ');
+      expect(t).not.toMatch(/1\/1|SCORRI|\b01\b/);
+    }
+    expect(postSingolo({ totale: 1 })).toBe(true);
+    expect(postSingolo({ totale: 5 })).toBe(false);
   });
 });

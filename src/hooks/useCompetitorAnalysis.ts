@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { messaggioErrore } from '@/lib/errors';
 
 export interface CompetitorAnalysisResult {
   id: string;
@@ -20,6 +21,8 @@ export const useCompetitorAnalysis = () => {
   const [analyses, setAnalyses] = useState<CompetitorAnalysisResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  // L'ultimo errore resta a schermo (profilo non trovato, quota finita…): il toast sparisce.
+  const [errore, setErrore] = useState<string | null>(null);
 
   const fetchAnalyses = useCallback(async () => {
     if (!user) return;
@@ -43,11 +46,17 @@ export const useCompetitorAnalysis = () => {
   const analyzeCompetitor = useCallback(async (input: { username: string; platform: string; manualInfo?: string; brandId?: string | null }) => {
     if (!user) return null;
     setAnalyzing(true);
+    setErrore(null);
     try {
       const { data, error } = await supabase.functions.invoke('analyze-competitors', { body: input });
       if (error) {
         console.error('Competitor analysis invoke error:', error);
-        throw new Error(error.message || 'Errore nella chiamata. Riprova.');
+        let testo = '';
+        const ctx = (error as { context?: Response }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          try { testo = String((await ctx.json())?.error || ''); } catch { /* corpo non JSON */ }
+        }
+        throw new Error(testo || error.message || 'Errore nella chiamata. Riprova.');
       }
       if (data?.error) throw new Error(data.error);
 
@@ -60,7 +69,8 @@ export const useCompetitorAnalysis = () => {
           platform: input.platform,
           analysis_data: data,
           analysis_text: data.summary || '',
-          score: data.overall_score || 0,
+          // Il punteggio non c'è più (revisione v4): la colonna resta a 0.
+          score: 0,
         } as any).select().single();
 
         if (!saveErr && saved) {
@@ -72,10 +82,12 @@ export const useCompetitorAnalysis = () => {
         console.warn('Could not save competitor analysis:', dbErr);
       }
 
-      toast({ title: 'Analisi completata!', description: `Score competitor: ${data.overall_score}/100` });
+      toast({ title: 'Analisi pronta', description: data.competitor_name ? `Ecco cosa fa ${data.competitor_name}.` : undefined });
       return data;
-    } catch (err: any) {
-      toast({ title: 'Errore analisi', description: err.message, variant: 'destructive' });
+    } catch (err) {
+      const testo = messaggioErrore(err);
+      setErrore(testo);
+      toast({ title: 'Analisi non riuscita', description: testo, variant: 'destructive' });
       return null;
     } finally {
       setAnalyzing(false);
@@ -86,7 +98,7 @@ export const useCompetitorAnalysis = () => {
   const deleteAnalysis = useCallback(async (id: string): Promise<boolean> => {
     const { error } = await (supabase as any).from('competitor_analysis').delete().eq('id', id);
     if (error) {
-      toast({ title: 'Non riesco a eliminarla', description: error.message, variant: 'destructive' });
+      toast({ title: 'Non riesco a eliminarla', description: messaggioErrore(error), variant: 'destructive' });
       return false;
     }
     setAnalyses(prev => prev.filter(a => a.id !== id));
@@ -115,7 +127,7 @@ export const useCompetitorAnalysis = () => {
       .select()
       .single();
     if (error || !data) {
-      toast({ title: 'Modifica non salvata', description: error?.message || 'Riprova.', variant: 'destructive' });
+      toast({ title: 'Modifica non salvata', description: error ? messaggioErrore(error) : 'Riprova.', variant: 'destructive' });
       return null;
     }
     setAnalyses(prev => prev.map(a => (a.id === id ? (data as any) : a)));
@@ -123,5 +135,5 @@ export const useCompetitorAnalysis = () => {
     return data as CompetitorAnalysisResult;
   }, [analyses, toast]);
 
-  return { analyses, loading, analyzing, analyzeCompetitor, deleteAnalysis, updateAnalysis, refetch: fetchAnalyses };
+  return { analyses, loading, analyzing, errore, analyzeCompetitor, deleteAnalysis, updateAnalysis, refetch: fetchAnalyses };
 };

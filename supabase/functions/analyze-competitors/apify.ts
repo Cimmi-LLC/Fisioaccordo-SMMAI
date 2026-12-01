@@ -120,6 +120,7 @@ export async function scrapeInstagramProfile(
       biography: p.biography || "",
       fullName: p.fullName || "",
       verified: !!p.verified,
+      privato: p.private === true,
     };
   } catch (err) {
     console.error("[apify] scrape profile exception:", err);

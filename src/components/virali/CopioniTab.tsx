@@ -4,8 +4,8 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Loader2, Trash2, ExternalLink } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { useActiveBrand } from '@/hooks/useActiveBrand';
-import { urlInserzione } from '@/lib/brand/virali';
+import { messaggioErrore } from '@/lib/errors';
+import { senzaNomiDiCampo, urlInserzione } from '@/lib/brand/virali';
 import { eliminaCopione, inserzionePerId, listaCopioni, videoPerId, type CopioneSalvato } from '@/services/virali';
 import CopioneView from './CopioneView';
 import { dataBreve } from './comuni';
@@ -13,19 +13,19 @@ import { senzaMarkdown } from '@/lib/testoMarkdown';
 
 const CopioniTab: React.FC = () => {
   const { toast } = useToast();
-  const { activeBrandId } = useActiveBrand();
   const [lista, setLista] = useState<CopioneSalvato[]>([]);
   const [caricando, setCaricando] = useState(false);
   const [aperto, setAperto] = useState<CopioneSalvato | null>(null);
   const [originale, setOriginale] = useState<string | null>(null);
 
+  // Stessa fonte della scheda «Copioni video» dell'Archivio: tutti i copioni
+  // dell'utente, non solo quelli del brand attivo (note revisione v4).
   const carica = useCallback(async () => {
-    if (!activeBrandId) return;
     setCaricando(true);
-    try { setLista(await listaCopioni(activeBrandId)); } catch (e) {
-      toast({ title: 'Copioni non caricati', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+    try { setLista(await listaCopioni()); } catch (e) {
+      toast({ title: 'Copioni non caricati', description: messaggioErrore(e), variant: 'destructive' });
     } finally { setCaricando(false); }
-  }, [activeBrandId, toast]);
+  }, [toast]);
 
   useEffect(() => { void carica(); }, [carica]);
 
@@ -46,7 +46,7 @@ const CopioniTab: React.FC = () => {
       setLista((l) => l.filter((x) => x.id !== c.id));
       if (aperto?.id === c.id) setAperto(null);
     } catch (e) {
-      toast({ title: 'Non eliminato', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: 'Non eliminato', description: messaggioErrore(e), variant: 'destructive' });
     }
   };
 
@@ -66,12 +66,12 @@ const CopioniTab: React.FC = () => {
           <button onClick={() => apri(c)} className="text-left grow min-w-0">
             <div className="font-bold truncate" style={{ color: 'var(--ink)' }}>{senzaMarkdown(c.copione.titolo)}</div>
             <div className="text-xs truncate" style={{ color: 'var(--ink3)' }}>
-              {dataBreve(c.creato_il)} · {senzaMarkdown(c.copione.testo_in_alto || c.copione.hook_parlato)}
+              {dataBreve(c.creato_il)} · {senzaNomiDiCampo(senzaMarkdown(c.copione.testo_in_alto || c.copione.hook_parlato))}
             </div>
           </button>
           <Badge variant="outline">{c.tipo === 'esatta' ? 'Copia esatta' : 'Copia vicina'}</Badge>
           {c.copione.semplice && <Badge variant="outline">Solo telefono</Badge>}
-          <Button size="sm" variant="ghost" onClick={() => elimina(c)} title="Elimina"><Trash2 className="h-4 w-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={() => elimina(c)} title="Elimina" aria-label={`Elimina il copione «${senzaMarkdown(c.copione.titolo)}»`}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
         </div>
       ))}
 
@@ -81,7 +81,7 @@ const CopioniTab: React.FC = () => {
           {aperto && <CopioneView copione={aperto.copione} />}
           {originale && (
             <a href={originale} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-sm font-semibold pt-2" style={{ color: 'var(--rosa)' }}>
-              <ExternalLink className="h-4 w-4" /> Guarda il video originale
+              <ExternalLink className="h-4 w-4" aria-hidden="true" /> Guarda il video originale
             </a>
           )}
         </DialogContent>

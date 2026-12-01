@@ -15,7 +15,12 @@
 // mostra di serie solo studi e professionisti.
 //
 // File specchio: identico in supabase/functions/_shared/brand/virali.ts
-// (lo controlla mirrorSync.test.ts). Niente import: serve a Vite e a Deno.
+// (lo controlla mirrorSync.test.ts). Importa solo altri file specchiati, con
+// l'estensione .ts: così serve uguale a Vite e a Deno.
+
+import { claimSanitari } from './metodoCopy.ts';
+import { promozioniSanitarie } from './semaforo.ts';
+import { tempiDaParole, contaParole } from './copioneReel.ts';
 
 export type Piattaforma = 'instagram' | 'tiktok';
 export type Paese = 'IT' | 'US' | 'ALTRO';
@@ -403,9 +408,11 @@ export function livelloSoldi(giorni: number | null, varianti: number): LivelloSo
   return 'prova';
 }
 
+// Note revisione v4 (27/11/2026): il titolo «Inserzioni che fanno soldi»
+// prometteva soldi. Si dice quello che si misura: da quanto è accesa.
 export const ETICHETTA_SOLDI: Record<LivelloSoldi, string> = {
-  forte: 'Fa soldi da mesi',
-  buono: 'Fa soldi',
+  forte: 'Accesa da mesi',
+  buono: 'Accesa da settimane',
   prova: 'In prova',
 };
 
@@ -450,6 +457,13 @@ export type AnalisiVideo = {
   perche_funziona: string[];
   semplice: boolean;
   cosa_serve: string[];
+  /**
+   * Il video si può rifare per uno studio? false per balli, trend audio,
+   * transizioni di outfit: niente parlato e nessuna struttura da trasferire.
+   * Manca nelle analisi salvate prima del 01/12/2026: decide videoAdatto().
+   */
+  adatto?: boolean;
+  motivo_non_adatto?: string;
 };
 
 export const SISTEMA_ANALISI = `Sei l'analista dei video brevi di FisioAccordo e usi il metodo Short Form Academy di Kallaway.
@@ -465,6 +479,7 @@ Format possibili (scegline uno, il nome esatto): ${FORMAT_KALLAWAY.join(' · ')}
 Tipi di hook parlato: ${SPOKEN_HOOK_KALLAWAY.join(' · ')}.
 
 "semplice" è true solo se il video si rifà da soli col telefono parlando in camera (al massimo testo a schermo), senza altre persone, senza oggetti particolari e senza b-roll da girare apposta.
+"adatto" è false se il video non si può rifare per uno studio sanitario perché non ha né un parlato né una struttura che si trasferisce su un altro tema (balli, coreografie, trend audio in playback, transizioni di outfit, scenette senza un messaggio): in "motivo_non_adatto" scrivi perché, in una frase semplice. Altrimenti true e motivo vuoto.
 
 JSON:
 {
@@ -484,7 +499,9 @@ JSON:
   "elementi": ["grafiche, oggetti, musica, effetti sonori, sottotitoli..."],
   "perche_funziona": ["3 motivi concreti, citando frasi o momenti del video"],
   "semplice": true,
-  "cosa_serve": ["cosa serve per rifarlo"]
+  "cosa_serve": ["cosa serve per rifarlo"],
+  "adatto": true,
+  "motivo_non_adatto": ""
 }`;
 }
 
@@ -540,11 +557,222 @@ export function leggiAnalisi(raw: string): AnalisiVideo {
     perche_funziona: stringhe(j.perche_funziona, 6),
     semplice: j.semplice === true,
     cosa_serve: stringhe(j.cosa_serve, 10),
+    ...(typeof j.adatto === 'boolean' ? { adatto: j.adatto } : {}),
+    ...(sezioneTesto(j.motivo_non_adatto) ? { motivo_non_adatto: sezioneTesto(j.motivo_non_adatto) } : {}),
   };
   if (analisi.trascrizione.length === 0 && !analisi.hook.parlato && analisi.struttura.length === 0) {
     throw new Error('Analisi vuota: il video non è stato letto');
   }
   return analisi;
+}
+
+// ── Video adatto a essere rifatto ───────────────────────────────────────
+// Note revisione v4 (27/11/2026): un video di ballo, «Copia esatta» senza
+// argomento, due minuti di attesa e poi niente copione e nessun messaggio.
+// Prima si dice se il video si può rifare per uno studio.
+
+const SENZA_MESSAGGIO = /\bcoreografi\p{L}*|\bball(?:o|a|ano|are|etto|erin\p{L}*)\b|\bdanz\p{L}*|\bdanc(?:e|ing|er)\b|\boutfit\b|\blip\s?-?sync\b|\bplayback\b|\btrend\s+(?:audio|musical\p{L}*)|\baudio\s+(?:di\s+tendenza|virale)\b|\btransizion\p{L}*\s+(?:di|tra|fra)\s+(?:outfit|vestiti|abiti|look)/iu;
+
+/**
+ * Il video ha un parlato o una struttura che si trasferisce su un tema dello
+ * studio? Decide prima il modello («adatto»), poi due controlli sul letto:
+ * niente parole né testo a schermo, oppure poco parlato e un video che vive
+ * di ballo, musica o cambi d'abito.
+ */
+export function videoAdatto(a: AnalisiVideo | null | undefined): { adatto: boolean; motivo: string } {
+  if (!a) return { adatto: true, motivo: '' };
+  if (a.adatto === false) {
+    return { adatto: false, motivo: a.motivo_non_adatto || 'Nel video non c\'è un parlato né una struttura da rifare per uno studio.' };
+  }
+  const parlato = contaParole((a.trascrizione || []).map((r) => r.testo).join(' '));
+  const schermo = contaParole((a.testi_a_schermo || []).map((r) => r.testo).join(' '));
+  if (parlato < 10 && schermo < 8) {
+    return { adatto: false, motivo: 'Nel video non si parla e non c\'è un testo da adattare: funziona per le immagini e la musica.' };
+  }
+  const descrizione = [a.format, a.layout, a.seed, a.topic, ...(a.elementi || []), ...(a.perche_funziona || [])].join(' ');
+  if (a.adatto !== true && parlato < 25 && SENZA_MESSAGGIO.test(descrizione)) {
+    return { adatto: false, motivo: 'Il video funziona per il ballo, la musica o i cambi d\'abito, non per quello che dice: non si trasferisce su un tema del tuo studio.' };
+  }
+  return { adatto: true, motivo: '' };
+}
+
+// ── Di cosa parla il video (una riga sulla card) ────────────────────────
+
+function tagliaParole(t: string, max: number): string {
+  const s = t.replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const corto = s.slice(0, max);
+  const spazio = corto.lastIndexOf(' ');
+  return (spazio > max * 0.6 ? corto.slice(0, spazio) : corto).replace(/[,;:.\s]+$/, '') + '…';
+}
+
+/**
+ * Una riga su cosa parla il video, da quello che è già salvato: l'idea
+ * dell'analisi, se il video è stato guardato; poi la prima frase della
+ * didascalia senza hashtag, menzioni e link; poi l'inizio della trascrizione.
+ */
+export function argomentoVideo(v: { analisi?: AnalisiVideo | null; didascalia?: string | null; trascrizione?: string | null }, max = 90): string {
+  const seme = v.analisi?.seed || v.analisi?.topic || '';
+  if (seme.trim()) return tagliaParole(seme, max);
+  const pulita = String(v.didascalia || '')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[#@][\p{L}\p{N}_.]+/gu, ' ')
+    .replace(/\p{Extended_Pictographic}|️|‍/gu, ' ');
+  const prima = pulita.split(/[.!?\n]+/).map((f) => f.replace(/\s+/g, ' ').trim()).find((f) => contaParole(f) >= 3);
+  if (prima) return tagliaParole(prima, max);
+  const parlato = String(v.trascrizione || '').trim();
+  if (contaParole(parlato) >= 3) return tagliaParole(parlato, max);
+  return '';
+}
+
+// ── Account fuori nicchia ───────────────────────────────────────────────
+// Note revisione v4: terzo in classifica un profilo di running e lifestyle
+// classificato come fisioterapista. La professione si controlla su quello
+// che l'account pubblica davvero (nome, bio, didascalie, trascrizioni).
+
+const SEGNALI_NICCHIA: Record<'clinico' | 'nutrizione' | 'allenamento' | 'mente', RegExp> = {
+  clinico: /fisioterap|physio|physical\s+therap|\bdpt\b|osteopat|chiropract|riabilit|rehab|dolor|\bpains?\b|\baches?\b|\bhurts?\b|infortun|injur|postur|cervical|\bcollo\b|\bneck\b|schiena|lower\s+back|back\s+pain|lombar|lumbar|\bspall[ae]\b|shoulder|ginocch|\bknees?\b|\banca\b|\bhips?\b|caviglia|ankle|sciatic|ernia|hernia|tendin|tendon|artros|arthrit|sintom|symptom|vertigin|dizz|cefale|headache|mal\s+di\s+testa|scolios|fascit|muscol|muscle|articolaz|\bjoints?\b|pazient|patient|terapi|therap|medic|doctor|clinic|trattament|treatment/iu,
+  nutrizione: /nutri|\bdiet|aliment|calori|protein|\bpeso\b|weight|dimagr|fat\s*loss|glicem|insulin|intestin|\bgut\b|\bpast[oi]\b|\bmeals?\b|colazione|breakfast|ricett|recipe|\bcibo\b|\bfood|zuccher|sugar|carboidrat|\bcarbs?\b|vitamin|integrator|supplement|digest/iu,
+  allenamento: /allenament|workout|training|palestra|\bgym\b|squat|deadlift|\bforza\b|strength|eserciz|exercis|addominal|\babs\b|glute|cardio|stretching|mobilit|coach|personal\s+trainer|fitness/iu,
+  mente: /psicolog|psycholog|psicoterap|ansia|anxiety|stress|emozion|emotion|relazion|relationship|trauma|autostima|self.?esteem|depress|panico|panic|mindset|salute\s+mentale|mental\s+health/iu,
+};
+
+const NICCHIA_DELLA_PROFESSIONE: Record<string, Array<keyof typeof SEGNALI_NICCHIA>> = {
+  fisioterapista: ['clinico'],
+  osteopata: ['clinico'],
+  chiropratico: ['clinico'],
+  medico: ['clinico'],
+  podologo: ['clinico'],
+  logopedista: ['clinico'],
+  ostetrica: ['clinico'],
+  dentista: ['clinico'],
+  medico_estetico: ['clinico'],
+  poliambulatorio: ['clinico', 'nutrizione', 'mente'],
+  nutrizionista: ['nutrizione'],
+  personal_trainer: ['allenamento', 'clinico'],
+  psicologo: ['mente'],
+};
+
+const TEMI_DELLA_NICCHIA: Record<keyof typeof SEGNALI_NICCHIA, string> = {
+  clinico: 'dolore, movimento o cure',
+  nutrizione: 'alimentazione',
+  allenamento: 'allenamento',
+  mente: 'salute mentale',
+};
+
+/** Prefisso dell'avviso: l'app lo riconosce e toglie l'account dalla classifica. */
+export const FUORI_NICCHIA = 'Fuori nicchia';
+
+export function eFuoriNicchia(errore: string | null | undefined): boolean {
+  return String(errore || '').startsWith(FUORI_NICCHIA);
+}
+
+/**
+ * Avviso «Fuori nicchia: …» se l'account parla d'altro rispetto alla
+ * professione con cui è in libreria; null se è in tema o se ci sono meno di
+ * 4 didascalie per decidere. Nome o bio che dicono la professione bastano.
+ */
+export function fuoriNicchia(testi: { nome?: string | null; bio?: string | null; didascalie: Array<string | null | undefined> }, professione: string): string | null {
+  const gruppi = NICCHIA_DELLA_PROFESSIONE[professione] || (Object.keys(SEGNALI_NICCHIA) as Array<keyof typeof SEGNALI_NICCHIA>);
+  const inTema = (t: string) => gruppi.some((g) => SEGNALI_NICCHIA[g].test(t));
+  const didascalie = testi.didascalie.map((d) => String(d || '').trim()).filter((d) => d.length >= 15);
+  if (didascalie.length < 4) return null;
+  if (inTema(`${testi.nome || ''} ${testi.bio || ''}`)) return null;
+  const quante = didascalie.filter(inTema).length;
+  if (quante / didascalie.length >= 0.3) return null;
+  const temi = gruppi.map((g) => TEMI_DELLA_NICCHIA[g]).join(' o ');
+  return `${FUORI_NICCHIA}: solo ${quante} video su ${didascalie.length} parlano di ${temi}. I suoi video non entrano in classifica.`;
+}
+
+// ── Lingua e paese di un profilo ────────────────────────────────────────
+// Note revisione v4: il paese era quello del menu, mai verificato; un
+// profilo estero in inglese risultava «Italia».
+
+const PAROLE_LINGUA: Record<'it' | 'en' | 'es', Set<string>> = {
+  it: new Set(['il', 'lo', 'gli', 'che', 'di', 'del', 'della', 'dei', 'non', 'per', 'sono', 'è', 'ho', 'hai', 'questo', 'questa', 'come', 'anche', 'più', 'ma', 'perché', 'quando', 'ti', 'mi', 'tuo', 'tua', 'nel', 'nella', 'alla', 'ai', 'gli', 'cosa', 'fare', 'dolore']),
+  en: new Set(['the', 'and', 'you', 'your', 'to', 'of', 'is', 'are', 'for', 'with', 'this', 'that', 'it', 'my', 'how', 'what', 'when', 'if', 'do', 'can', 'we', 'our', 'just', 'pain', 'from', 'have', 'be']),
+  es: new Set(['el', 'los', 'las', 'que', 'por', 'para', 'es', 'muy', 'pero', 'como', 'más', 'este', 'esta', 'tu', 'dolor', 'y', 'en', 'lo', 'su']),
+};
+
+/** Lingua prevalente di bio e didascalie: 'it', 'en', 'es'; null se non si capisce. */
+export function linguaDelTesto(testo: string): 'it' | 'en' | 'es' | null {
+  const parole = String(testo || '').toLocaleLowerCase('it').split(/[^\p{L}']+/u).filter(Boolean);
+  const conti = (Object.keys(PAROLE_LINGUA) as Array<'it' | 'en' | 'es'>)
+    .map((l) => ({ l, n: parole.filter((w) => PAROLE_LINGUA[l].has(w)).length }))
+    .sort((a, b) => b.n - a.n);
+  const [primo, secondo] = conti;
+  if (primo.n < 3 || primo.n < secondo.n * 1.5) return null;
+  return primo.l;
+}
+
+export const NOME_LINGUA: Record<'it' | 'en' | 'es', string> = { it: 'italiano', en: 'inglese', es: 'spagnolo' };
+
+/**
+ * Paese da salvare per un account: quello scritto nel profilo, se c'è
+ * (TikTok dà la regione); altrimenti dalla lingua; il menu vale solo
+ * quando la lingua non si capisce o non lo smentisce.
+ */
+export function paeseDalProfilo(p: { regione?: string | null; lingua?: 'it' | 'en' | 'es' | null; scelto: Paese }): Paese {
+  const r = String(p.regione || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(r)) return r === 'IT' ? 'IT' : r === 'US' ? 'US' : 'ALTRO';
+  if (p.lingua === 'it') return 'IT';
+  if (p.lingua === 'en') return p.scelto === 'US' ? 'US' : 'ALTRO';
+  if (p.lingua) return 'ALTRO';
+  return p.scelto;
+}
+
+// ── Inserzioni che un sanitario può prendere a modello ──────────────────
+// Note revisione v4: la prima inserzione era di una palestra che prometteva
+// «goditi la vita senza dolori» con garanzia. Si mostrano solo le inserzioni
+// di professionisti sanitari, senza promesse di risultato né promozioni.
+
+const PROMESSE_INSERZIONI = /\bgaranzi\p{L}*|\bgarantit\p{L}*|\bsoddisfatt\p{L}*\s+o\s+rimborsat\p{L}*|\brimbors\p{L}*|\bsenza\s+(?:più\s+)?dolor\p{L}*|\bguarantee\p{L}*|\bmoney[-\s]back\b|\bpain[-\s]free\b|\bcure[sd]?\b|\bget\s+rid\s+of\b|\beliminat\p{L}*\s+(?:the\s+|your\s+|il\s+|i\s+)?(?:pain|dolor\p{L}*)|\bfix\s+your\b|\bin\s+(?:just\s+|only\s+)?\d+\s+(?:days|weeks|sessions|visits)\b|\bresults?\s+(?:guaranteed|in\s+\d+)|\bno\s+more\s+pain\b|\bfor\s+good\b/iu;
+const PROFESSIONISTA_SANITARIO = /fisioterap|physio|physical\s+therap|\bdpt\b|osteopat|chiropract|nutrizion|dietist|dietitian|nutritionist|\bmedic\p{L}*|doctor|\bdr\.?\s|\bdott\.?(?:ssa)?\s|dottor|clinic|poliambulator|centro\s+medico|riabilit|rehab|psicolog|psycholog|podolog|logoped|ostetric|ortoped|fisiatr/iu;
+const PALESTRA = /palestr|\bgym\b|fitness|crossfit|personal\s+trainer|\bcoach(?:ing)?\b|wellness|\bspa\b|pilates|yoga/iu;
+
+/**
+ * null se l'inserzione si può proporre a un professionista sanitario come
+ * modello; altrimenti il motivo per cui resta fuori.
+ */
+export function inserzioneNonUsabile(a: { pagina: string; testo?: string | null; titolo?: string | null; link?: string | null }, professione = ''): string | null {
+  const corpo = [a.titolo, a.testo].filter(Boolean).join('\n');
+  if (claimSanitari(corpo).length > 0 || PROMESSE_INSERZIONI.test(corpo)) return 'promette un risultato';
+  if (promozioniSanitarie(corpo).length > 0) return 'fa una promozione (prezzo, sconto, scadenza o gratis)';
+  const chi = `${a.pagina} ${corpo} ${a.link || ''}`;
+  if (PROFESSIONISTA_SANITARIO.test(chi)) return null;
+  if (professione === 'personal_trainer' && PALESTRA.test(chi)) return null;
+  return PALESTRA.test(chi) ? 'è una palestra o un centro fitness, non un professionista sanitario' : 'non risulta di un professionista sanitario';
+}
+
+// ── Nomi di campo nei testi ─────────────────────────────────────────────
+// Note revisione v4: a schermo compariva «hook_parlato». I nomi dei campi
+// del JSON non arrivano mai all'interfaccia.
+
+const NOMI_DI_CAMPO: Array<[RegExp, string]> = [
+  [/\bhook[_ ]parlato\b/gi, 'la frase d\'apertura'],
+  [/\bhook[_ ]visivo\b/gi, 'l\'immagine d\'apertura'],
+  [/\btesto[_ ]in[_ ]alto\b/gi, 'il testo in alto'],
+  [/\btesti[_ ]a[_ ]schermo\b/gi, 'i testi a schermo'],
+  [/\blead[_ ]magnet\b/gi, 'il materiale per chi commenta'],
+  [/\bparola[_ ]chiave\b/gi, 'la parola da commentare'],
+  [/\bcome[_ ]girarlo\b/gi, 'come girarlo'],
+  [/\bdurata[_ ]stimata[_ ]s\b/gi, 'la durata'],
+  [/\bmattoncini[_ ]cambiati\b/gi, 'i pezzi cambiati'],
+  [/\bcontrarian[_ ]take\b/gi, 'la tesi controcorrente'],
+  [/\btipo[_ ]parlato\b/gi, 'il tipo di apertura'],
+  [/\bcosa[_ ]serve\b/gi, 'cosa serve'],
+  [/\bperche[_ ]funziona\b/gi, 'perché funziona'],
+];
+
+/** Testo senza nomi di campo: i noti in italiano, gli altri senza trattino basso (hashtag e @ restano). */
+export function senzaNomiDiCampo(t: string): string {
+  let s = String(t || '');
+  for (const [re, it] of NOMI_DI_CAMPO) {
+    // L'articolo davanti («l'hook_parlato», «il testo_in_alto») lo porta già la frase italiana.
+    const conArticolo = new RegExp(String.raw`(?:\b(?:il|lo|la|i|gli|le)\s+|\b[lL]['’]\s?)?` + re.source.replace(/\[_ \]/g, '_'), 'gi');
+    s = s.replace(conArticolo, (m) => (/^[A-Z]/.test(m) ? it.charAt(0).toUpperCase() + it.slice(1) : it));
+  }
+  return s.replace(/(^|[^#@\w])([a-z]+(?:_[a-z]+)+)\b/g, (_m, prima: string, campo: string) => prima + campo.replace(/_/g, ' '));
 }
 
 // ── Copione «Duplica questo video» ──────────────────────────────────────
@@ -630,6 +858,10 @@ export function promptCopione(input: {
     ? `COPIA ESATTA: cambi UN solo mattoncino, il topic, ${sulTema}. Tieni uguali format, struttura frase per frase (a ogni frase dell'originale corrisponde una frase nuova con la stessa funzione: hook, contrasto, perché, passo 1, passo 2...), tipo di hook parlato, hook visivo, layout, lunghezza (più o meno 10%) e tipo di CTA. mattoncini_cambiati = ["topic"].`
     : `COPIA VICINA: cambi 2 o 3 mattoncini (topic ${sulTema}, contrarian take, e hook oppure CTA) e tieni format, struttura, layout e lunghezza. Scrivi in mattoncini_cambiati quali hai cambiato.`;
   const parlato = analisi.trascrizione.map((r) => (r.it ? `${r.testo} [${r.it}]` : r.testo)).join('\n');
+  // Lunghezza dalle parole dell'originale, non dai secondi (note revisione
+  // v4: «~11 s» dichiarati con dieci frasi da dire, circa 30 secondi).
+  const paroleOriginale = contaParole(analisi.trascrizione.map((r) => r.testo).join(' '));
+  const daInserzione = /inserzion/i.test(origine.piattaforma);
   const lista = (v?: string[] | null) => (v && v.length ? v.join(', ') : '(non indicato)');
   return `VIDEO ORIGINALE (${origine.piattaforma}, @${origine.handle}, ${origine.paese === 'US' ? 'americano' : origine.paese === 'IT' ? 'italiano' : 'estero'}${origine.views ? `, ${origine.views} visualizzazioni` : ''})
 Format: ${analisi.format}
@@ -667,7 +899,9 @@ REGOLE
 - "frasi" contiene tutto il parlato, dall'hook alla CTA compresi, una frase per riga, nell'ordine in cui si dice.
 - "semplice" è true solo se si registra da soli col telefono parlando in camera, senza altre persone, oggetti particolari o b-roll da girare.
 - ONESTÀ SUI MEZZI: se l'originale si regge su mezzi che un professionista da solo di solito non ha (animazioni 3D, motion graphics spinte, attori, drone, studio di registrazione), dillo chiaro in "cosa_serve" (es. "animazione 3D del ginocchio, da far fare o sostituire") e scrivi in "come_girarlo" l'alternativa realistica col telefono. Mai far credere che basti registrarsi parlando se il video originale non funzionerebbe così.
-- "durata_stimata_s" è la durata dell'originale, più o meno 10%. "come_girarlo" dà solo indicazioni utili (inquadratura, luce, ritmo, cosa mostrare): niente dettagli dell'originale che non servono, come vestiti od oggetti a caso.
+- LUNGHEZZA: ${paroleOriginale >= 15 ? `più o meno le parole dell'originale (circa ${paroleOriginale} parole, a 2,5 parole al secondo)` : 'da 40 a 90 parole in tutto'}. Se proponi un esercizio con tenuta o ripetizioni («tieni dieci secondi, ripeti cinque volte»), nel video lo mostri e lo spieghi una volta: chi guarda lo ripete dopo. "come_girarlo" dà solo indicazioni utili (inquadratura, luce, ritmo, cosa mostrare): niente dettagli dell'originale che non servono, come vestiti od oggetti a caso.${daInserzione ? `
+- L'originale è un'inserzione: prendi la struttura, non gli slogan. Ogni frase spiega qualcosa di utile (cosa succede, perché, cosa fare): niente slogan, niente promesse di risultato, niente offerte, prezzi o garanzie. Almeno 6 frasi.` : ''}
+- Nei testi scrivi in italiano normale: mai i nomi dei campi di questo JSON (come hook_parlato o testo_in_alto) dentro le frasi, i testi a schermo o le indicazioni.
 
 JSON:
 {
@@ -684,7 +918,6 @@ JSON:
   "testi_a_schermo": [{ "quando": "0-3 s", "testo": "..." }],
   "come_girarlo": ["inquadratura, luce, durata, cosa tenere in mano: come l'originale"],
   "didascalia": "prima frase del video + segui per... + 5 hashtag, senza @ né nomi di profili",
-  "durata_stimata_s": 45,
   "semplice": true,
   "cosa_serve": ["solo telefono e voce"]
 }`;
@@ -693,33 +926,45 @@ JSON:
 export function leggiCopione(raw: string, tipo: TipoCopia): Copione {
   const j = estraiJson(raw) as Grezzo;
   const schermo = Array.isArray(j.testi_a_schermo) ? (j.testi_a_schermo as Grezzo[]) : [];
+  const pulito = (v: unknown) => senzaNomiDiCampo(sezioneTesto(v));
+  const pulite = (v: unknown, max: number) => stringhe(v, max).map(senzaNomiDiCampo);
   const copione: Copione = {
-    titolo: sezioneTesto(j.titolo) || 'Video duplicato',
+    titolo: pulito(j.titolo) || 'Video duplicato',
     tipo,
     mattoncini_cambiati: stringhe(j.mattoncini_cambiati, 6),
-    testo_in_alto: sezioneTesto(j.testo_in_alto),
-    hook_parlato: sezioneTesto(j.hook_parlato),
-    hook_visivo: sezioneTesto(j.hook_visivo),
-    frasi: stringhe(j.frasi, 60),
-    cta: sezioneTesto(j.cta),
+    testo_in_alto: pulito(j.testo_in_alto),
+    hook_parlato: pulito(j.hook_parlato),
+    hook_visivo: pulito(j.hook_visivo),
+    frasi: pulite(j.frasi, 60),
+    cta: pulito(j.cta),
     parola_chiave: sezioneTesto(j.parola_chiave),
-    lead_magnet: sezioneTesto(j.lead_magnet),
+    lead_magnet: pulito(j.lead_magnet),
     testi_a_schermo: schermo
       .filter((r) => r && typeof r.testo === 'string' && r.testo.trim())
       .slice(0, 30)
-      .map((r) => ({ quando: sezioneTesto(r.quando), testo: sezioneTesto(r.testo) })),
-    come_girarlo: stringhe(j.come_girarlo, 10),
-    didascalia: sezioneTesto(j.didascalia),
-    durata_stimata_s: numero(j.durata_stimata_s),
+      .map((r) => ({ quando: sezioneTesto(r.quando), testo: pulito(r.testo) })),
+    come_girarlo: pulite(j.come_girarlo, 10),
+    didascalia: pulito(j.didascalia),
+    durata_stimata_s: null,
     semplice: j.semplice === true,
-    cosa_serve: stringhe(j.cosa_serve, 10),
+    cosa_serve: pulite(j.cosa_serve, 10),
   };
   if (copione.frasi.length < 3) throw new Error('Copione troppo corto');
   // L'hook è la prima frase detta: se il modello l'ha lasciato fuori da "frasi", va in testa.
   if (copione.hook_parlato && copione.frasi[0] !== copione.hook_parlato && !copione.frasi.includes(copione.hook_parlato)) {
     copione.frasi.unshift(copione.hook_parlato);
   }
+  copione.durata_stimata_s = durataDalleFrasi(copione.frasi);
   return copione;
+}
+
+/**
+ * Durata detta, dalle parole del copione a 2,5 parole al secondo (non quella
+ * dell'originale né quella scritta dal modello). null se non c'è parlato.
+ */
+export function durataDalleFrasi(frasi: string[]): number | null {
+  const { secondi } = tempiDaParole(frasi);
+  return secondi > 0 ? secondi : null;
 }
 
 /** Il copione da leggere o da dare al montaggio: una frase per riga. */

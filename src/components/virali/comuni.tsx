@@ -63,7 +63,7 @@ export const Filtro: React.FC<{
   <label className="flex flex-col gap-1 text-xs font-semibold" style={{ color: 'var(--ink3)' }}>
     {etichetta}
     <Select value={valore} onValueChange={onChange}>
-      <SelectTrigger className={larghezza || 'w-40'}><SelectValue /></SelectTrigger>
+      <SelectTrigger className={larghezza || 'w-40'} aria-label={etichetta}><SelectValue /></SelectTrigger>
       <SelectContent>
         {opzioni.map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}
       </SelectContent>

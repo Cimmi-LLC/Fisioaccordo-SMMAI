@@ -1,12 +1,18 @@
 // Lista dei caroselli gia prodotti per il brand attivo: le PNG e il copy
 // persistono in produced_carousels, da qui si riaprono per rivederli,
 // rigenerare slide o programmarli anche a distanza di giorni.
+// Dal 01/12/2026: un carosello nuovo compare subito (prop aggiorna o evento
+// CAROSELLI_AGGIORNATI), la lista si rilegge da sola finché qualcosa è in
+// produzione, e chi ha slide mancanti ha il tasto «Crea le slide».
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Images, Loader2, Trash2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { signedUrls } from '@/lib/storage';
+import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
+import { CAROSELLI_AGGIORNATI, daRiprendere } from '@/lib/carouselText';
 
 type Row = {
   id: string;
@@ -16,6 +22,7 @@ type Row = {
   total: number;
   format: string;
   created_at: string;
+  updated_at?: string;
   storage_bucket: string;
   slides: Array<{ path: string | null }>;
 };
@@ -25,6 +32,8 @@ interface ProducedCarouselsListProps {
   /** Id del run attualmente aperto nell'anteprima (evidenziato). */
   activeId: string | null;
   onOpen: (rowId: string) => void;
+  /** Cambia quando nasce un carosello nuovo: la lista si rilegge. */
+  aggiorna?: number;
 }
 
 const STATUS_IT: Record<Row['status'], { label: string; color: string }> = {
@@ -34,8 +43,12 @@ const STATUS_IT: Record<Row['status'], { label: string; color: string }> = {
   failed: { label: 'Fallito', color: '#dc2626' },
 };
 
-const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, activeId, onOpen }) => {
+const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, activeId, onOpen, aggiorna = 0 }) => {
+  const { toast } = useToast();
   const [rows, setRows] = useState<Row[]>([]);
+  // Giro di lettura: cresce con l'evento, col polling e con la prop aggiorna.
+  const [lettura, setLettura] = useState(0);
+  const [riprendendo, setRiprendendo] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -47,7 +60,7 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
     try {
       const { error } = await (supabase as any).from('produced_carousels').delete().eq('id', r.id);
       if (error) {
-        window.alert('Non riesco a eliminarlo: ' + error.message);
+        toast({ title: 'Non riesco a eliminarlo', description: messaggioErrore(error), variant: 'destructive' });
         return;
       }
       setRows((prev) => prev.filter((x) => x.id !== r.id));
@@ -61,6 +74,41 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
     }
   };
 
+  /** «Crea le slide»: il server rifà solo quelle che mancano, in background. */
+  const riprendi = async (r: Row) => {
+    if (!brandId) return;
+    setRiprendendo(r.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+        body: { action: 'riprendi', brandId, carouselId: r.id },
+      });
+      if (error || data?.error) throw new Error(data?.error || error?.message);
+      toast({
+        title: data?.pronte ? 'Le slide ci sono già tutte' : 'Preparo le slide che mancano',
+        description: data?.pronte ? undefined : 'Puoi anche chiudere la pagina: le ritrovi qui.',
+      });
+      setLettura((n) => n + 1);
+    } catch (e) {
+      toast({ title: 'Le slide non sono partite', description: messaggioErrore(e), variant: 'destructive' });
+    } finally {
+      setRiprendendo(null);
+    }
+  };
+
+  const rileggi = useCallback(() => setLettura((n) => n + 1), []);
+  useEffect(() => {
+    window.addEventListener(CAROSELLI_AGGIORNATI, rileggi);
+    return () => window.removeEventListener(CAROSELLI_AGGIORNATI, rileggi);
+  }, [rileggi]);
+
+  // Finché qualcosa è in produzione la lista si rilegge ogni 10 secondi.
+  const inProduzione = rows.some((r) => r.status === 'producing');
+  useEffect(() => {
+    if (!inProduzione) return;
+    const t = setInterval(rileggi, 10_000);
+    return () => clearInterval(t);
+  }, [inProduzione, rileggi]);
+
   useEffect(() => {
     if (!brandId) { setRows([]); return; }
     let cancelled = false;
@@ -69,7 +117,7 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
       try {
         const { data } = await (supabase as any)
           .from('produced_carousels')
-          .select('id, title, status, ok_count, total, format, created_at, storage_bucket, slides')
+          .select('id, title, status, ok_count, total, format, created_at, updated_at, storage_bucket, slides')
           .eq('brand_id', brandId)
           .order('created_at', { ascending: false })
           .limit(12);
@@ -99,7 +147,7 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
     return () => { cancelled = true; };
     // activeId serve solo a evidenziare la card aperta: includerlo qui
     // rifarebbe query e firme a ogni click sulla lista.
-  }, [brandId]);
+  }, [brandId, aggiorna, lettura]);
 
   if (!brandId || (rows.length === 0 && !loading)) return null;
 
@@ -111,7 +159,7 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
           <span className="text-[11px] font-bold uppercase" style={{ color: 'var(--ink3)', letterSpacing: '0.6px' }}>
             Caroselli prodotti
           </span>
-          {loading && <Loader2 className="h-3 w-3 animate-spin" style={{ color: 'var(--ink3)' }} />}
+          {loading && <Loader2 className="h-3 w-3 animate-spin" style={{ color: 'var(--ink3)' }} aria-label="Carico i caroselli" />}
         </div>
         <div className="flex gap-3 overflow-x-auto pb-2">
           {rows.map((r) => {
@@ -120,6 +168,8 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
             return (
               <div key={r.id} className="relative flex-shrink-0 group">
               <button
+                type="button"
+                aria-label={`Apri «${r.title || 'Carosello'}»`}
                 onClick={() => onOpen(r.id)}
                 className="flex-shrink-0 text-left rounded-xl overflow-hidden"
                 style={{
@@ -149,9 +199,21 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
                   </div>
                 </div>
               </button>
+              {daRiprendere(r) && (
+                <button
+                  type="button"
+                  onClick={() => riprendi(r)}
+                  disabled={riprendendo === r.id}
+                  className="w-full mt-1.5 text-white text-[10px] font-black uppercase py-1.5 rounded-lg"
+                  style={{ backgroundColor: 'var(--rosa)', border: 'none', cursor: 'pointer', letterSpacing: '0.4px' }}
+                >
+                  {riprendendo === r.id ? 'Un attimo…' : 'Crea le slide'}
+                </button>
+              )}
               <button
                 type="button"
                 title="Elimina carosello"
+                aria-label={`Elimina «${r.title || 'Carosello'}»`}
                 onClick={() => removeRow(r)}
                 disabled={deletingId === r.id}
                 className="absolute top-1.5 right-1.5 rounded-full p-1.5 opacity-80 group-hover:opacity-100 transition-opacity"

@@ -5,7 +5,7 @@ import {
   isProfessionId,
   professionListForPrompt,
 } from "../_shared/brand/profession.ts";
-import { senzaClaim } from "../_shared/brand/metodoCopy.ts";
+import { kitSenzaPromesse } from "../_shared/brand/kitPulito.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -149,19 +149,21 @@ Rispondi con questo JSON esatto:
       });
     }
 
-    // Le promesse del sito non entrano nel Brand Kit come vantaggi o CTA:
-    // da lì passavano dritte nei post (revisione del reparto social, 09/11/2026).
+    // Le promesse e le promozioni del sito non entrano nel Brand Kit: da lì
+    // passavano dritte nei post (revisioni del reparto social del 09/11 e del
+    // 27/11/2026: «risoluzione efficace e duratura del problema» nella
+    // descrizione, «Riduzione del numero di sedute» nei vantaggi, «Risolvi i
+    // tuoi dolori cervicali: prenota una visita» nelle CTA, «Storie di
+    // successo dei pazienti» nei temi). Le frasi si riscrivono senza la
+    // promessa o si tolgono; con persona «io» le CTA vanno al singolare.
     // Il controllo vale per i profili sanitari, cioè tutto tranne «altro».
     const profSlug = typeof parsed.professione === "string" ? parsed.professione.trim().toLowerCase() : "";
-    if (profSlug !== "altro") {
-      const vantaggi = senzaClaim(parsed.vantaggi_competitivi);
-      const cta = senzaClaim(parsed.cta_suggerite);
-      if (vantaggi.tolte.length || cta.tolte.length) {
-        console.log("Promesse tolte dal kit:", [...vantaggi.tolte, ...cta.tolte].join(" | "));
-      }
-      parsed.vantaggi_competitivi = vantaggi.tenute;
-      parsed.cta_suggerite = cta.tenute.length > 0 ? cta.tenute : ["Prenota una valutazione", "Scrivici per informazioni"];
-    }
+    const pulito = kitSenzaPromesse(parsed, {
+      sanitario: profSlug !== "altro",
+      persona: parsed.persona_scrittura === "io" ? "io" : "noi",
+    });
+    if (pulito.cambiate.length) console.log("Promesse riscritte o tolte dal kit:", pulito.cambiate.join(" | "));
+    parsed = pulito.profilo;
 
     // Fallback: if Gemini omitted logo_url but we have one from scraping, inject it
     if (!parsed.logo_url && scrapedData.logoUrl) {

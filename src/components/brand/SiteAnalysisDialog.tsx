@@ -72,11 +72,11 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
 
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    // Preselezione prudente: colori, e le sezioni oggi vuote. Il nome mai.
-    const init: Record<string, boolean> = {};
-    for (const { key } of available) init[key] = key === 'colori' || (key !== 'nome_business' && isEmpty(currentValues[key]));
-    setChecked(init);
-  }, [available, currentValues]);
+    // Nessuna spunta già messa (note revisione v4, 27/11/2026): con Colori
+    // preselezionato chi confermava senza leggere si ritrovava la palette
+    // cambiata. Si sceglie sezione per sezione, oppure «Seleziona tutto».
+    setChecked({});
+  }, [available]);
 
   if (!result) return null;
   const chosen = available.filter(({ key }) => checked[key]).map(({ key }) => key);
@@ -102,7 +102,8 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
         <DialogHeader>
           <DialogTitle style={{ color: 'var(--ink)', fontWeight: 800 }}>Cosa ho trovato su {result.url.replace(/^https?:\/\//, '')}</DialogTitle>
           <DialogDescription style={{ color: 'var(--ink3)' }}>
-            Spunta cosa portare nel Brand Kit. Niente viene salvato finché non premi "Salva modifiche", e la versione attuale resta nello storico.
+            Spunta cosa portare nel Brand Kit: niente è già spuntato. Niente viene salvato finché non premi "Salva modifiche", e la versione attuale resta nello storico.
+            Le promesse e le promozioni del sito sono già state riscritte o tolte.
           </DialogDescription>
         </DialogHeader>
 

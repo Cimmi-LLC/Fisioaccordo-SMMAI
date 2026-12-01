@@ -4,9 +4,10 @@ import { Sparkles } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 
-// 1 credito = 0,10 euro per il cliente finale.
-const EURO_PER_CREDITO = 0.10;
+import { EURO_PER_CREDITO, costoStimato, inEuro } from '@/lib/costiImmagini';
+
 export const IMAGE_MODELS = [
   {
     value: 'nano-2',
@@ -20,14 +21,16 @@ export const IMAGE_MODELS = [
     label: 'Nano Banana Pro',
     credits: 3,
     tag: null,
-    hint: 'Tiene lo stesso volto e lo stesso stile su tutte le slide. Da usare quando compare la faccia del cliente.',
+    // Note revisione v4: diceva «da usare quando compare la faccia del cliente»,
+    // in contrasto con la Galleria (l'avatar non si usa mai per generare la tua persona).
+    hint: 'Tiene lo stesso stile e le stesse persone da una slide all\'altra. Non usa mai la tua foto per creare immagini di te.',
   },
   {
     value: 'gpt-2',
     label: 'GPT Image 2',
     credits: 5,
     tag: null,
-    hint: 'Massimo realismo fotografico. Richiede la chiave OpenAI configurata, altrimenti ripiega su Nano Banana 2.',
+    hint: 'Massimo realismo fotografico. Se sul tuo account non è ancora attivo, le immagini si fanno con Nano Banana 2.',
   },
   {
     value: 'stock',
@@ -61,7 +64,7 @@ const ImageModelCard: React.FC = () => {
     const { error } = await (supabase as any).from('brands').update({ image_model: next }).eq('id', activeBrandId);
     setSaving(false);
     if (error) {
-      toast({ title: 'Errore nel salvataggio', description: error.message, variant: 'destructive' });
+      toast({ title: 'Errore nel salvataggio', description: messaggioErrore(error), variant: 'destructive' });
       return;
     }
     const chosen = IMAGE_MODELS.find((m) => m.value === next);
@@ -81,13 +84,29 @@ const ImageModelCard: React.FC = () => {
         <p className="text-xs mb-4" style={{ color: 'var(--ink3)' }}>
           Con quale motore vengono create le immagini di post, caroselli e storie di questo studio. Il costo è in crediti per singola immagine.
         </p>
-        <div className="space-y-2">
+        {/* Quanto costa una generazione col motore scelto (il saldo dei crediti non è ancora disponibile). */}
+        <div className="rounded-lg mb-4" style={{ padding: '12px 14px', backgroundColor: 'var(--viola-dim)' }} data-testid="costo-generazioni">
+          <div className="text-[11px] font-black uppercase mb-1.5" style={{ color: 'var(--viola)', letterSpacing: '0.5px' }}>
+            Quanto costa con {IMAGE_MODELS.find((m) => m.value === value)?.label || 'il motore scelto'}
+          </div>
+          <ul className="text-[12px] space-y-0.5" style={{ color: 'var(--ink)' }}>
+            <li>Un post con un'immagine: <strong>{costoStimato(value, 1).testo}</strong></li>
+            <li>Un carosello da 6 slide: <strong>{costoStimato(value, 6).testo}</strong></li>
+            <li>5 storie con immagine: <strong>{costoStimato(value, 5).testo}</strong></li>
+          </ul>
+          <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)' }}>
+            Il saldo dei crediti e il consumo di ogni generazione non sono ancora visibili qui: arriveranno con il conteggio dei crediti.
+          </p>
+        </div>
+        <div className="space-y-2" role="radiogroup" aria-label="Generatore di immagini">
           {IMAGE_MODELS.map((opt) => {
             const active = value === opt.value;
             return (
               <button
                 key={opt.value}
                 type="button"
+                role="radio"
+                aria-checked={active}
                 disabled={saving}
                 onClick={() => save(opt.value)}
                 className="w-full text-left rounded-lg transition-all"
@@ -108,7 +127,7 @@ const ImageModelCard: React.FC = () => {
                     )}
                   </span>
                   <span className="text-[11px] font-bold whitespace-nowrap" style={{ color: active ? 'var(--rosa)' : 'var(--ink3)' }}>
-                    {opt.credits === 0 ? 'Gratis' : opt.credits + (opt.credits === 1 ? ' credito' : ' crediti') + ' · ' + (opt.credits * EURO_PER_CREDITO).toFixed(2).replace('.', ',') + ' €'}
+                    {opt.credits === 0 ? 'Gratis' : opt.credits + (opt.credits === 1 ? ' credito' : ' crediti') + ' · ' + inEuro(opt.credits * EURO_PER_CREDITO) + ' a immagine'}
                   </span>
                 </span>
                 <span className="block text-[11px] mt-1" style={{ color: 'var(--ink3)' }}>
@@ -120,8 +139,8 @@ const ImageModelCard: React.FC = () => {
         </div>
         <p className="text-[11px] mt-4" style={{ color: 'var(--ink3)' }}>
           1 credito = 0,10 euro. Un carosello da 6 slide consuma 6 volte i crediti del motore scelto.
-          Con il template approvato le slide usano Nano Banana: GPT Image 2 e Foto di repertorio
-          ripiegano su Nano Banana 2 finché non saranno integrati in quella pipeline.
+          Con il template approvato le slide usano Nano Banana: con GPT Image 2 e Foto di repertorio
+          le slide si fanno comunque con Nano Banana 2, per ora.
         </p>
       </CardContent>
     </Card>

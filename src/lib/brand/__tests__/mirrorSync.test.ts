@@ -13,6 +13,11 @@ const MIRRORED = ['archetypes.ts', 'genome.ts', 'genesisPrompt.ts', 'artDirector
 MIRRORED.push('coloriSito.ts');
 MIRRORED.push('analisiCompetitor.ts');
 MIRRORED.push('recensioni.ts');
+MIRRORED.push('semaforo.ts');
+MIRRORED.push('fotoStorie.ts');
+MIRRORED.push('kitPulito.ts');
+MIRRORED.push('postCaroselli.ts');
+MIRRORED.push('ideeSicure.ts');
 
 describe('sincronizzazione mirror Vite <-> Deno', () => {
   it.each(MIRRORED)('%s e byte-identico tra src e _shared', (file) => {

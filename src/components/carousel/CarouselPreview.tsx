@@ -147,6 +147,8 @@ const CarouselPreview: React.FC<CarouselPreviewProps> = ({ data, format = '1:1' 
           <div className="flex items-center justify-center p-6" style={{ backgroundColor: 'var(--bg)' }}>
             {/* Prev */}
             <button
+              type="button"
+              aria-label="Slide precedente"
               onClick={prevSlide}
               disabled={activeSlide === 0}
               className="flex-shrink-0 p-2 rounded-full disabled:opacity-20 transition-opacity"
@@ -180,6 +182,8 @@ const CarouselPreview: React.FC<CarouselPreviewProps> = ({ data, format = '1:1' 
 
             {/* Next */}
             <button
+              type="button"
+              aria-label="Slide successiva"
               onClick={nextSlide}
               disabled={activeSlide === carousel.slides.length - 1}
               className="flex-shrink-0 p-2 rounded-full disabled:opacity-20 transition-opacity"
@@ -194,6 +198,9 @@ const CarouselPreview: React.FC<CarouselPreviewProps> = ({ data, format = '1:1' 
             {carousel.slides.map((s, i) => (
               <button
                 key={i}
+                type="button"
+                aria-label={`Vai alla slide ${i + 1}`}
+                aria-current={i === activeSlide ? 'true' : undefined}
                 onClick={() => setActiveSlide(i)}
                 className="flex-shrink-0 relative rounded-lg overflow-hidden transition-all"
                 style={{
@@ -228,7 +235,7 @@ const CarouselPreview: React.FC<CarouselPreviewProps> = ({ data, format = '1:1' 
             </span>
             <div className="flex gap-1.5">
               {isEditing ? (
-                <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setEditingSlide(null)}>
+                <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Fine modifica del testo" onClick={() => setEditingSlide(null)}>
                   <Check className="h-3.5 w-3.5" style={{ color: 'var(--viola)' }} />
                 </Button>
               ) : (

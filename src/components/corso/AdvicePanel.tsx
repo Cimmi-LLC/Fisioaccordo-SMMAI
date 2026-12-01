@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, Sparkles, RefreshCw } from 'lucide-react';
 import type { BrandProfile } from '@/types/brand';
 import { latestAdvice, generateAdvice, type AdviceResult } from '@/services/course';
+import { messaggioErrore } from '@/lib/errors';
 
 interface Props {
   userId: string;
@@ -43,7 +44,7 @@ const AdvicePanel: React.FC<Props> = ({ userId, lessonId, lessonTitle, brands, a
     try {
       setAdvice(await generateAdvice(brandId, lessonId));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Non sono riuscito a generare i consigli.');
+      setError(messaggioErrore(e, 'Non sono riuscito a generare i consigli. Riprova tra poco.'));
     } finally {
       setWorking(false);
     }

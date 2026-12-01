@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { signedUrl } from '@/lib/storage';
+import { messaggioErrore } from '@/lib/errors';
 
 export interface UserPhoto {
   id: string;
@@ -95,7 +96,7 @@ export const useUserPhotos = () => {
       return withUrl;
     } catch (err: any) {
       console.error('uploadPhoto: error:', err);
-      toast({ title: '❌ Errore upload', description: err.message, variant: 'destructive' });
+      toast({ title: 'Foto non caricata', description: messaggioErrore(err), variant: 'destructive' });
       return null;
     } finally {
       setUploading(false);
@@ -109,7 +110,7 @@ export const useUserPhotos = () => {
       setPhotos(prev => prev.filter(p => p.id !== photo.id));
       toast({ title: '🗑️ Foto eliminata' });
     } catch (err: any) {
-      toast({ title: '❌ Errore', description: err.message, variant: 'destructive' });
+      toast({ title: 'Operazione non riuscita', description: messaggioErrore(err), variant: 'destructive' });
     }
   }, [toast]);
 

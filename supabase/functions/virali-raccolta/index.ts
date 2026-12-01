@@ -3,12 +3,18 @@
 // settimane nella Libreria inserzioni di Meta.
 //
 // Modi di chiamata:
-//   cron {azione:'avvia'}      → il 2 del mese: mette in coda i giri del mese
+//   cron {azione:'avvia'}      → ogni settimana (lunedì notte, migrazione
+//                                 20261201140000): mette in coda i giri;
+//                                 le inserzioni solo se l'ultimo giro ha
+//                                 più di 25 giorni
 //   cron {azione:'raccogli'}   → ogni 10 minuti: avvia i giri in coda (3 alla
 //                                 volta) e salva quelli finiti
 //   admin {azione:'avvia'}     → come il cron, dal pulsante «Aggiorna la libreria»
 //   utente {azione:'account', accountId} → un solo account, subito: serve per
 //                                 i competitor appena aggiunti
+//   utente {azione:'verifica', piattaforma, handle} → prima di aggiungere un
+//                                 account: esiste? è pubblico? lingua, paese
+//                                 e nicchia letti dal profilo
 //   admin/cron {azione:'conto'}  → di chi è il conto Apify, quanto ha speso nel
 //                                 mese e qual è il tetto (la chiave resta qui)
 //   admin/cron {azione:'classifica'} → Gemini mette le inserzioni senza
@@ -24,9 +30,16 @@ import { adminClient, requireAuth, requireCronSecret, requireWithinRateLimit } f
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import {
+  FUORI_NICCHIA,
+  NOME_LINGUA,
   SISTEMA_CATEGORIE,
   engagement,
+  fuoriNicchia,
   handleInErrore,
+  handleValido,
+  linguaDelTesto,
+  normalizzaHandle,
+  paeseDalProfilo,
   leggiCategorie,
   leggiInserzione,
   leggiReelInstagram,
@@ -54,12 +67,16 @@ const ATTORI = {
 } as const;
 
 // Si sta dentro la quota gratuita di Apify (5 $ al mese, Attilio 01/11/2026:
-// «non spendere neanche un euro»): un giro al mese, pochi video per canale.
-// Primo giro: abbastanza video per la media del canale. Dopo: solo l'ultimo
-// mese, per i video nuovi e i numeri di quelli giovani.
+// «non spendere neanche un euro»), pochi video per canale. Dal 01/12/2026
+// (note revisione v4: libreria ferma al 1° novembre) il giro è settimanale:
+// dopo il primo giro si leggono solo i video degli ultimi 10 giorni, al
+// massimo 5 per canale, e le inserzioni restano mensili. Se la quota del
+// mese finisce, i giri restano in coda (spazioApify).
 const VIDEO_PRIMO_GIRO = 15;
-const VIDEO_GIRI_DOPO = 10;
+const VIDEO_GIRI_DOPO = 5;
+const GIORNI_GIRI_DOPO = 10;
 const INSERZIONI_PER_RICERCA = 15;
+const GIORNI_FRA_GIRI_INSERZIONI = 25;
 // La quota è condivisa con la sync delle statistiche dei clienti (~0,6 $ al
 // mese): i giri dei video virali si fermano prima, lasciando questo margine.
 const RISERVA_STATISTICHE_USD = 1;
@@ -143,6 +160,10 @@ serve(async (req) => {
       return jsonResponse(req, await classificaInserzioni(admin));
     }
 
+    if (azione === "verifica") {
+      return jsonResponse(req, await verificaProfilo(token, String(body?.piattaforma || ""), String(body?.handle || ""), String(body?.paese || "IT") as Paese, String(body?.professione || "")));
+    }
+
     if (azione === "account") {
       const accountId = String(body?.accountId || "");
       const { data: acc } = await admin.from("virali_account").select("*").eq("id", accountId).maybeSingle();
@@ -223,9 +244,18 @@ async function avvia(admin: Admin, token: string) {
     }
   }
 
-  const { data: ricerche } = await admin.from("virali_ricerche").select("id, paese, professione, ricerca").eq("attiva", true);
-  for (const r of (ricerche || []) as Array<{ id: string; paese: Paese; professione: string; ricerca: string }>) {
-    giri.push({ tipo: "inserzioni", parametri: { ricerca_id: r.id, paese: r.paese, professione: r.professione, ricerca: r.ricerca, limite: INSERZIONI_PER_RICERCA } });
+  // Le inserzioni restano mensili: un'inserzione accesa da mesi non cambia in
+  // una settimana, e ogni ricerca costa quota Apify.
+  const { count: inserzioniRecenti } = await admin
+    .from("virali_giri")
+    .select("id", { count: "exact", head: true })
+    .eq("tipo", "inserzioni")
+    .gte("creato_il", new Date(Date.now() - GIORNI_FRA_GIRI_INSERZIONI * 86400_000).toISOString());
+  if ((inserzioniRecenti ?? 0) === 0) {
+    const { data: ricerche } = await admin.from("virali_ricerche").select("id, paese, professione, ricerca").eq("attiva", true);
+    for (const r of (ricerche || []) as Array<{ id: string; paese: Paese; professione: string; ricerca: string }>) {
+      giri.push({ tipo: "inserzioni", parametri: { ricerca_id: r.id, paese: r.paese, professione: r.professione, ricerca: r.ricerca, limite: INSERZIONI_PER_RICERCA } });
+    }
   }
 
   if (giri.length === 0) return { ok: true, messaggio: "Nessun account o ricerca attiva", giri: 0 };
@@ -241,7 +271,7 @@ function inputApify(giro: Pick<Giro, "tipo" | "parametri">): Grezzo {
     return {
       username: p.handles,
       resultsLimit: p.limite,
-      ...(p.recenti ? { onlyPostsNewerThan: "35 days" } : {}),
+      ...(p.recenti ? { onlyPostsNewerThan: `${GIORNI_GIRI_DOPO} days` } : {}),
       // I video fissati in cima sono vecchi successi: costano e falsano l'outlier.
       skipPinnedPosts: true,
       includeSharesCount: true,
@@ -415,6 +445,64 @@ async function raccogliAccount(admin: Admin, token: string, acc: AccountRiga) {
   return { ok: true, video: salvati, errore: (dopo as { ultimo_errore?: string | null } | null)?.ultimo_errore || null };
 }
 
+// ── Verifica di un profilo prima di aggiungerlo ─────────────────────────
+// Note revisione v4: un profilo inesistente scritto come @nome non dava né
+// un messaggio né una riga; il paese era quello del menu, mai verificato.
+
+async function verificaProfilo(token: string, piattaforma: string, grezzo: string, scelto: Paese, professione: string) {
+  const handle = normalizzaHandle(grezzo);
+  if (!handleValido(handle)) return { ok: false, error: "Il nome del profilo non è valido: incolla il link del profilo o scrivi @nome." };
+  if (piattaforma !== "instagram" && piattaforma !== "tiktok") return { ok: false, error: "Scegli Instagram o TikTok." };
+  const spazio = await spazioApify(token);
+  // A quota finita non si blocca l'aggiunta: si salva col paese del menu e si legge al prossimo giro.
+  if (!spazio.ok) return { ok: true, trovato: true, non_verificato: true, handle, paese: scelto };
+
+  let nome = "";
+  let bio = "";
+  let regione: string | null = null;
+  let didascalie: string[] = [];
+  if (piattaforma === "instagram") {
+    const res = await fetch(`${APIFY}/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=${token}&timeout=90`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ directUrls: [`https://www.instagram.com/${handle}/`], resultsType: "details", resultsLimit: 1 }),
+    });
+    if (!res.ok) return { ok: false, error: "Non riesco a controllare il profilo adesso: riprova tra qualche minuto." };
+    const items = await res.json().catch(() => []);
+    const d = (Array.isArray(items) ? items[0] : null) as Grezzo | null;
+    if (!d || d.error || !d.username || d.private === true) return { ok: true, trovato: false, handle, messaggio: `@${handle}: profilo non trovato o privato.` };
+    nome = String(d.fullName || "");
+    bio = String(d.biography || "");
+    didascalie = (Array.isArray(d.latestPosts) ? (d.latestPosts as Grezzo[]) : []).map((p) => String(p?.caption || "")).filter(Boolean).slice(0, 12);
+  } else {
+    const res = await fetch(`${APIFY}/acts/${ATTORI.tiktok}/run-sync-get-dataset-items?token=${token}&timeout=90`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(inputApify({ tipo: "tiktok", parametri: { handles: [handle], limite: 6 } })),
+    });
+    if (!res.ok) return { ok: false, error: "Non riesco a controllare il profilo adesso: riprova tra qualche minuto." };
+    const items = await res.json().catch(() => []);
+    const validi = (Array.isArray(items) ? items as Grezzo[] : []).filter((it) => it && !it.error);
+    const autore = (validi[0]?.authorMeta || null) as Grezzo | null;
+    if (!autore || autore.privateAccount === true) return { ok: true, trovato: false, handle, messaggio: `@${handle}: profilo non trovato o privato.` };
+    nome = String(autore.nickName || "");
+    bio = String(autore.signature || "");
+    regione = typeof autore.region === "string" ? autore.region : (typeof validi[0]?.region === "string" ? validi[0].region as string : null);
+    didascalie = validi.map((it) => String(it.text || "")).filter(Boolean);
+  }
+  const lingua = linguaDelTesto([bio, ...didascalie].join("\n"));
+  return {
+    ok: true,
+    trovato: true,
+    handle,
+    nome: nome || null,
+    lingua,
+    lingua_nome: lingua ? NOME_LINGUA[lingua] : null,
+    paese: paeseDalProfilo({ regione, lingua, scelto }),
+    fuori_nicchia: professione ? fuoriNicchia({ nome, bio, didascalie }, professione) : null,
+  };
+}
+
 // ── Salvataggio dei video ───────────────────────────────────────────────
 
 async function salvaVideo(admin: Admin, piattaforma: Piattaforma, items: Grezzo[], handles: string[]): Promise<number> {
@@ -465,16 +553,24 @@ async function salvaVideo(admin: Admin, piattaforma: Piattaforma, items: Grezzo[
   // Outlier su tutto lo storico salvato del canale.
   const { data: storico } = await admin
     .from("virali_video")
-    .select("id, piattaforma, handle, external_id, url, views, pubblicato_il, outlier, copertina")
+    .select("id, piattaforma, handle, external_id, url, views, pubblicato_il, outlier, copertina, didascalia, trascrizione")
     .eq("piattaforma", piattaforma)
     .in("handle", handles);
-  type Storico = { id: string; piattaforma: string; handle: string; external_id: string; url: string; views: number | null; pubblicato_il: string | null; outlier: number | null; copertina: string | null };
+  type Storico = { id: string; piattaforma: string; handle: string; external_id: string; url: string; views: number | null; pubblicato_il: string | null; outlier: number | null; copertina: string | null; didascalia: string | null; trascrizione: string | null };
   const tutti = (storico || []) as Storico[];
   const medie = medieCanale(tutti, oggi);
   const aggiornati = tutti.map((v) => ({ ...v, outlier: outlier(v.views, medie.get(v.handle)) }));
   const cambiati = aggiornati
     .filter((v, i) => v.outlier !== tutti[i].outlier)
     .map(({ id, piattaforma: p, handle, external_id, url, outlier: o }) => ({ id, piattaforma: p, handle, external_id, url, outlier: o }));
+  // Nome e bio dell'autore, quando la piattaforma li dà (TikTok sì, i reel Instagram solo il nome).
+  const autori = new Map<string, { nome: string; bio: string }>();
+  for (const it of items) {
+    const meta = (it?.authorMeta || {}) as Grezzo;
+    const h = String(it?.ownerUsername || meta.name || "").toLowerCase();
+    if (!h || autori.has(h)) continue;
+    autori.set(h, { nome: String(it?.ownerFullName || meta.nickName || ""), bio: String(meta.signature || "") });
+  }
   for (let i = 0; i < cambiati.length; i += 300) {
     const { error } = await admin.from("virali_video").upsert(cambiati.slice(i, i + 300), { onConflict: "id" });
     if (error) console.error("Aggiornamento outlier:", error.message);
@@ -486,9 +582,15 @@ async function salvaVideo(admin: Admin, piattaforma: Piattaforma, items: Grezzo[
   const follower = new Map<string, number>();
   for (const v of letti) if (v.follower !== null) follower.set(v.handle, v.follower);
   for (const handle of handles) {
+    // Note revisione v4: un profilo di running e lifestyle era terzo in
+    // classifica come fisioterapista. Se l'account parla d'altro rispetto
+    // alla sua professione, lo si segna: l'app toglie i suoi video dalla classifica.
+    const professione = datiAccount.get(handle)?.professione || "fisioterapista";
+    const suoi = tutti.filter((v) => v.handle === handle).map((v) => [v.didascalia, String(v.trascrizione || "").slice(0, 300)].filter(Boolean).join(" "));
+    const fuori = fuoriNicchia({ ...(autori.get(handle) || {}), didascalie: suoi }, professione);
     const errore = errori.has(handle)
       ? "Profilo non trovato o privato"
-      : conVideo.has(handle) ? null : "Nessun video trovato nell'ultimo giro";
+      : !conVideo.has(handle) && !suoi.length ? "Nessun video trovato nell'ultimo giro" : fuori;
     const patch: Record<string, unknown> = { ultimo_giro: adesso, ultimo_errore: errore };
     if (medie.has(handle)) patch.media_views = Math.round(medie.get(handle)!);
     if (follower.has(handle)) patch.follower = follower.get(handle);

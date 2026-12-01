@@ -14,9 +14,13 @@ import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit 
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
-import { REGOLA_CLAIM, controlliMeccanici, daRivedere } from "../_shared/brand/metodoCopy.ts";
+import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
+import { FRASE_CAUTELA, REGOLA_SEMAFORO, avvisiSemaforo, conCautela, regolaData, regolaFattiStudio, regolaTono } from "../_shared/brand/semaforo.ts";
+import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import {
   SISTEMA_ANALISI,
+  durataDalleFrasi,
+  videoAdatto,
   SISTEMA_COPIONE,
   leggiAnalisi,
   leggiCopione,
@@ -74,10 +78,14 @@ serve(async (req) => {
     if (!origine) return jsonResponse(req, { error: "Video non trovato" }, 404);
 
     const analisi = origine.analisi || (await analizza(admin, gemini, origine));
+    // Note revisione v4: un video di ballo dava «Perché funziona» e nessun
+    // copione, senza un messaggio. Se non si può rifare, lo si dice subito.
+    const adatto = videoAdatto(analisi);
 
-    if (azione === "analizza") return jsonResponse(req, { ok: true, analisi });
+    if (azione === "analizza") return jsonResponse(req, { ok: true, analisi, adatto });
 
     if (azione === "copione") {
+      if (!adatto.adatto) return jsonResponse(req, { ok: false, nonAdatto: true, motivo: adatto.motivo, analisi });
       const brandId = String(body?.brandId || "");
       const tipo: TipoCopia = body?.tipo === "vicina" ? "vicina" : "esatta";
       // Argomento scelto dall'utente: la struttura dell'originale si applica
@@ -253,11 +261,22 @@ async function linkFresco(o: Origine): Promise<string | null> {
 async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "") {
   const prof = resolveProfession(brand as ProfessionBrandLike);
   const sanitario = prof.id !== "altro";
+  const g = brand as Grezzo;
+  // fatti_studio sta in una migrazione non ancora applicata: si legge se c'è.
+  const fattiStudio = typeof g.fatti_studio === "string" ? g.fatti_studio : "";
+  const regole = [
+    professionPromptBlock(prof),
+    sanitario ? REGOLA_CLAIM : "",
+    sanitario ? REGOLA_SEMAFORO : "",
+    regolaFattiStudio(fattiStudio),
+    regolaTono(brand.tono_voce),
+    regolaData(),
+  ].filter(Boolean).join("\n\n");
   const prompt = promptCopione({
     analisi,
     tipo,
     brand,
-    bloccoProfessione: professionPromptBlock(prof) + (sanitario ? "\n\n" + REGOLA_CLAIM : ""),
+    bloccoProfessione: regole,
     origine: { piattaforma: o.piattaforma === "inserzione" ? "inserzione Meta" : o.piattaforma, handle: o.handle, paese: o.paese, views: o.views },
     argomento,
   });
@@ -281,19 +300,42 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     // Una sola correzione: stesso copione senza le parole vietate.
     copione = await chiedi(`${prompt}\n\nHai già scritto questo copione:\n${JSON.stringify(copione)}\n\nRiscrivilo uguale togliendo queste parole, che non si usano mai: ${vietate.join(", ")}.`);
   }
-  // Le promesse rimaste (spesso sono la leva del format originale: «ti
-  // sentirai subito meglio») non si riscrivono: si segnalano a chi registra.
-  const avvisi = daRivedere(testoDelCopione(copione), { sanitario, coseDaNonDire: brand.parole_da_evitare || [] });
-  // Un materiale promesso (guida, pdf, programma) deve stare nei dati del
-  // brand: il 09/11 il copione prometteva «una guida gratuita per i tuoi
-  // sbandamenti» a uno studio che non ce l'ha.
-  const g = brand as Grezzo;
-  const fonti = [g.descrizione, g.mission, ...[g.servizi, g.vantaggi_competitivi, g.cta_suggerite].flatMap((v) => Array.isArray(v) ? v : [])]
-    .filter((x) => typeof x === "string").join("\n");
-  const promesse = controlliMeccanici(
-    { slides: [{ tipo: "cta", testo: [copione.cta, copione.lead_magnet, copione.didascalia].filter(Boolean).join("\n") }] },
+  // Autotest o esercizio a chi ha vertigini, formicolii, dolore che scende:
+  // la frase di cautela si aggiunge prima dell'invito finale, se manca.
+  if (sanitario && conCautela(testoDelCopione(copione)) !== testoDelCopione(copione).trim()) {
+    const frasi = [...copione.frasi];
+    frasi.splice(Math.max(frasi.length - 1, 0), 0, FRASE_CAUTELA);
+    copione = { ...copione, frasi, durata_stimata_s: durataDalleFrasi(frasi) };
+  }
+  // Il semaforo comune (note revisione v4): promesse, promozioni, fatti che
+  // il Kit non dice, date, cautele, consigli assoluti. Le voci gialle non si
+  // riscrivono: si segnalano a chi registra.
+  const fonti = testoDelKit(g);
+  const avvisi = avvisiSemaforo(testoDelCopione(copione), {
+    sanitario,
+    coseDaNonDire: brand.parole_da_evitare || [],
     fonti,
-  ).filter((p) => p.startsWith("promette un materiale"));
-  for (const p of promesse) avvisi.push(p.replace(/: usa «commenta PAROLA.*$/, ""));
+    oggi: new Date(),
+  });
+  // Un materiale promesso (guida, pdf, programma) deve stare nel Kit: il
+  // 09/11 il copione prometteva «una guida gratuita per i tuoi sbandamenti»
+  // a uno studio che non ce l'ha. Si controlla solo se il copione ne promette uno.
+  const materiale = (copione.lead_magnet || "").trim();
+  if (materiale && !materialeNelKit(materiale, fonti)) {
+    avvisi.push(`Materiale promesso: «${materiale}» nel Brand Kit non c'è → se non ce l'hai, togli il materiale e chiudi con «commenta ${copione.parola_chiave || "PAROLA"} e ti rispondo sul tuo caso».`);
+  }
   return avvisi.length ? { ...copione, da_rivedere: avvisi } : copione;
+}
+
+const MATERIALI = /\b(?:guid[ae]|pdf|e-?book|sched[ae]|programm[ai]|corso|checklist|manuale|piano|mini-?corso|videocorso)\b/iu;
+
+/**
+ * Il materiale promesso è scritto nel Kit? Se la frase non promette un
+ * materiale («ti rispondo sul tuo caso») va bene; se lo promette, nel Kit
+ * deve esserci lo stesso tipo di materiale.
+ */
+function materialeNelKit(materiale: string, kit: string): boolean {
+  const tipo = materiale.match(MATERIALI)?.[0];
+  if (!tipo) return true;
+  return new RegExp(`\\b${tipo.slice(0, 4)}`, "iu").test(kit);
 }

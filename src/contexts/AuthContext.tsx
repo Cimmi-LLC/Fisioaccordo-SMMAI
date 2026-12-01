@@ -42,6 +42,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
+    }).catch((e) => {
+      // Sessione non letta (server che non risponde): niente errore non
+      // gestito. Il listener qui sopra la aggiorna appena arriva; se tarda,
+      // AppLayout dopo 10 secondi mostra «Non riusciamo a collegarci».
+      console.warn('[auth] sessione non letta:', e);
     });
 
     return () => subscription.unsubscribe();
