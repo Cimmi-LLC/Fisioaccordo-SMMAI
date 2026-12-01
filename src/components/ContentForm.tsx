@@ -1,5 +1,7 @@
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import { stimaTempi } from "@/lib/brand/postCaroselli";
+import { numSlideCarosello } from "@/lib/carouselText";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Sparkles, ChevronDown, ChevronUp } from "lucide-react";
@@ -31,8 +33,8 @@ interface ContentFormProps {
   onPublish?: (platforms: string[]) => void;
 }
 
-const FieldLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="label-field mb-1.5">{children}</div>
+const FieldLabel: React.FC<{ children: React.ReactNode; id?: string }> = ({ children, id }) => (
+  <div className="label-field mb-1.5" id={id}>{children}</div>
 );
 
 const ContentForm: React.FC<ContentFormProps> = ({
@@ -42,6 +44,16 @@ const ContentForm: React.FC<ContentFormProps> = ({
   onGenerate,
 }) => {
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const uid = useId();
+  const idDescrizione = `${uid}-descrizione`;
+  const idQuanti = `${uid}-quanti`;
+  const idTipo = `${uid}-tipo`;
+  const idSlide = `${uid}-slide`;
+  // Tempi calcolati su quanti post e quante slide (prima «~10s a post» e
+  // «30-90 secondi», qualunque fosse la scelta).
+  const nPost = parseInt(formData.numVariations || '1', 10) || 1;
+  const nSlide = formData.postType === 'carosello' ? parseInt(formData.numSlides || '5', 10) || 5 : 1;
+  const tempi = stimaTempi(nPost, nSlide);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey && formData.description.trim()) {
@@ -56,10 +68,11 @@ const ContentForm: React.FC<ContentFormProps> = ({
         <div className="space-y-4">
           {/* Main input */}
           <div data-tour="post-input">
-            <label className="block text-[13px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
+            <label htmlFor={idDescrizione} className="block text-[13px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
               Di cosa vuoi parlare?
             </label>
             <textarea
+              id={idDescrizione}
               value={formData.description}
               onChange={(e) => onInputChange('description', e.target.value)}
               onKeyDown={handleKeyDown}
@@ -81,10 +94,10 @@ const ContentForm: React.FC<ContentFormProps> = ({
 
           {/* Variations selector */}
           <div data-tour="post-quantity">
-            <label className="block text-[12px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
+            <div id={idQuanti} className="block text-[12px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
               Quanti post diversi generare?
-            </label>
-            <div className="grid grid-cols-4 gap-2">
+            </div>
+            <div className="grid grid-cols-4 gap-2" role="group" aria-labelledby={idQuanti}>
               {(['1', '2', '3', '4'] as const).map((n) => {
                 const isActive = (formData.numVariations || '1') === n;
                 return (
@@ -92,6 +105,8 @@ const ContentForm: React.FC<ContentFormProps> = ({
                     key={n}
                     type="button"
                     onClick={() => onInputChange('numVariations', n)}
+                    aria-label={n === '1' ? 'Un post' : `${n} post diversi`}
+                    aria-pressed={isActive}
                     className="text-[14px] font-black py-2.5 rounded-lg transition-all"
                     style={{
                       backgroundColor: isActive ? 'var(--rosa)' : 'var(--bg)',
@@ -106,7 +121,7 @@ const ContentForm: React.FC<ContentFormProps> = ({
               })}
             </div>
             <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)' }}>
-              Da 2+ l'AI trova angoli completamente diversi sullo stesso topic (es. esercizi, segnali, miti, errori). Tempi: ~10s a post.
+              Da 2 in su l'AI trova angoli diversi sullo stesso argomento (es. esercizi, segnali, miti, errori).
             </p>
           </div>
 
@@ -129,13 +144,14 @@ const ContentForm: React.FC<ContentFormProps> = ({
             )}
           </button>
           <p className="text-[11px] -mt-2 text-center" style={{ color: 'var(--ink3)' }}>
-            Il copy arriva in 30-90 secondi (lo scriviamo, lo controlliamo e se serve lo riscriviamo); le slide grafiche richiedono 1-2 minuti in più. Non ricaricare la pagina.
+            {tempi.frase}
           </p>
 
           {/* Advanced options toggle */}
           <button
             type="button"
             onClick={() => setShowAdvanced(!showAdvanced)}
+            aria-expanded={showAdvanced}
             className="w-full flex items-center justify-center gap-1.5 text-[11px] font-semibold py-1"
             style={{ color: 'var(--ink3)', background: 'transparent', border: 'none', cursor: 'pointer' }}
           >
@@ -147,9 +163,14 @@ const ContentForm: React.FC<ContentFormProps> = ({
           {showAdvanced && (
             <div className="grid grid-cols-2 gap-3 p-4 rounded-xl" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)' }}>
               <div>
-                <FieldLabel>Tipo</FieldLabel>
-                <Select value={formData.postType} onValueChange={(v) => { onInputChange('postType', v); if (v === 'post-singolo' || v === 'reel') onInputChange('numSlides', '1'); }}>
-                  <SelectTrigger className="h-9 text-xs font-medium" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '9px', color: 'var(--ink)' }}>
+                <FieldLabel id={idTipo}>Tipo</FieldLabel>
+                <Select value={formData.postType} onValueChange={(v) => {
+                  onInputChange('postType', v);
+                  if (v === 'post-singolo' || v === 'reel') onInputChange('numSlides', '1');
+                  // Tornando al carosello il menu Slide restava su «1», che non c'è fra le scelte.
+                  else if (v === 'carosello') onInputChange('numSlides', numSlideCarosello(formData.numSlides));
+                }}>
+                  <SelectTrigger aria-labelledby={idTipo} className="h-9 text-xs font-medium" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '9px', color: 'var(--ink)' }}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -160,9 +181,9 @@ const ContentForm: React.FC<ContentFormProps> = ({
               </div>
               {formData.postType === 'carosello' && (
               <div>
-                <FieldLabel>Slide</FieldLabel>
+                <FieldLabel id={idSlide}>Slide</FieldLabel>
                 <Select value={formData.numSlides} onValueChange={(v) => onInputChange('numSlides', v)}>
-                  <SelectTrigger className="h-9 text-xs font-medium" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '9px', color: 'var(--ink)' }}>
+                  <SelectTrigger aria-labelledby={idSlide} className="h-9 text-xs font-medium" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '9px', color: 'var(--ink)' }}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
