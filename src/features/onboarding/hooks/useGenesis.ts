@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { extractErrorMessage } from '@/lib/errors';
+import { messaggioErrore } from '@/lib/errors';
 import { extractPalette, mergePaletteWithBrandKit, type PaletteResult } from '@/lib/brand/extractor.ts';
 import { downscaleImage, runWithLimit } from '@/lib/brand/imagePrep.ts';
 import type { BrandSemantics } from '@/lib/brand/artDirector.ts';
@@ -136,7 +136,7 @@ export function useGenesis(brandId: string | null) {
         .eq('id', brandId);
       return true;
     } catch (e) {
-      toast({ title: 'Errore caricamento', description: extractErrorMessage(e), variant: 'destructive' });
+      toast({ title: 'Caricamento non riuscito', description: messaggioErrore(e), variant: 'destructive' });
       return false;
     } finally {
       setBusy(false);
@@ -157,7 +157,7 @@ export function useGenesis(brandId: string | null) {
       setSemantics(data.semantics as BrandSemantics);
       return true;
     } catch (e) {
-      toast({ title: 'Errore analisi', description: extractErrorMessage(e), variant: 'destructive' });
+      toast({ title: 'Analisi non riuscita', description: messaggioErrore(e), variant: 'destructive' });
       return false;
     } finally {
       setBusy(false);
@@ -184,7 +184,7 @@ export function useGenesis(brandId: string | null) {
       setGenomeVersion(data.genomeVersion as number);
       return true;
     } catch (e) {
-      toast({ title: 'Errore generazione', description: extractErrorMessage(e), variant: 'destructive' });
+      toast({ title: 'Generazione non riuscita', description: messaggioErrore(e), variant: 'destructive' });
       return false;
     } finally {
       setBusy(false);
@@ -201,7 +201,7 @@ export function useGenesis(brandId: string | null) {
       toast({ title: 'Template approvato', description: 'Il tuo template e pronto per generare caroselli.' });
       return true;
     } catch (e) {
-      toast({ title: 'Errore approvazione', description: extractErrorMessage(e), variant: 'destructive' });
+      toast({ title: 'Approvazione non riuscita', description: messaggioErrore(e), variant: 'destructive' });
       return false;
     } finally {
       setBusy(false);

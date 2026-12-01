@@ -81,12 +81,18 @@ describe('messaggi', () => {
     expect(messaggioErroreStorie(new Error(frase))).toBe(frase);
   });
 
-  it('gli errori tecnici diventano una frase che dice cosa fare', () => {
-    expect(messaggioErroreStorie(new Error('No JSON array'))).toMatch(/formato che non riesco a leggere/);
-    expect(messaggioErroreStorie(new SyntaxError('Unexpected token } in JSON at position 812'))).toMatch(/formato/);
-    expect(messaggioErroreStorie(new Error('Edge Function returned a non-2xx status code'))).toMatch(/non ha risposto in tempo/);
-    expect(messaggioErroreStorie(new Error('AI API error: 500'))).toMatch(/ha dato errore/);
+  it('gli errori tecnici diventano una frase che dice cosa fare (messaggioErrore comune)', () => {
+    expect(messaggioErroreStorie(new Error('No JSON array'))).toMatch(/incompleta/);
+    expect(messaggioErroreStorie(new SyntaxError('Unexpected token } in JSON at position 812'))).toMatch(/incompleta/);
+    expect(messaggioErroreStorie(new Error('Edge Function returned a non-2xx status code'))).toMatch(/non è riuscito a finire/);
+    expect(messaggioErroreStorie(new Error('timeout: nessuna risposta dopo 120 secondi'))).toMatch(/non ha risposto in tempo/);
     expect(messaggioErroreStorie(null)).toMatch(/non sono arrivate/);
+  });
+
+  it('revisione v4: mai più «di solito al secondo tentativo passa»', () => {
+    for (const e of [new Error('No JSON array'), new Error('Unexpected end of JSON input'), new Error('boh')]) {
+      expect(messaggioErroreStorie(e)).not.toMatch(/secondo tentativo/);
+    }
   });
 
   it('non dice mai solo «Errore. Riprova.»', () => {

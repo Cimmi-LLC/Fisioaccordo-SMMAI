@@ -23,6 +23,8 @@ export interface BrandProfile {
   temi_chiave: string[];
   cta_suggerite: string[];
   persona_scrittura: string;
+  /** Fatti veri dello studio (durata della visita, come si prenota, orari): gli unici numeri sullo studio che i generatori citano. */
+  fatti_studio?: string;
   // Visual identity
   colore_primario: string;
   colore_secondario: string;

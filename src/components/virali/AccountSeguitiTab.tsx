@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -7,9 +7,10 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
-import { handleValido, normalizzaHandle, numeroBreve, piattaformaDaLink, urlProfilo, type Paese, type Piattaforma } from '@/lib/brand/virali';
+import { eFuoriNicchia, handleValido, normalizzaHandle, numeroBreve, piattaformaDaLink, urlProfilo, type Paese, type Piattaforma } from '@/lib/brand/virali';
+import { messaggioErrore } from '@/lib/errors';
 import {
-  accendiRicerca, aggiornaLibreria, aggiungiAccount, aggiungiRicerca, contoApify, eliminaAccount, eliminaRicerca, modificaAccount, raccogliAccount,
+  accendiRicerca, aggiornaLibreria, aggiungiAccount, aggiungiRicerca, contoApify, eliminaAccount, eliminaRicerca, modificaAccount, raccogliAccount, verificaProfilo,
   type AccountSeguito, type ContoApify, type RicercaInserzioni,
 } from '@/services/virali';
 import { Filtro, OPZIONI_PROFESSIONE, dataBreve, etichettaPaese, etichettaPiattaforma, etichettaProfessione } from './comuni';
@@ -32,7 +33,7 @@ const RigaAccount: React.FC<{
       toast({ title: r.errore ? `@${a.handle}: ${r.errore}` : `@${a.handle}: ${r.video ?? 0} video letti` });
       onCambia();
     } catch (e) {
-      toast({ title: 'Lettura non riuscita', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: 'Lettura non riuscita', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setLavoro(false);
     }
@@ -40,19 +41,19 @@ const RigaAccount: React.FC<{
   const elimina = async () => {
     if (!window.confirm(`Togliere @${a.handle} dagli account seguiti?`)) return;
     try { await eliminaAccount(a.id); onCambia(); } catch (e) {
-      toast({ title: 'Non eliminato', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: 'Non eliminato', description: messaggioErrore(e), variant: 'destructive' });
     }
   };
   const attiva = async (attivo: boolean) => {
     try { await modificaAccount(a.id, { attivo }); onCambia(); } catch (e) {
-      toast({ title: 'Non salvato', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: 'Non salvato', description: messaggioErrore(e), variant: 'destructive' });
     }
   };
 
   return (
     <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 py-2 border-b last:border-0 text-sm" style={{ color: 'var(--ink)' }}>
       <a href={urlProfilo(a.piattaforma, a.handle)} target="_blank" rel="noopener noreferrer" className="font-bold flex items-center gap-1 w-[220px] shrink-0 truncate">
-        @{a.handle} <ExternalLink className="h-3 w-3 shrink-0" style={{ color: 'var(--ink3)' }} />
+        @{a.handle} <ExternalLink className="h-3 w-3 shrink-0" style={{ color: 'var(--ink3)' }} aria-hidden="true" />
       </a>
       <span className="text-xs min-w-0 flex-1 sm:truncate" style={{ color: 'var(--ink3)' }} title={a.vende || undefined}>
         {etichettaPiattaforma(a.piattaforma)} · {etichettaPaese(a.paese)} · {etichettaProfessione(a.professione)}
@@ -62,15 +63,18 @@ const RigaAccount: React.FC<{
         {a.ultimo_giro ? ` · letto il ${dataBreve(a.ultimo_giro)}` : ' · mai letto'}
       </span>
       {a.ultimo_errore && (
-        <span className="flex items-center gap-1 text-xs shrink-0" style={{ color: 'var(--rosa)' }}><AlertTriangle className="h-3 w-3" /> {a.ultimo_errore}</span>
+        // «Fuori nicchia» è un avviso, non un errore: i suoi video escono dalla classifica.
+        <span className="flex items-center gap-1 text-xs shrink-0 max-w-[320px]" style={{ color: eFuoriNicchia(a.ultimo_errore) ? '#b45309' : 'var(--rosa)' }}>
+          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" /> {a.ultimo_errore}
+        </span>
       )}
       {modificabile && (
         <div className="ml-auto flex items-center gap-2 shrink-0">
-          <Switch checked={a.attivo} onCheckedChange={attiva} title="Seguito" />
-          <Button size="sm" variant="ghost" onClick={aggiorna} disabled={lavoro} title="Leggi adesso">
-            {lavoro ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          <Switch checked={a.attivo} onCheckedChange={attiva} title="Seguito" aria-label={`Segui @${a.handle}`} />
+          <Button size="sm" variant="ghost" onClick={aggiorna} disabled={lavoro} title="Leggi adesso" aria-label={`Leggi adesso i video di @${a.handle}`}>
+            {lavoro ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
           </Button>
-          <Button size="sm" variant="ghost" onClick={elimina} title="Togli"><Trash2 className="h-4 w-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={elimina} title="Togli" aria-label={`Togli @${a.handle}`}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
         </div>
       )}
     </div>
@@ -97,11 +101,16 @@ const AccountSeguitiTab: React.FC<{
   const [salvo, setSalvo] = useState(false);
   const [aggiornoTutto, setAggiornoTutto] = useState(false);
   const [nuovaRicerca, setNuovaRicerca] = useState({ paese: 'IT' as Paese, professione: 'fisioterapista', ricerca: '' });
+  // Esito della verifica, sotto il campo: resta finché non si cambia il link.
+  const [avviso, setAvviso] = useState<{ tipo: 'errore' | 'info'; testo: string } | null>(null);
+  const idLink = useId();
+  const idAvviso = useId();
+  const idParole = useId();
 
   const [conto, setConto] = useState<ContoApify | null>(null);
   useEffect(() => {
     if (!isAdmin) return;
-    contoApify().then(setConto).catch((e) => setConto({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    contoApify().then(setConto).catch((e) => setConto({ ok: false, error: messaggioErrore(e) }));
   }, [isAdmin]);
 
   const miei = account.filter((a) => a.user_id === user?.id && a.brand_id === activeBrandId);
@@ -124,12 +133,30 @@ const AccountSeguitiTab: React.FC<{
       return;
     }
     setSalvo(true);
+    setAvviso(null);
     try {
+      // Note revisione v4: un profilo inesistente non dava né un messaggio né
+      // una riga, e un profilo inglese finiva fra gli italiani. Prima si guarda il profilo.
+      const prof = professione || professioneBrand;
+      const v = await verificaProfilo(p, handle, paese, prof);
+      if (v.trovato === false) {
+        setAvviso({ tipo: 'errore', testo: `@${handle}: profilo non trovato o privato. Controlla il nome: i profili privati non si possono leggere.` });
+        return;
+      }
+      const paeseVero = (v.paese || paese) as Paese;
+      const note: string[] = [];
+      if (paeseVero !== paese) {
+        note.push(`Il profilo è in ${v.lingua_nome || 'un\'altra lingua'}: l'ho messo in «${OPZIONI_PAESE.find((o) => o.id === paeseVero)?.label || paeseVero}», non in «${OPZIONI_PAESE.find((o) => o.id === paese)?.label || paese}».`);
+      }
+      if (v.fuori_nicchia) note.push(`${v.fuori_nicchia} Lo aggiungo lo stesso, ma i suoi video non entrano in classifica.`);
+      if (v.non_verificato) note.push('Non ho potuto controllare il profilo adesso (quota di lettura del mese finita): lo leggo al prossimo giro.');
+      if (note.length) setAvviso({ tipo: 'info', testo: note.join(' ') });
       const nuovo = await aggiungiAccount({
         piattaforma: p,
         handle,
-        paese,
-        professione: professione || professioneBrand,
+        paese: paeseVero,
+        nome: v.nome || null,
+        professione: prof,
         vende: vende.trim() || null,
         brand_id: libero ? null : activeBrandId,
         user_id: libero ? null : user?.id || null,
@@ -143,20 +170,20 @@ const AccountSeguitiTab: React.FC<{
       onCambia();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      toast({ title: 'Non aggiunto', description: /duplicate|unico/i.test(msg) ? 'Lo segui già.' : msg, variant: 'destructive' });
+      toast({ title: 'Non aggiunto', description: /duplicate|unico/i.test(msg) ? 'Lo segui già.' : messaggioErrore(e), variant: 'destructive' });
     } finally {
       setSalvo(false);
     }
   };
 
   const aggiornaTutto = async () => {
-    if (!window.confirm('Rileggo tutti gli account e le inserzioni adesso? Usa la quota gratuita di Apify del mese, come il giro mensile.')) return;
+    if (!window.confirm('Rileggo tutti gli account adesso? Usa la quota gratuita di Apify del mese, come il giro di ogni settimana.')) return;
     setAggiornoTutto(true);
     try {
       const r = await aggiornaLibreria();
       toast({ title: r.messaggio || `Messi in coda ${r.giri ?? 0} giri`, description: 'I video arrivano nei prossimi 10-30 minuti.' });
     } catch (e) {
-      toast({ title: 'Non avviato', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: 'Non avviato', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setAggiornoTutto(false);
     }
@@ -169,7 +196,7 @@ const AccountSeguitiTab: React.FC<{
       setNuovaRicerca((r) => ({ ...r, ricerca: '' }));
       onCambia();
     } catch (e) {
-      toast({ title: 'Ricerca non salvata', description: e instanceof Error ? e.message : String(e), variant: 'destructive' });
+      toast({ title: 'Ricerca non salvata', description: messaggioErrore(e), variant: 'destructive' });
     }
   };
 
@@ -187,14 +214,15 @@ const AccountSeguitiTab: React.FC<{
           Incolla il link del profilo Instagram o TikTok. Leggiamo i suoi ultimi 30 video e ti diciamo quali sono andati sopra la sua media.
         </p>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs font-semibold grow min-w-[220px]" style={{ color: 'var(--ink3)' }}>
-            Link o @nome
-            <Input value={link} onChange={(e) => {
+          <div className="flex flex-col gap-1 text-xs font-semibold grow min-w-[220px]" style={{ color: 'var(--ink3)' }}>
+            <label htmlFor={idLink}>Link o @nome</label>
+            <Input id={idLink} value={link} aria-describedby={avviso ? idAvviso : undefined} onChange={(e) => {
               setLink(e.target.value);
+              setAvviso(null);
               const p = piattaformaDaLink(e.target.value);
               if (p) setPiattaforma(p);
             }} placeholder="https://www.instagram.com/nome/" />
-          </label>
+          </div>
           <Filtro etichetta="Piattaforma" valore={piattaforma} onChange={(v) => setPiattaforma(v as Piattaforma)} opzioni={OPZIONI_PIATTAFORMA} larghezza="w-36" />
           <Filtro etichetta="Paese" valore={paese} onChange={(v) => setPaese(v as Paese)} opzioni={OPZIONI_PAESE} larghezza="w-32" />
           {isAdmin && (
@@ -210,9 +238,22 @@ const AccountSeguitiTab: React.FC<{
             </>
           )}
           <Button onClick={aggiungi} disabled={salvo || !link.trim()}>
-            {salvo ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Plus className="h-4 w-4 mr-1" />} Aggiungi
+            {salvo ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : <Plus className="h-4 w-4 mr-1" aria-hidden="true" />} Aggiungi
           </Button>
         </div>
+        {salvo && <div role="status" className="text-xs" style={{ color: 'var(--ink3)' }}>Controllo il profilo… ci vuole circa un minuto.</div>}
+        {avviso && (
+          <div
+            id={idAvviso}
+            role={avviso.tipo === 'errore' ? 'alert' : 'status'}
+            className="flex items-start gap-2 rounded-xl px-3 py-2 text-sm"
+            style={avviso.tipo === 'errore'
+              ? { backgroundColor: 'rgba(217,4,142,0.08)', border: '1px solid var(--rosa)', color: 'var(--ink)' }
+              : { backgroundColor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.45)', color: 'var(--ink)' }}
+          >
+            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" /> {avviso.testo}
+          </div>
+        )}
         {miei.length > 0 && (
           <div className="pt-2">
             <div className="text-xs font-bold uppercase tracking-wide mb-1" style={{ color: 'var(--ink3)' }}>I tuoi competitor</div>
@@ -226,12 +267,12 @@ const AccountSeguitiTab: React.FC<{
           <div className="font-black" style={{ color: 'var(--ink)' }}>Libreria: {libreria.length} account in Italia e in America</div>
           {isAdmin && (
             <Button size="sm" variant="outline" className="ml-auto" onClick={aggiornaTutto} disabled={aggiornoTutto}>
-              {aggiornoTutto ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <RefreshCw className="h-4 w-4 mr-1" />} Aggiorna adesso
+              {aggiornoTutto ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : <RefreshCw className="h-4 w-4 mr-1" aria-hidden="true" />} Aggiorna adesso
             </Button>
           )}
         </div>
         <p className="text-sm" style={{ color: 'var(--ink3)' }}>
-          Professionisti della salute che fanno tante visualizzazioni e vendono con i video. Si rileggono da soli una volta al mese.
+          Professionisti della salute che fanno tante visualizzazioni e vendono con i video. Si rileggono da soli una volta a settimana, il lunedì notte. Gli account che parlano d'altro sono segnati «Fuori nicchia» e i loro video non entrano in classifica.
         </p>
         {isAdmin && conto && (
           <div className="rounded-xl px-3 py-2 text-xs" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink)' }}>
@@ -251,15 +292,15 @@ const AccountSeguitiTab: React.FC<{
       {isAdmin && (
         <section className="rounded-2xl border p-4 space-y-3 bg-white">
           <div className="font-black" style={{ color: 'var(--ink)' }}>Parole cercate nella Libreria inserzioni</div>
-          <p className="text-sm" style={{ color: 'var(--ink3)' }}>Una volta al mese si cercano le inserzioni video accese con queste parole, in Italia e in America. Clicca una parola per accenderla o spegnerla.</p>
+          <p className="text-sm" style={{ color: 'var(--ink3)' }}>Circa una volta al mese si cercano le inserzioni video accese con queste parole, in Italia e in America. Clicca una parola per accenderla o spegnerla.</p>
           <div className="flex flex-wrap items-end gap-3">
             <Filtro etichetta="Paese" valore={nuovaRicerca.paese} onChange={(v) => setNuovaRicerca((r) => ({ ...r, paese: v as Paese }))} opzioni={OPZIONI_PAESE.slice(0, 2)} larghezza="w-32" />
             <Filtro etichetta="Professione" valore={nuovaRicerca.professione} onChange={(v) => setNuovaRicerca((r) => ({ ...r, professione: v }))} opzioni={OPZIONI_PROFESSIONE} larghezza="w-52" />
-            <label className="flex flex-col gap-1 text-xs font-semibold" style={{ color: 'var(--ink3)' }}>
+            <label htmlFor={idParole} className="flex flex-col gap-1 text-xs font-semibold" style={{ color: 'var(--ink3)' }}>
               Parole
-              <Input value={nuovaRicerca.ricerca} onChange={(e) => setNuovaRicerca((r) => ({ ...r, ricerca: e.target.value }))} placeholder="mal di schiena" className="w-52" />
+              <Input id={idParole} value={nuovaRicerca.ricerca} onChange={(e) => setNuovaRicerca((r) => ({ ...r, ricerca: e.target.value }))} placeholder="mal di schiena" className="w-52" />
             </label>
-            <Button variant="outline" onClick={salvaRicerca} disabled={!nuovaRicerca.ricerca.trim()}><Plus className="h-4 w-4 mr-1" /> Aggiungi</Button>
+            <Button variant="outline" onClick={salvaRicerca} disabled={!nuovaRicerca.ricerca.trim()}><Plus className="h-4 w-4 mr-1" aria-hidden="true" /> Aggiungi parola</Button>
           </div>
           <div className="flex flex-wrap gap-2">
             {ricerche.map((r) => (
@@ -267,11 +308,12 @@ const AccountSeguitiTab: React.FC<{
                 <button
                   onClick={async () => { await accendiRicerca(r.id, !r.attiva).catch(() => undefined); onCambia(); }}
                   title={r.attiva ? 'Accesa: clicca per spegnerla' : 'Spenta: clicca per accenderla'}
+                  aria-pressed={r.attiva}
                   style={{ textDecoration: r.attiva ? 'none' : 'line-through' }}
                 >
                   {etichettaPaese(r.paese)} · {r.ricerca}
                 </button>
-                <button onClick={async () => { await eliminaRicerca(r.id).catch(() => undefined); onCambia(); }} title="Togli"><Trash2 className="h-3 w-3" /></button>
+                <button onClick={async () => { await eliminaRicerca(r.id).catch(() => undefined); onCambia(); }} title="Togli" aria-label={`Togli la parola «${r.ricerca}»`}><Trash2 className="h-3 w-3" aria-hidden="true" /></button>
               </span>
             ))}
           </div>

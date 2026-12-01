@@ -8,6 +8,8 @@ import VideoViraliTab from '@/components/virali/VideoViraliTab';
 import InserzioniTab from '@/components/virali/InserzioniTab';
 import AccountSeguitiTab from '@/components/virali/AccountSeguitiTab';
 import CopioniTab from '@/components/virali/CopioniTab';
+import { dataBreve } from '@/components/virali/comuni';
+import { eFuoriNicchia } from '@/lib/brand/virali';
 
 const ViraliPage = () => {
   const { user } = useAuth();
@@ -34,6 +36,16 @@ const ViraliPage = () => {
     [account, user?.id, activeBrandId],
   );
   const soloHandle = useMemo(() => (soloMiei && mieiHandle.length ? mieiHandle : null), [soloMiei, mieiHandle]);
+  // Account della libreria che parlano d'altro (running, lifestyle…): i loro
+  // video restano fuori dalla classifica (note revisione v4).
+  const chiaveFuori = account.filter((a) => a.brand_id === null && eFuoriNicchia(a.ultimo_errore)).map((a) => a.handle).sort().join(',');
+  // Lista stabile come mieiHandle: cambia solo se cambiano gli account fuori nicchia.
+  const escludiHandle = useMemo(() => (chiaveFuori ? chiaveFuori.split(',') : null), [chiaveFuori]);
+  // Data dell'ultima lettura della libreria: si vede se è ferma.
+  const ultimaLettura = useMemo(() => {
+    const date = account.filter((a) => a.brand_id === null && a.ultimo_giro).map((a) => a.ultimo_giro as string).sort();
+    return date.length ? date[date.length - 1] : null;
+  }, [account]);
 
   return (
     <div className="max-w-6xl mx-auto p-6">
@@ -44,6 +56,11 @@ const ViraliPage = () => {
         I video che fanno più visualizzazioni nel tuo settore, in Italia e in America, e le inserzioni che restano accese da mesi.
         Trova quello giusto e premi «Duplica questo video»: ti scriviamo il copione per il tuo studio.
       </p>
+      {ultimaLettura && (
+        <p className="text-xs mb-3" style={{ color: 'var(--ink3)' }}>
+          Libreria letta l'ultima volta il {dataBreve(ultimaLettura)}: si rilegge da sola una volta a settimana.
+        </p>
+      )}
 
       {/* Mini tutorial: la sezione è potente ma non intuitiva (revisione 03/11). */}
       <details className="mb-6 max-w-3xl rounded-2xl" style={{ backgroundColor: 'var(--viola-dim)', border: '1px solid var(--viola)' }}>
@@ -56,14 +73,14 @@ const ViraliPage = () => {
           <li><span className="font-semibold">Apri il video</span>: ti diciamo perché ha funzionato (format, hook, struttura).</li>
           <li><span className="font-semibold">Scrivi il TUO argomento</span> nella casella e premi «Copia esatta»: prendiamo la struttura dell'originale e la applichiamo al tuo tema. «Copia vicina» cambia anche angolo e hook.</li>
           <li><span className="font-semibold">Il copione compare lì sotto</span>, frase per frase, con testi a schermo e indicazioni di ripresa. Resta salvato in «I miei copioni».</li>
-          <li><span className="font-semibold">«Inserzioni che fanno soldi»</span>: le ads accese da settimane o mesi. Nessuno paga per mesi un video che non rende: sono le ads da studiare.</li>
+          <li><span className="font-semibold">«Inserzioni che durano»</span>: le inserzioni di professionisti sanitari accese da settimane o mesi, senza promesse né promozioni. Se uno studio la tiene accesa così a lungo, di solito funziona: sono le inserzioni da studiare.</li>
         </ol>
       </details>
 
       <Tabs defaultValue="video">
         <TabsList className="mb-5 flex-wrap h-auto">
           <TabsTrigger value="video">Video virali</TabsTrigger>
-          <TabsTrigger value="inserzioni">Inserzioni che fanno soldi</TabsTrigger>
+          <TabsTrigger value="inserzioni">Inserzioni che durano</TabsTrigger>
           <TabsTrigger value="account">Account seguiti</TabsTrigger>
           <TabsTrigger value="copioni">I miei copioni</TabsTrigger>
         </TabsList>
@@ -74,7 +91,7 @@ const ViraliPage = () => {
               <Switch checked={soloMiei} onCheckedChange={setSoloMiei} /> Solo i miei competitor ({mieiHandle.length})
             </label>
           )}
-          <VideoViraliTab soloHandle={soloHandle} />
+          <VideoViraliTab soloHandle={soloHandle} escludiHandle={escludiHandle} />
         </TabsContent>
         <TabsContent value="inserzioni"><InserzioniTab /></TabsContent>
         <TabsContent value="account"><AccountSeguitiTab account={account} ricerche={ricerche} onCambia={carica} /></TabsContent>

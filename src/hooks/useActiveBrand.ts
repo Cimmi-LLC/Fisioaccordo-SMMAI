@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import type { BrandProfile } from '@/types/brand';
+import { messaggioErrore } from '@/lib/errors';
 
 const LS_KEY = 'fisioaccordo:active_brand_id';
 
@@ -25,6 +26,9 @@ export const useActiveBrand = () => {
         supabase.from('user_settings').select('active_brand_id').eq('user_id', user.id).maybeSingle(),
       ]);
 
+      // Una lettura fallita (o chiusa per tempo) non vale «nessun brand»:
+      // si tiene la lista di prima invece di svuotarla.
+      if (brandsRes.error) throw brandsRes.error;
       const list = (brandsRes.data as BrandProfile[]) || [];
       setBrands(list);
 
@@ -108,7 +112,7 @@ export const useActiveBrand = () => {
     } catch (err) {
       toast({
         title: 'Errore creazione brand',
-        description: err instanceof Error ? err.message : 'Errore',
+        description: messaggioErrore(err),
         variant: 'destructive',
       });
       return null;
@@ -127,7 +131,7 @@ export const useActiveBrand = () => {
         .select();
       if (error) throw error;
       if (!deleted || deleted.length === 0) {
-        throw new Error('Permesso negato (RLS): nessuna riga eliminata');
+        throw new Error('Non hai il permesso di eliminare questo brand.');
       }
       const remaining = brands.filter(b => b.id !== brandId);
       setBrands(remaining);
@@ -142,7 +146,7 @@ export const useActiveBrand = () => {
     } catch (err) {
       toast({
         title: 'Errore eliminazione',
-        description: err instanceof Error ? err.message : 'Errore',
+        description: messaggioErrore(err),
         variant: 'destructive',
       });
       return false;

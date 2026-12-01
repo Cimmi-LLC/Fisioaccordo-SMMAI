@@ -1,0 +1,78 @@
+import { describe, it, expect } from 'vitest';
+import {
+  motiviPromessa, propostaSenzaPromessa, frasiDaRiscrivere, applicaRiscrittura, kitSenzaPromesse,
+  CTA_DI_RISERVA, TEMA_AL_POSTO_DEGLI_ESITI,
+} from '../kitPulito.ts';
+
+// Le frasi vere trovate dal reparto social nel Kit il 27/11/2026.
+const kitDelTest = {
+  descrizione: 'Studio di fisioterapia a Milano. Trattamenti manuali per una risoluzione efficace e duratura del problema.',
+  vantaggi_competitivi: ['Riduzione del numero di sedute', 'Risoluzione duratura dei problemi', 'Specializzato in cervicale e vertigini'],
+  cta_suggerite: ['Risolvi i tuoi dolori cervicali: prenota una visita', 'Chiamaci per una valutazione'],
+  temi_chiave: ['Storie di successo dei pazienti', 'Postura al lavoro'],
+};
+
+describe('kitPulito', () => {
+  it('trova le promesse prese dal sito, campo per campo', () => {
+    const voci = frasiDaRiscrivere(kitDelTest, { sanitario: true });
+    const frasi = voci.map((v) => `${v.campo}|${v.frase}`);
+    expect(frasi).toContain('descrizione|Trattamenti manuali per una risoluzione efficace e duratura del problema.');
+    expect(frasi).toContain('vantaggi_competitivi|Riduzione del numero di sedute');
+    expect(frasi).toContain('vantaggi_competitivi|Risoluzione duratura dei problemi');
+    expect(frasi).toContain('cta_suggerite|Risolvi i tuoi dolori cervicali: prenota una visita');
+    expect(frasi).toContain('temi_chiave|Storie di successo dei pazienti');
+    expect(frasi).not.toContain('vantaggi_competitivi|Specializzato in cervicale e vertigini');
+    expect(frasi.some((f) => f.startsWith('descrizione|Studio di fisioterapia'))).toBe(false);
+  });
+
+  it('per chi non è sanitario non segna niente', () => {
+    expect(frasiDaRiscrivere(kitDelTest, { sanitario: false })).toEqual([]);
+  });
+
+  it('propone la frase senza la promessa', () => {
+    expect(propostaSenzaPromessa('Risolvi i tuoi dolori cervicali: prenota una visita', 'cta_suggerite')).toBe('Prenota una visita');
+    expect(propostaSenzaPromessa('Trattamenti manuali per una risoluzione efficace e duratura del problema.', 'descrizione')).toBe('Trattamenti manuali.');
+    expect(propostaSenzaPromessa('Riduzione del numero di sedute', 'vantaggi_competitivi')).toBe('');
+    expect(propostaSenzaPromessa('Storie di successo dei pazienti', 'temi_chiave')).toBe(TEMA_AL_POSTO_DEGLI_ESITI);
+  });
+
+  it('una CTA che è solo promessa diventa una CTA di riserva, al singolare con persona Io', () => {
+    expect(propostaSenzaPromessa('Guarisci per sempre', 'cta_suggerite')).toBe(CTA_DI_RISERVA[0]);
+    expect(propostaSenzaPromessa('Risolvi il tuo mal di schiena, chiamaci', 'cta_suggerite', { persona: 'io' })).toBe('Chiamami');
+  });
+
+  it('ferma anche le promozioni', () => {
+    expect(motiviPromessa('Prima visita gratis fino a domenica').length).toBeGreaterThan(0);
+  });
+
+  it('applica la proposta o toglie la voce', () => {
+    const [cta] = frasiDaRiscrivere({ cta_suggerite: kitDelTest.cta_suggerite }, { sanitario: true });
+    expect(applicaRiscrittura(kitDelTest.cta_suggerite, cta)).toEqual(['Prenota una visita', 'Chiamaci per una valutazione']);
+    const [vantaggio] = frasiDaRiscrivere({ vantaggi_competitivi: kitDelTest.vantaggi_competitivi }, { sanitario: true });
+    expect(applicaRiscrittura(kitDelTest.vantaggi_competitivi, vantaggio)).toEqual(['Risoluzione duratura dei problemi', 'Specializzato in cervicale e vertigini']);
+    const [desc] = frasiDaRiscrivere({ descrizione: kitDelTest.descrizione }, { sanitario: true });
+    expect(applicaRiscrittura(kitDelTest.descrizione, desc)).toBe('Studio di fisioterapia a Milano. Trattamenti manuali.');
+  });
+
+  it('una proposta già nella lista non si duplica', () => {
+    const lista = ['Risolvi i tuoi dolori: prenota una visita', 'Prenota una visita'];
+    const [v] = frasiDaRiscrivere({ cta_suggerite: lista }, { sanitario: true });
+    expect(applicaRiscrittura(lista, v)).toEqual(['Prenota una visita']);
+  });
+
+  it('pulisce il profilo letto dal sito e mette le CTA al singolare per Io', () => {
+    const { profilo, cambiate } = kitSenzaPromesse({ ...kitDelTest, persona_scrittura: 'io' }, { sanitario: true });
+    expect(profilo.vantaggi_competitivi).toEqual(['Specializzato in cervicale e vertigini']);
+    expect(profilo.cta_suggerite).toEqual(['Prenota una visita', 'Chiamami per una valutazione']);
+    expect(profilo.temi_chiave).toEqual([TEMA_AL_POSTO_DEGLI_ESITI, 'Postura al lavoro']);
+    expect(profilo.descrizione).toBe('Studio di fisioterapia a Milano. Trattamenti manuali.');
+    expect(cambiate.length).toBe(5);
+  });
+
+  it('senza CTA rimaste mette quelle di riserva', () => {
+    const { profilo } = kitSenzaPromesse({ cta_suggerite: ['Guarisci per sempre'] }, { sanitario: true });
+    expect(profilo.cta_suggerite).toEqual([CTA_DI_RISERVA[0]]);
+    const vuote = kitSenzaPromesse({ cta_suggerite: [] as string[] }, { sanitario: true });
+    expect(vuote.profilo.cta_suggerite).toEqual(CTA_DI_RISERVA);
+  });
+});

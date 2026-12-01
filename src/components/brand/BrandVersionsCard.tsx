@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { History, RotateCcw, Trash2, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 import { listVersions, deleteVersion, type BrandVersion } from '@/services/brandVersions';
 import { diffSnapshot, pickSnapshot, preview, FIELD_LABELS, type BrandSnapshot } from '@/lib/brandSnapshot';
 
@@ -58,7 +59,7 @@ const BrandVersionsCard: React.FC<Props> = ({ brandId, current, onRestore, refre
                 </div>
                 <div className="flex gap-1.5 flex-shrink-0">
                   {changes.length > 0 && (
-                    <button type="button" onClick={() => setOpenId(open ? null : v.id)} title="Vedi differenze"
+                    <button type="button" onClick={() => setOpenId(open ? null : v.id)} title="Vedi differenze" aria-label={open ? 'Nascondi le differenze' : 'Vedi le differenze'} aria-expanded={open}
                       className="p-1.5 rounded-md" style={{ border: '1px solid var(--line)', background: 'transparent', color: 'var(--ink2)', cursor: 'pointer' }}>
                       {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                     </button>
@@ -69,10 +70,10 @@ const BrandVersionsCard: React.FC<Props> = ({ brandId, current, onRestore, refre
                     style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--viola)', border: 'none', cursor: 'pointer' }}>
                     <RotateCcw className="h-3.5 w-3.5" /> Ripristina
                   </button>
-                  <button type="button" title="Elimina versione"
+                  <button type="button" title="Elimina versione" aria-label={`Elimina la versione del ${fmt(v.created_at)}`}
                     onClick={async () => {
                       if (!window.confirm('Eliminare questa versione dallo storico?')) return;
-                      try { await deleteVersion(v.id); await load(); } catch (e: any) { toast({ title: 'Non eliminata', description: e?.message, variant: 'destructive' }); }
+                      try { await deleteVersion(v.id); await load(); } catch (e: any) { toast({ title: 'Non eliminata', description: messaggioErrore(e), variant: 'destructive' }); }
                     }}
                     className="p-1.5 rounded-md" style={{ border: '1px solid rgba(220,38,38,0.3)', background: 'transparent', color: '#dc2626', cursor: 'pointer' }}>
                     <Trash2 className="h-3.5 w-3.5" />

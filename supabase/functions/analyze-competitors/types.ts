@@ -18,6 +18,8 @@ export interface ApifyProfile {
   biography: string;
   fullName: string;
   verified: boolean;
+  /** Profilo privato: i post non si leggono. */
+  privato: boolean;
 }
 
 export interface ScrapedRaw {
@@ -33,8 +35,9 @@ export interface ScrapedRaw {
 // v1 legacy output schema (Gemini direct fields)
 export interface LegacyOutputV1 {
   competitor_name: string;
-  overall_score: number;
-  engagement_rate: string; // "alto/medio/basso"
+  /** Tolti dalla revisione v4: al loro posto i numeri letti (numeri). */
+  overall_score?: number;
+  engagement_rate?: string;
   content_strategy: {
     main_topics: string[];
     posting_frequency?: string; // calcolata dalle date in index.ts, assente se non si può

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   groupModules, neighbours, firstUnread, countDone, searchLessons, resolveAnchor, normalize, taskId, isTaskId,
+  numeriInFila, numeroModulo, numeroLezione,
   type CourseLesson,
 } from '../../course/courseNav.ts';
 
@@ -58,5 +59,18 @@ describe('courseNav', () => {
     expect(taskId('l-2-6', 2)).toBe('l-2-6#c2');
     expect(isTaskId('l-2-6#c2')).toBe(true);
     expect(isTaskId('l-2-6')).toBe(false);
+  });
+
+  it('numera i moduli in fila anche se il file salta da 09 a 13', () => {
+    const conSalto = [
+      { ...L('l-9-1', 1, 9, 'Nove'), lesson_num: '9.1' },
+      { ...L('l-13-1', 2, 13, 'Tredici'), lesson_num: '13.1' },
+      { ...L('l-13-2', 3, 13, 'Tredici bis'), lesson_num: '13.2' },
+    ];
+    const mappa = numeriInFila(conSalto);
+    expect(numeroModulo(9, mappa)).toBe('01');
+    expect(numeroModulo(13, mappa)).toBe('02');
+    expect(numeroLezione(conSalto[2], mappa)).toBe('2.2');
+    expect(numeroLezione({ lesson_num: 'A', module_num: 13 }, mappa)).toBe('A');
   });
 });

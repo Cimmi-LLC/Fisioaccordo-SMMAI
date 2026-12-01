@@ -6,12 +6,13 @@ import { useIsAdmin } from '@/hooks/useIsAdmin';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import { listLessons, listProgress, setProgress } from '@/services/course';
-import { neighbours, firstUnread, resolveAnchor, INTRO_ID, type CourseLesson } from '@/lib/course/courseNav';
+import { neighbours, firstUnread, resolveAnchor, numeriInFila, numeroModulo, numeroLezione, INTRO_ID, type CourseLesson } from '@/lib/course/courseNav';
 import CourseIndex from '@/components/corso/CourseIndex';
 import LessonContent from '@/components/corso/LessonContent';
 import AdvicePanel from '@/components/corso/AdvicePanel';
 import CourseImport from '@/components/corso/CourseImport';
 import '@/components/corso/corso.css';
+import { messaggioErrore } from '@/lib/errors';
 
 const CorsoPage: React.FC = () => {
   const { lessonId } = useParams<{ lessonId?: string }>();
@@ -36,7 +37,7 @@ const CorsoPage: React.FC = () => {
       setLessons(ls);
       setDone(pr);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Errore di caricamento');
+      setLoadError(`Non riesco a leggere il corso. ${messaggioErrore(e)}`);
       setLessons([]);
     }
   }, [user]);
@@ -51,6 +52,8 @@ const CorsoPage: React.FC = () => {
   }, [lessons, lessonId, done, navigate]);
 
   const lesson = useMemo(() => lessons?.find((l) => l.id === lessonId) || null, [lessons, lessonId]);
+  // Moduli numerati in fila: il file del corso salta da 09 a 13.
+  const inFila = useMemo(() => numeriInFila(lessons || []), [lessons]);
   const { prev, next } = useMemo(() => (lessons && lessonId ? neighbours(lessons, lessonId) : { prev: null, next: null }), [lessons, lessonId]);
 
   useEffect(() => { window.scrollTo({ top: 0 }); setIndexOpen(false); }, [lessonId]);
@@ -77,7 +80,7 @@ const CorsoPage: React.FC = () => {
     return (
       <div className="max-w-xl mx-auto p-6 pt-12 space-y-4">
         <h1 className="text-2xl font-black" style={{ color: 'var(--ink)' }}>Corso per andare virali</h1>
-        {loadError && <p className="text-sm" style={{ color: '#ae2418' }}>Non riesco a leggere il corso: {loadError}</p>}
+        {loadError && <p className="text-sm" style={{ color: '#ae2418' }}>{loadError}</p>}
         {/* Il corso lo vedono tutti; caricarlo e aggiornarlo resta agli admin. */}
         {isAdmin
           ? <CourseImport hasCourse={false} onImported={load} />
@@ -124,11 +127,11 @@ const CorsoPage: React.FC = () => {
               <div className="pb-4 mb-5" style={{ borderBottom: '1px solid var(--line)' }}>
                 {lesson.kind === 'lesson' && (
                   <p className="text-xs font-bold tracking-widest uppercase" style={{ color: 'var(--rosa)' }}>
-                    Modulo {String(lesson.module_num).padStart(2, '0')} · {lesson.module_title} · Lezione {lesson.lesson_num}
+                    Modulo {numeroModulo(lesson.module_num, inFila)} · {lesson.module_title} · Lezione {numeroLezione(lesson, inFila)}
                   </p>
                 )}
                 <h2 className="text-2xl md:text-3xl font-black mt-1.5" style={{ color: 'var(--ink)', letterSpacing: '-0.5px', lineHeight: 1.15 }}>{lesson.title}</h2>
-                {lesson.source && <p className="text-xs mt-1.5 font-mono" style={{ color: 'var(--ink)', opacity: 0.5 }}>Fonte: {lesson.source}</p>}
+                {/* Il nome del file d'origine («8. Hooks Kallaway.txt») non si mostra: è un dato interno. */}
                 {lesson.kind === 'lesson' && (
                   <DoneButton done={lessonDone} onClick={() => toggle(lesson.id)} />
                 )}
@@ -148,7 +151,7 @@ const CorsoPage: React.FC = () => {
                 {prev ? (
                   <button onClick={() => open(prev.id)} className="text-left rounded-xl px-4 py-3 sm:max-w-[48%]" style={{ border: '1px solid var(--line)', background: 'var(--surface)' }}>
                     <span className="text-xs font-bold flex items-center gap-1" style={{ color: 'var(--viola)' }}><ArrowLeft className="h-3.5 w-3.5" /> Indietro</span>
-                    <span className="block text-sm font-semibold mt-0.5" style={{ color: 'var(--ink)' }}>{prev.lesson_num ? `${prev.lesson_num} · ` : ''}{prev.title}</span>
+                    <span className="block text-sm font-semibold mt-0.5" style={{ color: 'var(--ink)' }}>{prev.lesson_num ? `${numeroLezione(prev, inFila)} · ` : ''}{prev.title}</span>
                   </button>
                 ) : <span />}
                 {next && (
@@ -160,7 +163,7 @@ const CorsoPage: React.FC = () => {
                     <span className="text-xs font-bold flex items-center justify-end gap-1">
                       {lesson.kind === 'lesson' && !lessonDone ? 'Studiata, avanti' : 'Avanti'} <ArrowRight className="h-3.5 w-3.5" />
                     </span>
-                    <span className="block text-sm font-semibold mt-0.5">{next.lesson_num ? `${next.lesson_num} · ` : ''}{next.title}</span>
+                    <span className="block text-sm font-semibold mt-0.5">{next.lesson_num ? `${numeroLezione(next, inFila)} · ` : ''}{next.title}</span>
                   </button>
                 )}
               </nav>

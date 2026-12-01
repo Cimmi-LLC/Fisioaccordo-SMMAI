@@ -1,7 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { messaggioErrore } from '@/lib/errors';
+import type { EsempioTema } from '@/lib/brand/ideeSicure';
 
 export interface TrendingTopic {
   id: string;
@@ -12,6 +14,9 @@ export interface TrendingTopic {
   suggested_content: string | null;
   expires_at: string;
   created_at: string;
+  suggested_format?: string | null;
+  /** 1-2 video della libreria Video virali che parlano dello stesso tema. */
+  esempi?: EsempioTema[];
 }
 
 export const useTrends = () => {
@@ -20,6 +25,9 @@ export const useTrends = () => {
   const [trends, setTrends] = useState<TrendingTopic[]>([]);
   const [loading, setLoading] = useState(false);
   const [searching, setSearching] = useState(false);
+  // Se la pagina ha già rimesso l'ultima ricerca del brand, i trend del
+  // database (di tutti i brand) non la sovrascrivono.
+  const ripristinato = useRef(false);
 
   const fetchTrends = useCallback(async () => {
     if (!user) return;
@@ -31,7 +39,7 @@ export const useTrends = () => {
         .gte('expires_at', new Date().toISOString())
         .order('trend_score', { ascending: false });
       if (error) throw error;
-      setTrends((data as any[]) || []);
+      if (!ripristinato.current) setTrends((data as any[]) || []);
     } catch (err) {
       console.error('Error fetching trends:', err);
     } finally {
@@ -41,14 +49,14 @@ export const useTrends = () => {
 
   useEffect(() => { fetchTrends(); }, [fetchTrends]);
 
-  const findTrends = useCallback(async (niche: string, platform: string, append = false, contesto = '') => {
+  const findTrends = useCallback(async (niche: string, platform: string, append = false, contesto = '', brandId: string | null = null) => {
     if (!user) return null;
     setSearching(true);
     try {
       const excludeTopics = append ? trends.map(t => t.topic) : [];
 
       const { data, error } = await supabase.functions.invoke('find-trends', {
-        body: { niche, platform, count: 10, excludeTopics, contesto }
+        body: { niche, platform, count: 10, excludeTopics, contesto, brandId }
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
@@ -77,6 +85,7 @@ export const useTrends = () => {
         source: t.why_trending,
         suggested_content: t.content_idea,
         suggested_format: t.suggested_format,
+        esempi: Array.isArray(t.esempi) ? t.esempi : [],
         expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
         created_at: new Date().toISOString(),
       }));
@@ -87,10 +96,14 @@ export const useTrends = () => {
         setTrends(enrichedTrends);
       }
 
-      toast({ title: 'Trend trovati!', description: `${newTrends.length} trend per ${niche}` });
-      return newTrends;
-    } catch (err: any) {
-      toast({ title: '❌ Errore', description: err.message, variant: 'destructive' });
+      const tolte = Number(data.tolte) || 0;
+      toast({
+        title: `${newTrends.length} temi per ${niche}`,
+        description: tolte ? `Ne ho tolti ${tolte} che promettevano risultati o erano promozioni.` : undefined,
+      });
+      return { trends: append ? null : enrichedTrends, nuovi: enrichedTrends as TrendingTopic[], tolte };
+    } catch (err) {
+      toast({ title: 'Temi non trovati', description: messaggioErrore(err), variant: 'destructive' });
       return null;
     } finally {
       setSearching(false);
@@ -110,12 +123,18 @@ export const useTrends = () => {
       .eq('topic', trend.topic)
       .eq('category', trend.category);
     if (error) {
-      toast({ title: 'Non riesco a toglierlo', description: error.message, variant: 'destructive' });
+      toast({ title: 'Non riesco a toglierlo', description: messaggioErrore(error), variant: 'destructive' });
       return false;
     }
     setTrends(prev => prev.filter(t => t.id !== trend.id));
     return true;
   }, [user, toast]);
 
-  return { trends, loading, searching, findTrends, removeTrend, refetch: fetchTrends };
+  /** Rimette in pagina l'ultima ricerca salvata (per brand, nel browser). */
+  const ripristina = useCallback((salvati: TrendingTopic[]) => {
+    ripristinato.current = true;
+    setTrends(salvati);
+  }, []);
+
+  return { trends, loading, searching, findTrends, removeTrend, ripristina, refetch: fetchTrends };
 };

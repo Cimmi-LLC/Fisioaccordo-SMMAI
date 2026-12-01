@@ -103,6 +103,8 @@ REGOLE CRITICHE:
 - Se un dato non si ricava dai post, lascia il campo vuoto: mai frasi come «non deducibile» o «non determinabile».
 - Idee di contenuto e opportunità: mai inventare offerte, programmi, guide o materiali di chi chiede l'analisi («scrivi CERVICALE per il mio programma di 7 giorni»): proponi il tema e l'angolo, non un'offerta che forse non esiste.
 - Mai promesse sanitarie nelle idee: niente guarigione, risultati garantiti o duraturi, «senza farmaci», sintomi che spariscono, tempi o numero di sedute promessi.
+- Hai letto SOLO le didascalie e i numeri (like, commenti, visualizzazioni) dei post elencati, e per i video della libreria il parlato. Non hai visto storie, highlight, bio, link, immagini, grafica, montaggio né le risposte ai commenti: punti di forza e punti deboli parlano solo di quello che hai letto (argomenti, didascalie, tipi di post, numeri).
+- Niente punteggi né giudizi sull'engagement: i numeri li mostriamo noi.
 
 Rispondi SOLO con JSON valido.`;
 
@@ -113,7 +115,7 @@ export function pulisciSuggeriti(parsed: any): void {
   parsed.hashtag_analysis.suggested = pulisciHashtag(lista, 12).map((h) => "#" + h);
 }
 
-export function buildLegacyUserPrompt(competitorContext: string, owner?: AnalysisOwner | null): string {
+export function buildLegacyUserPrompt(competitorContext: string, owner?: AnalysisOwner | null, regole = ""): string {
   const settore = owner?.prof.profile.settore || "salute e benessere";
   const chi = owner
     ? `${owner.nome} (${owner.prof.label})`
@@ -125,19 +127,17 @@ Analizza questo competitor e fornisci un'analisi strategica completa:
 ${competitorContext}
 
 CONTESTO: L'analisi è per ${chi}, che vuole migliorare la propria presenza social. Le opportunità e gli hashtag suggeriti devono avere senso per questo mestiere (${settore}), non per un altro.
-
+${regole ? `\n${regole}\n` : ""}
 Rispondi SOLO con un JSON valido:
 {
   "competitor_name": "@username o nome",
-  "overall_score": 75,
-  "engagement_rate": "alto/medio/basso",
   "content_strategy": {
     "main_topics": ["lista dei 3-5 topic principali trattati"],
     "best_content_type": "tipo di contenuto che funziona meglio (carosello, reel, foto, etc.)",
     "tone_of_voice": "tono comunicativo usato"
   },
-  "strengths": ["3-5 punti di forza specifici con dettagli"],
-  "weaknesses": ["3-5 punti deboli o aree scoperte"],
+  "strengths": ["3-5 punti di forza visti nei post letti, con dettagli"],
+  "weaknesses": ["3-5 punti deboli o argomenti scoperti, visti nei post letti"],
   "opportunities": ["3-5 opportunità che chi chiede l'analisi può sfruttare guardando questo competitor"],
   "content_ideas": [
     {

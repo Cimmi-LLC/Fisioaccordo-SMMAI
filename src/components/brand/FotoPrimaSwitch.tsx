@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 import { Switch } from '@/components/ui/switch';
 
 const FotoPrimaSwitch: React.FC<{ brandId: string | null }> = ({ brandId }) => {
@@ -37,14 +38,14 @@ const FotoPrimaSwitch: React.FC<{ brandId: string | null }> = ({ brandId }) => {
     setBusy(false);
     if (error) {
       setAttivo(prima);
-      toast({ title: 'Opzione non salvata', description: error.message, variant: 'destructive' });
+      toast({ title: 'Opzione non salvata', description: messaggioErrore(error), variant: 'destructive' });
     }
   };
 
   if (nonDisponibile) {
     return (
       <p className="text-[11px] font-semibold mt-3" style={{ color: '#b45309' }}>
-        L'opzione «usa prima le mie foto» sarà attiva dopo la migrazione del 03/11 (brand_kit_metodo_e_foto).
+        L'opzione «usa prima le mie foto» sarà attiva a breve.
       </p>
     );
   }

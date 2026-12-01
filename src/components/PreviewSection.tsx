@@ -260,6 +260,7 @@ const PreviewSection: React.FC<PreviewSectionProps> = ({
                   className="p-1 h-6 w-6 text-white border-0"
                   style={{ backgroundColor: 'var(--rosa)' }}
                   title="Cambia immagine"
+                  aria-label={`Cambia l'immagine della slide ${index + 1}`}
                 >
                   {swappingIndex === index ? <Loader2 className="w-3 h-3 animate-spin" /> : <Shuffle className="w-3 h-3" />}
                 </Button>
@@ -304,9 +305,9 @@ const PreviewSection: React.FC<PreviewSectionProps> = ({
               </PopoverContent>
             </Popover>
           )}
-          <Button onClick={() => downloadImage(slide.userImageUrl || slide.imageUrl || '', index)} size="sm" className="p-1 h-6 w-6 text-white border-0" style={{ backgroundColor: 'var(--viola)' }}><Download className="w-3 h-3" /></Button>
+          <Button onClick={() => downloadImage(slide.userImageUrl || slide.imageUrl || '', index)} aria-label={`Scarica la slide ${index + 1}`} size="sm" className="p-1 h-6 w-6 text-white border-0" style={{ backgroundColor: 'var(--viola)' }}><Download className="w-3 h-3" /></Button>
           <input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadImageToSlide(index, file); }} className="hidden" id={`upload-${index}`} />
-          <Button asChild size="sm" className="p-1 h-6 w-6 text-white border-0 cursor-pointer" style={{ backgroundColor: 'var(--ink2)' }}><label htmlFor={`upload-${index}`}><Upload className="w-3 h-3" /></label></Button>
+          <Button asChild size="sm" className="p-1 h-6 w-6 text-white border-0 cursor-pointer" style={{ backgroundColor: 'var(--ink2)' }}><label htmlFor={`upload-${index}`} aria-label={`Carica una tua foto nella slide ${index + 1}`}><Upload className="w-3 h-3" /></label></Button>
         </div>
         <div className="absolute top-2 left-2 text-white text-xs px-2 py-1 rounded-full font-bold z-10" style={{ backgroundColor: 'rgba(24,21,46,0.7)' }}>{index + 1}</div>
       </div>
@@ -357,7 +358,7 @@ const PreviewSection: React.FC<PreviewSectionProps> = ({
             <div className="p-3 rounded-lg" style={{ backgroundColor: 'var(--rosa-dim)', border: '1px solid rgba(230,0,126,0.2)' }}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold" style={{ color: 'var(--rosa)' }}>Hook applicato:</span>
-                <button onClick={onRemoveHook} className="p-1" style={{ color: 'var(--rosa)' }}><X className="w-3.5 h-3.5" /></button>
+                <button type="button" onClick={onRemoveHook} aria-label="Togli l'hook applicato" className="p-1" style={{ color: 'var(--rosa)' }}><X className="w-3.5 h-3.5" /></button>
               </div>
               <p className="text-xs mt-1" style={{ color: 'var(--ink2)' }}>{appliedHook}</p>
             </div>

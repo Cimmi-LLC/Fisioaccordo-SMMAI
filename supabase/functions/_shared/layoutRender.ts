@@ -131,19 +131,26 @@ export async function caricaFoto(supabase: Admin, rif: RifFoto | null | undefine
   return orig.length <= MAX_BYTE ? immagineDaByte(orig) : null;
 }
 
+/** Foto del brand con le sue etichette (servono a sceglierla per tema). */
+export type FotoDelBrand = RifFoto & { tags: string[]; caption: string | null };
+
 /**
  * Foto vere dello studio: tabella brand_photos, poi le foto del Brand Kit.
  * Restano fuori quelle che hanno già testo o logo sopra (copertine di video,
- * locandine): sulla slide ci finirebbe sopra altro testo.
+ * locandine): sulla slide ci finirebbe sopra altro testo. Sempre nello stesso
+ * ordine (le più vecchie prima): copertina e chiusura, disegnate in due
+ * chiamate diverse, devono vedere la stessa lista.
  */
-export async function fotoDelBrand(supabase: Admin, brandId: string, brand: Record<string, unknown>): Promise<RifFoto[]> {
-  const out: RifFoto[] = [];
-  const { data } = await supabase.from("brand_photos").select("url, storage_path, tags").eq("brand_id", brandId).limit(24);
-  const righe = (data || []) as Array<{ url: string | null; storage_path: string | null; tags: string[] | null }>;
+export async function fotoDelBrand(supabase: Admin, brandId: string, brand: Record<string, unknown>): Promise<FotoDelBrand[]> {
+  const out: FotoDelBrand[] = [];
+  const { data } = await supabase.from("brand_photos").select("url, storage_path, tags, caption, created_at")
+    .eq("brand_id", brandId).order("created_at", { ascending: true }).limit(24);
+  const righe = (data || []) as Array<{ url: string | null; storage_path: string | null; tags: string[] | null; caption: string | null }>;
   for (const r of righe) {
     if (haTestoSopra(r.tags)) continue;
-    if (r.storage_path) out.push({ bucket: "user-photos", path: r.storage_path });
-    else if (r.url) out.push({ url: r.url });
+    const etichette = { tags: Array.isArray(r.tags) ? r.tags : [], caption: r.caption ?? null };
+    if (r.storage_path) out.push({ bucket: "user-photos", path: r.storage_path, ...etichette });
+    else if (r.url) out.push({ url: r.url, ...etichette });
   }
   // Le immagini della galleria del Brand Kit non hanno etichette e spesso
   // vengono dal sito: il 18/11/2026 la copertina ha preso così la copertina
@@ -153,9 +160,37 @@ export async function fotoDelBrand(supabase: Admin, brandId: string, brand: Reco
   if (righe.length > 0) return out;
   for (const k of ["location_photos", "gallery_photos"]) {
     const v = brand[k];
-    if (Array.isArray(v)) for (const u of v) if (typeof u === "string" && u) out.push({ url: u });
+    if (Array.isArray(v)) for (const u of v) if (typeof u === "string" && u) out.push({ url: u, tags: [], caption: null });
   }
   return out;
+}
+
+/**
+ * Misure vere della foto originale, leggendo solo l'inizio del file: la
+ * versione ridotta dallo storage non dice se l'originale era piccolo (una
+ * 420×280 finiva ingrandita a tutta pagina, note revisione v4). null se non
+ * si riesce a leggerle.
+ */
+export async function dimensioniFoto(supabase: Admin, rif: RifFoto | null | undefined): Promise<{ w: number; h: number } | null> {
+  if (!rif) return null;
+  try {
+    let url = "url" in rif ? rif.url : "";
+    if (url.startsWith("data:image/")) {
+      const b = await scaricaUrl(url);
+      return b ? dimensioniImmagine(b) : null;
+    }
+    if (!("url" in rif)) {
+      const { data } = await supabase.storage.from(rif.bucket).createSignedUrl(rif.path, 600);
+      url = data?.signedUrl || "";
+    }
+    if (!/^https?:\/\//.test(url)) return null;
+    const r = await fetch(url, { headers: { Range: "bytes=0-131071", "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" } });
+    if (!r.ok) return null;
+    const b = new Uint8Array(await r.arrayBuffer());
+    return dimensioniImmagine(b.subarray(0, Math.min(b.length, 131072)));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -215,7 +250,7 @@ export function coloreSceltoDalKit(v: unknown): string | null {
 /** Colori del layout: kit del brand, poi l'accento della palette, poi viola. */
 export function coloriDelBrand(brand: Record<string, unknown>, paletteAccent?: unknown): ColoriLayout {
   const primario = coloreSceltoDalKit(brand.colore_primario) || coloreSceltoDalKit(paletteAccent) || "#554697";
-  return coloriLayout(primario, coloreSceltoDalKit(brand.colore_secondario));
+  return coloriLayout(primario, coloreSceltoDalKit(brand.colore_secondario), coloreSceltoDalKit(brand.colore_terziario));
 }
 
 // ── Una slide per chiamata ──

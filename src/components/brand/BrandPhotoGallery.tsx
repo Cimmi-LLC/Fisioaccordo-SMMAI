@@ -2,6 +2,9 @@ import React, { useRef, useState } from 'react';
 import { Upload, X, Loader2, Tag as TagIcon } from 'lucide-react';
 import { useBrandPhotos, type BrandPhoto } from '@/hooks/useBrandPhotos';
 import { haTestoSopra, tagVisibili } from '@/lib/brand/fotoBrand';
+import { avvisoFotoPiccola, fotoPiccola, misuraFile, LATO_CORTO_MINIMO } from '@/lib/fotoMisura';
+import { useAzioneConAnnulla } from '@/hooks/useAzioneConAnnulla';
+import { useToast } from '@/hooks/use-toast';
 
 interface Props {
   brandId: string | null;
@@ -18,6 +21,12 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftCaption, setDraftCaption] = useState('');
   const [draftTags, setDraftTags] = useState('');
+  // Misura vera di ogni foto (per l'avviso «troppo piccola»).
+  const [misure, setMisure] = useState<Record<string, { w: number; h: number }>>({});
+  // Foto eliminate da meno di 10 secondi: nascoste, si possono ancora riavere.
+  const [nascoste, setNascoste] = useState<Set<string>>(new Set());
+  const conAnnulla = useAzioneConAnnulla();
+  const { toast } = useToast();
 
   if (!brandId) {
     return (
@@ -29,15 +38,35 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
 
   const handleFiles = async (files: FileList | null) => {
     if (!files) return;
+    const piccole: string[] = [];
     for (const f of Array.from(files)) {
       if (f.size > 8 * 1024 * 1024) {
-        // 8MB limit per photo
-        console.warn(`Skipping ${f.name}: too large (${f.size} bytes)`);
+        toast({ title: 'Foto troppo pesante', description: `«${f.name}» supera 8 MB: riducila e riprova.`, variant: 'destructive' });
         continue;
       }
+      const m = await misuraFile(f);
+      if (m && fotoPiccola(m.larghezza, m.altezza)) piccole.push(`${f.name} (${m.larghezza}×${m.altezza} px)`);
       await addFromFile(f);
     }
+    if (piccole.length) {
+      toast({
+        title: piccole.length === 1 ? 'Una foto è piccola' : `${piccole.length} foto sono piccole`,
+        description: `${piccole.join(', ')}: sulle slide escono sgranate. Meglio foto di almeno ${LATO_CORTO_MINIMO} pixel sul lato corto.`,
+      });
+    }
   };
+
+  const elimina = (photo: BrandPhoto) => {
+    const mostra = () => setNascoste((prev) => { const n = new Set(prev); n.delete(photo.id); return n; });
+    setNascoste((prev) => new Set(prev).add(photo.id));
+    conAnnulla({
+      titolo: 'Foto eliminata',
+      esegui: async () => { await remove(photo); mostra(); },
+      ripristina: mostra,
+    });
+  };
+  const visibili = photos.filter((p) => !nascoste.has(p.id));
+  const piccole = visibili.filter((p) => { const m = misure[p.id]; return m && fotoPiccola(m.w, m.h); }).length;
 
   const startEdit = (photo: BrandPhoto) => {
     setEditingId(photo.id);
@@ -59,12 +88,17 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
     <div>
       <div className="flex items-center justify-between mb-3">
         <div>
-          <div className="text-[14px] font-black" style={{ color: 'var(--ink)' }}>
-            Foto del brand <span className="text-[11px] font-normal" style={{ color: 'var(--ink3)' }}>({photos.length})</span>
-          </div>
+          <h2 className="text-[14px] font-black" style={{ color: 'var(--ink)' }}>
+            Foto per post e storie <span className="text-[11px] font-normal" style={{ color: 'var(--ink3)' }}>({visibili.length})</span>
+          </h2>
           <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink3)' }}>
-            Le tue foto vengono usate prima di Freepik. Aggiungi tag e didascalia per matching migliore con i contenuti.
+            Le tue foto vengono usate prima delle foto di repertorio. Una didascalia e qualche parola chiave aiutano a sceglierle per il contenuto giusto.
           </p>
+          {piccole > 0 && (
+            <p className="text-[11px] mt-1 font-semibold" style={{ color: '#92400e' }}>
+              {piccole === 1 ? '1 foto è piccola' : `${piccole} foto sono piccole`} per una slide da 1080×1350: escono sgranate. Sostituiscile con foto di almeno {LATO_CORTO_MINIMO} pixel sul lato corto.
+            </p>
+          )}
         </div>
         <button
           onClick={() => fileRef.current?.click()}
@@ -72,7 +106,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
           className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-lg disabled:opacity-50"
           style={{ background: 'var(--rosa)', color: '#fff', border: 'none', cursor: busy ? 'wait' : 'pointer', letterSpacing: '0.4px' }}
         >
-          {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+          {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : <Upload className="h-3 w-3" aria-hidden="true" />}
           {busy ? 'Carico…' : 'Aggiungi foto'}
         </button>
         <input
@@ -80,6 +114,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
           type="file"
           accept="image/*"
           multiple
+          aria-label="Aggiungi foto per post e storie"
           className="hidden"
           onChange={e => { handleFiles(e.target.files); e.target.value = ''; }}
         />
@@ -89,7 +124,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
         <div className="flex items-center justify-center py-10">
           <Loader2 className="h-5 w-5 animate-spin" style={{ color: 'var(--viola)' }} />
         </div>
-      ) : photos.length === 0 ? (
+      ) : visibili.length === 0 ? (
         <div
           className="text-center py-10 rounded-xl"
           style={{ border: '2px dashed var(--line)', background: 'var(--bg)' }}
@@ -101,39 +136,47 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
         </div>
       ) : (
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
-          {photos.map(photo => {
+          {visibili.map(photo => {
             const isEditing = editingId === photo.id;
+            const m = misure[photo.id];
+            const avviso = m ? avvisoFotoPiccola(m.w, m.h) : null;
             return (
               <div
                 key={photo.id}
                 className="relative rounded-xl overflow-hidden group"
-                style={{ border: '1px solid var(--line)', background: 'var(--bg)' }}
+                style={{ border: avviso ? '2px solid #f59e0b' : '1px solid var(--line)', background: 'var(--bg)' }}
               >
                 <div className="relative" style={{ aspectRatio: '1 / 1' }}>
-                  <img src={photo.url} alt={photo.caption || ''} className="w-full h-full object-cover" />
+                  <img src={photo.url} alt={photo.caption || 'Foto del brand'} className="w-full h-full object-cover"
+                    onLoad={e => { const im = e.currentTarget; setMisure(prev => ({ ...prev, [photo.id]: { w: im.naturalWidth, h: im.naturalHeight } })); }} />
                   <button
-                    onClick={() => remove(photo)}
+                    type="button"
+                    onClick={() => elimina(photo)}
                     disabled={busy}
-                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                     style={{ background: 'rgba(0,0,0,0.6)', border: 'none', color: '#fff', cursor: 'pointer' }}
                     title="Elimina foto"
+                    aria-label={`Elimina la foto${photo.caption ? ` «${photo.caption}»` : ''}`}
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
+                {avviso && <div className="px-2 pt-1.5 text-[9px] font-semibold leading-tight" style={{ color: '#92400e' }}>{avviso}</div>}
                 {isEditing ? (
                   <div className="p-2 flex flex-col gap-1.5">
                     <input
                       value={draftCaption}
                       onChange={e => setDraftCaption(e.target.value)}
                       placeholder="Didascalia"
+                      aria-label="Didascalia della foto"
                       className="text-[10px] rounded px-1.5 py-1 outline-none"
                       style={{ border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)' }}
                     />
                     <input
                       value={draftTags}
                       onChange={e => setDraftTags(e.target.value)}
-                      placeholder="tag1, tag2"
+                      placeholder="parole chiave, separate da virgole"
+                      aria-label="Parole chiave della foto"
                       className="text-[10px] rounded px-1.5 py-1 outline-none"
                       style={{ border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)' }}
                     />
@@ -155,7 +198,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
                     </div>
                   </div>
                 ) : (
-                  <div className="p-2 flex flex-col gap-1 cursor-pointer" onClick={() => startEdit(photo)} title="Click per modificare">
+                  <button type="button" className="p-2 flex flex-col gap-1 cursor-pointer text-left w-full" onClick={() => startEdit(photo)} title="Clicca per modificare" aria-label="Modifica didascalia e parole chiave" style={{ background: 'transparent', border: 'none' }}>
                     <div className="text-[10px] truncate" style={{ color: photo.caption ? 'var(--ink)' : 'var(--ink3)', fontStyle: photo.caption ? 'normal' : 'italic' }}>
                       {photo.caption || '+ aggiungi didascalia'}
                     </div>
@@ -166,7 +209,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
                         ))
                       ) : (
                         <span className="text-[8px] flex items-center gap-0.5" style={{ color: 'var(--ink3)' }}>
-                          <TagIcon className="h-2 w-2" /> nessun tag
+                          <TagIcon className="h-2 w-2" aria-hidden="true" /> nessuna parola chiave
                         </span>
                       )}
                       {tagVisibili(photo.tags).length > 3 && (
@@ -178,7 +221,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
                         Ha già testo o logo sopra: non la usiamo come sfondo.
                       </div>
                     )}
-                  </div>
+                  </button>
                 )}
               </div>
             );

@@ -4,6 +4,7 @@ import { Users } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 
 type AvatarType = 'B2C' | 'B2B';
 
@@ -34,7 +35,7 @@ const AvatarTypeCard: React.FC = () => {
     const { error } = await (supabase as any).from('brands').update({ avatar_type: next }).eq('id', activeBrandId);
     setSaving(false);
     if (error) {
-      toast({ title: 'Errore nel salvataggio', description: error.message, variant: 'destructive' });
+      toast({ title: 'Errore nel salvataggio', description: messaggioErrore(error), variant: 'destructive' });
       return;
     }
     toast({ title: next === 'B2B' ? 'Copy impostato su B2B' : 'Copy impostato su B2C' });

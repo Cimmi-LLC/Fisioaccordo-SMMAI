@@ -12,7 +12,13 @@
 // Actions:
 //   generate      → crea la riga, risponde 202, produce in background
 //   regenerate    → una singola slide di una riga esistente (sincrona)
+//   riprendi      → rilancia in background le slide che mancano a una riga
+//                   (tasto «Crea le slide» sui caroselli senza slide)
 //   disegna_slide → interna: disegna UNA slide di un template a layout
+//
+// Dal 01/12/2026 «generate» lo chiama anche generate-content, appena il
+// testo di ogni variante è pronto: le slide si fanno sul server anche se la
+// pagina viene chiusa (note revisione v4).
 //
 // Template a layout (genome.layout, dal 06/11/2026): niente NB2, le slide le
 // disegna il server con Satori + Resvg (testo esatto), una per chiamata per
@@ -44,8 +50,9 @@ import {
 import { evidenziaAuto, isLayoutId, layoutDiBase, produceConNb2, vuoleFoto, type LayoutId } from "../_shared/brand/layouts.ts";
 import { chiudiProduzione, contaFatte, scriviSlides, statoFinale } from "../_shared/brand/carouselSlides.ts";
 import {
-  DISEGNI_IN_PARALLELO, caricaFoto, chiamaDisegno, coloriDelBrand, disegnaLayout, fotoDelBrand, leggiSpec, logoDelBrand,
+  DISEGNI_IN_PARALLELO, caricaFoto, chiamaDisegno, coloriDelBrand, dimensioniFoto, disegnaLayout, fotoDelBrand, logoDelBrand,
 } from "../_shared/layoutRender.ts";
+import { fotoAbbastanzaGrande, fotoPerTema, paroleDelTema, postoFoto } from "../_shared/brand/postCaroselli.ts";
 
 // ── Colori del brand kit ───────────────────────────────────────────────
 // Regola della revisione 03/11: se il colore primario è nel kit, le slide
@@ -124,14 +131,6 @@ async function problemaTestoRenderizzato(
   }
 }
 
-/** Sceglie una foto dello studio diversa a ogni carosello (stessa per la stessa riga). */
-function scegli<T>(lista: T[], chiave: string): T | null {
-  if (lista.length === 0) return null;
-  let h = 0;
-  for (const ch of chiave) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return lista[h % lista.length];
-}
-
 /** Disegna e carica UNA slide di un template a layout, poi la scrive nella riga. */
 async function disegnaSlideLayout(
   supabase: ReturnType<typeof adminClient>,
@@ -162,23 +161,41 @@ async function disegnaSlideLayout(
       ? v.genome!.layout as LayoutId
       : layoutDiBase((b.genome as { layout?: unknown } | null)?.layout, tutte.length > 0);
 
-    // Foto: una vera dello studio (a rotazione fra i caroselli), altrimenti
-    // quella scelta per il template approvato. Con «usa prima le mie foto,
-    // sempre» accesa e l'avatar caricato, la copertina usa il volto: la foto
-    // vera del professionista, così com'è.
+    // Foto: una vera dello studio che c'entra col tema del carosello (le
+    // etichette della foto contro titolo e copertina); se nessuna c'entra, la
+    // slide va senza foto. Copertina e chiusura mai con la stessa foto, e mai
+    // una foto piccola ingrandita (note revisione v4, 27/11/2026: carosello su
+    // vertigini e collo con la foto 420×280 del trattamento alla gamba, uguale
+    // in apertura e chiusura). Con «usa prima le mie foto, sempre» accesa e
+    // l'avatar caricato, la copertina usa il volto del professionista.
     let foto = null;
     let fotoVolto = false;
+    const aTuttaPagina = layout === "foto_editoriale";
     if (vuoleFoto(layout, slide.role) !== "no") {
       const avatar = slide.role === "cover" && b.foto_mie_sempre === true && typeof b.avatar_url === "string" && b.avatar_url
         ? { url: b.avatar_url as string }
         : null;
       if (avatar) {
         foto = await caricaFoto(supabase, avatar);
+        if (foto && !fotoAbbastanzaGrande(foto, aTuttaPagina)) foto = null;
         fotoVolto = !!foto;
       }
       if (!foto) {
-        const rif = scegli(tutte, rowId + slide.role) ?? (v ? leggiSpec(v.prompt_skeleton)?.foto : null) ?? null;
-        foto = await caricaFoto(supabase, rif);
+        const { data: riga } = await supabase.from("produced_carousels").select("title, copy").eq("id", rowId).maybeSingle();
+        const copia = ((riga as { copy?: unknown } | null)?.copy || {}) as { titolo_carosello?: string; slides?: Array<Record<string, unknown>> };
+        const copertina = Array.isArray(copia.slides) ? copia.slides[0] || {} : {};
+        const kw = Array.isArray(copertina.keywords_stock) ? (copertina.keywords_stock as unknown[]).map(String).join(" ") : "";
+        const parole = paroleDelTema(
+          copia.titolo_carosello || (riga as { title?: string } | null)?.title,
+          String(copertina.hook || copertina.titolo || ""), String(copertina.sottotitolo || ""), kw,
+          slide.role === "cover" ? slide.title : "",
+        );
+        const rif = fotoPerTema(tutte, parole)[postoFoto(slide.role)] ?? null;
+        if (rif && fotoAbbastanzaGrande(await dimensioniFoto(supabase, rif), aTuttaPagina)) {
+          foto = await caricaFoto(supabase, rif);
+        } else if (rif) {
+          console.log("foto scartata: troppo piccola per", layout, slide.role);
+        }
       }
     }
     const logo = await logoDelBrand(supabase, brandId, b.logo_url);
@@ -229,7 +246,13 @@ serve(async (req) => {
     const action = String(body.action || "generate");
     const brandId = String(body.brandId || "");
     const slides = Array.isArray(body.slides) ? (body.slides as SlideInput[]) : [];
-    const colors = (body.colors ?? null) as PaletteColors | null;
+    // I colori servono solo ai template NB2: senza, quelli di base.
+    const c0 = (body.colors ?? null) as Partial<PaletteColors> | null;
+    const colors: PaletteColors = {
+      bg_color: c0?.bg_color || "#f7f5f0",
+      title_color: c0?.title_color || "#1a1a1a",
+      body_color: c0?.body_color || "#1a1a1a",
+    };
 
     if (!brandId) return jsonResponse(req, { error: "brandId obbligatorio" }, 400);
 
@@ -252,11 +275,8 @@ serve(async (req) => {
       return result.path ? jsonResponse(req, { path: result.path }) : jsonResponse(req, { error: result.error }, 500);
     }
 
-    if (slides.length === 0 || slides.length > 12) {
+    if (action !== "riprendi" && (slides.length === 0 || slides.length > 12)) {
       return jsonResponse(req, { error: "slides: da 1 a 12" }, 400);
-    }
-    if (!colors?.bg_color || !colors.title_color || !colors.body_color) {
-      return jsonResponse(req, { error: "colors {bg_color,title_color,body_color} obbligatori" }, 400);
     }
 
     const own = await assertBrandOwnership(supabase, userId, brandId);
@@ -398,6 +418,87 @@ serve(async (req) => {
       return jsonResponse(req, { bucket: OUTPUT_BUCKET, path: result.path, index: result.index });
     }
 
+    /**
+     * Produce in background le slide `daFare` della riga e la chiude. Serve a
+     * «generate» (tutte le slide) e a «riprendi» (solo quelle che mancano).
+     */
+    const produciInBackground = async (rowId: string, daFare: SlideInput[], iniziali: SlideRecord[]) => {
+      try {
+        const results = await runPool(
+          daFare.map((s) => async () => {
+            if (aLayout) {
+              // Una chiamata per slide: la slide la scrive nella riga lei stessa.
+              const r = await chiamaDisegno("generate-carousel-slides", auth.authHeader, {
+                action: "disegna_slide", brandId, carouselId: rowId, slide: s,
+              });
+              if (r.ok) return { ...s, path: "", error: null, status: "done" } as SlideRecord;
+              const fallita: SlideRecord = { ...s, path: null, error: r.errore || "disegno fallito", status: "failed" };
+              await patchSlide(supabase, rowId, fallita);
+              return fallita;
+            }
+            const r = await produceOne(rowId, s);
+            await patchSlide(supabase, rowId, r);
+            return r;
+          }),
+          aLayout ? DISEGNI_IN_PARALLELO : CONCURRENCY,
+        );
+        // Chiusura sulla riga vera: si rimettono le slide che chi ha prodotto
+        // ha in mano e nella riga mancano, e nessuna resta «pending».
+        const chiuse = await scriviSlides(ioRiga(supabase, rowId), (riga) => {
+          const fine = chiudiProduzione(riga.slides || iniziali, results);
+          return { slides: fine.slides, ok_count: fine.okCount, status: fine.status };
+        });
+        if (!chiuse) throw new Error("riga del carosello non aggiornata a fine produzione");
+        const okCount = contaFatte(chiuse);
+        const finalStatus = statoFinale(chiuse);
+
+        await logGeneration({
+          userId, brandId, type: "carousel",
+          status: finalStatus === "ready" ? "success" : finalStatus === "partial" ? "partial" : "failed",
+          title: "Produzione carosello (" + okCount + "/" + chiuse.length + " slide)",
+          metadata: { phase: daFare.length < chiuse.length ? "resume-slides" : "produce-slides", carouselId: rowId, format, layout: aLayout, template: !templateCompleto ? "base" : templateVecchio && aLayout ? "vecchio_non_usato" : "scelto", estimated_cost_usd: aLayout ? 0 : okCount * COST_NB2_IMAGE_1K },
+        });
+      } catch (e) {
+        console.error("Produzione background fallita:", e);
+        await supabase
+          .from("produced_carousels")
+          .update({ status: "failed", error: (e as Error).message, updated_at: new Date().toISOString() })
+          .eq("id", rowId);
+      }
+    };
+
+    // ─── RIPRENDI: le slide che mancano a una riga, in background ───
+    // Tasto «Crea le slide» sui caroselli rimasti senza slide (pagina chiusa
+    // a metà, produzione fermata): prima il testo restava salvato e il
+    // lavoro grafico era perso senza un modo per rifarlo.
+    if (action === "riprendi") {
+      const rowId = String(body.carouselId || "");
+      const { data: row } = await supabase
+        .from("produced_carousels")
+        .select("id, user_id, brand_id, status, slides, updated_at")
+        .eq("id", rowId)
+        .maybeSingle();
+      const r0 = row as { user_id: string; brand_id: string; status: string; slides: SlideRecord[] | null; updated_at: string } | null;
+      if (!r0 || r0.user_id !== userId || r0.brand_id !== brandId) return jsonResponse(req, { error: "Carosello non trovato" }, 404);
+      // Produzione viva (una slide arrivata da poco): non si lancia un doppione.
+      const ferma = Date.now() - (Date.parse(r0.updated_at) || 0) > 3 * 60 * 1000;
+      if (r0.status === "producing" && !ferma) return jsonResponse(req, { carouselId: rowId, giaInCorso: true }, 202);
+      const tutteLeSlide = Array.isArray(r0.slides) ? r0.slides : [];
+      const daFare: SlideInput[] = tutteLeSlide
+        .filter((x) => !(x.status === "done" && x.path))
+        .map(({ path: _p, error: _e, status: _s, ...resto }) => resto as SlideInput);
+      if (daFare.length === 0) return jsonResponse(req, { carouselId: rowId, pronte: true });
+      const indici = new Set(daFare.map((x) => x.index));
+      const riaperte = await scriviSlides(ioRiga(supabase, rowId), (riga) => {
+        const lista = (riga.slides || []).map((x) => indici.has(x.index) ? { ...x, path: null, error: null, status: "pending" as const } : x);
+        return { slides: lista, status: "producing", ok_count: contaFatte(lista), error: null };
+      });
+      if (!riaperte) return jsonResponse(req, { error: "Non riesco a riaprire il carosello: riprova tra poco" }, 500);
+      // @ts-ignore EdgeRuntime disponibile nell'ambiente Supabase
+      EdgeRuntime.waitUntil(produciInBackground(rowId, daFare, riaperte));
+      return jsonResponse(req, { carouselId: rowId, bucket: OUTPUT_BUCKET, format, total: tutteLeSlide.length, daFare: daFare.length }, 202);
+    }
+
     // ─── GENERATE: riga persistente + 202 + produzione in background ───
     const copy = (body.copy ?? null) as Record<string, unknown> | null;
     const title = String(body.title || copy?.titolo_carosello || "Carosello");
@@ -426,50 +527,7 @@ serve(async (req) => {
     }
     const rowId = (inserted as { id: string }).id;
 
-    const job = async () => {
-      try {
-        const results = await runPool(
-          slides.map((s) => async () => {
-            if (aLayout) {
-              // Una chiamata per slide: la slide la scrive nella riga lei stessa.
-              const r = await chiamaDisegno("generate-carousel-slides", auth.authHeader, {
-                action: "disegna_slide", brandId, carouselId: rowId, slide: s,
-              });
-              if (r.ok) return { ...s, path: "", error: null, status: "done" } as SlideRecord;
-              const fallita: SlideRecord = { ...s, path: null, error: r.errore || "disegno fallito", status: "failed" };
-              await patchSlide(supabase, rowId, fallita);
-              return fallita;
-            }
-            const r = await produceOne(rowId, s);
-            await patchSlide(supabase, rowId, r);
-            return r;
-          }),
-          aLayout ? DISEGNI_IN_PARALLELO : CONCURRENCY,
-        );
-        // Chiusura sulla riga vera: si rimettono le slide che chi ha prodotto
-        // ha in mano e nella riga mancano, e nessuna resta «pending».
-        const chiuse = await scriviSlides(ioRiga(supabase, rowId), (riga) => {
-          const fine = chiudiProduzione(riga.slides || initialSlides, results);
-          return { slides: fine.slides, ok_count: fine.okCount, status: fine.status };
-        });
-        if (!chiuse) throw new Error("riga del carosello non aggiornata a fine produzione");
-        const okCount = contaFatte(chiuse);
-        const finalStatus = statoFinale(chiuse);
-
-        await logGeneration({
-          userId, brandId, type: "carousel",
-          status: finalStatus === "ready" ? "success" : finalStatus === "partial" ? "partial" : "failed",
-          title: "Produzione carosello (" + okCount + "/" + slides.length + " slide)",
-          metadata: { phase: "produce-slides", carouselId: rowId, format, layout: aLayout, template: !templateCompleto ? "base" : templateVecchio && aLayout ? "vecchio_non_usato" : "scelto", estimated_cost_usd: aLayout ? 0 : okCount * COST_NB2_IMAGE_1K },
-        });
-      } catch (e) {
-        console.error("Produzione background fallita:", e);
-        await supabase
-          .from("produced_carousels")
-          .update({ status: "failed", error: (e as Error).message, updated_at: new Date().toISOString() })
-          .eq("id", rowId);
-      }
-    };
+    const job = () => produciInBackground(rowId, slides, initialSlides);
 
     // @ts-ignore EdgeRuntime disponibile nell'ambiente Supabase
     EdgeRuntime.waitUntil(job());

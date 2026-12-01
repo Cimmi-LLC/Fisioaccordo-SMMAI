@@ -52,18 +52,21 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
             <div>
               <div className="text-[16px] font-bold" style={{ color: 'var(--ink)' }}>{script.titolo_reel}</div>
               <div className="flex items-center gap-1.5 mt-1">
-                <Clock className="h-3 w-3" style={{ color: 'var(--ink3)' }} />
+                <Clock className="h-3 w-3" style={{ color: 'var(--ink3)' }} aria-hidden="true" />
                 <span className="text-[11px]" style={{ color: 'var(--ink3)' }}>
                   {script.durata_stimata}{script.tipo_gancio ? ` · gancio: ${script.tipo_gancio}` : ''}
                 </span>
               </div>
+              {script.angolo && (
+                <div className="text-[11px] mt-1" style={{ color: 'var(--ink3)' }}>Angolo: {script.angolo}</div>
+              )}
             </div>
             <button
               onClick={onRegenerate}
               className="flex items-center gap-1.5 text-[11px] font-semibold px-3 py-2 rounded-lg"
               style={{ border: '1px solid var(--line)', color: 'var(--ink3)', background: 'transparent', cursor: 'pointer' }}
             >
-              <RefreshCw className="h-3 w-3" /> Rigenera
+              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Rigenera
             </button>
           </div>
         </CardContent>
@@ -95,7 +98,7 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
                 </div>
               )}
               <div className="text-[11px] italic" style={{ color: 'var(--ink3)' }}>
-                📹 {sezione.inquadratura}
+                <span aria-hidden="true">📹 </span>Inquadratura: {sezione.inquadratura}
               </div>
             </CardContent>
           </Card>
