@@ -4,6 +4,7 @@ import {
   eAvvisoDiServizio, parolaChiave, parolaSulTema, ctaDecisa, unaSolaCta, senzaInviti, pluraleConIo, ctaPerPersona,
   ultimiContenuti, paroleDelTema, fotoPerTema, fotoAbbastanzaGrande, postoFoto, slideDaCopy, copertinaTroppoLunga, stimaTempi,
 } from '../postCaroselli.ts';
+import type { CopiaConCta } from '../postCaroselli.ts';
 
 describe('avviso di servizio', () => {
   it('riconosce chiusure, ferie, orari e «come prenotare»', () => {
@@ -39,7 +40,7 @@ describe('parola chiave della CTA', () => {
 });
 
 describe('una sola CTA', () => {
-  const copia = {
+  const copia: CopiaConCta = {
     slides: [
       { tipo: 'cover', hook: 'Il collo che si blocca' },
       { tipo: 'content', titolo: 'x', testo: 'y' },
@@ -72,7 +73,8 @@ describe('una sola CTA', () => {
 
   it('avviso di servizio: le frasi su come prenotare restano', () => {
     const cta = ctaDecisa({ parola: 'X', persona: 'noi', avviso: true, ctaKit: ['Scrivici su WhatsApp'] });
-    const out = unaSolaCta({ slides: [{ tipo: 'cover' }, { tipo: 'cta', testo_cta: 'Per gennaio prenota da ora.' }], caption_instagram: 'Chiusi per le feste.\n\nPer gennaio prenota già da ora.' }, cta, false);
+    const avviso: CopiaConCta = { slides: [{ tipo: 'cover' }, { tipo: 'cta', testo_cta: 'Per gennaio prenota da ora.' }], caption_instagram: 'Chiusi per le feste.\n\nPer gennaio prenota già da ora.' };
+    const out = unaSolaCta(avviso, cta, false);
     expect(out.slides![1].testo_cta).toBe('Per gennaio prenota da ora.');
     expect(out.slides![1].bottone_cta).toBe('Scrivici su WhatsApp');
     expect(out.caption_instagram).toBe('Chiusi per le feste.\n\nPer gennaio prenota già da ora.\n\nScrivici su WhatsApp.');

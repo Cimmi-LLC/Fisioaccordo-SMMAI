@@ -58,3 +58,83 @@ export function caroselloDaRisposta(raw: any, titoloRiserva: string): CarouselDa
     da_rivedere: Array.isArray(raw?.da_rivedere) ? raw.da_rivedere.filter((x: unknown) => typeof x === 'string') : [],
   };
 }
+
+/**
+ * Contenuto salvato (scritto da testoCarosello) → CarouselData, per creare
+ * le slide di un testo che non le ha (pagina chiusa a metà, slide mai
+ * partite). Null se il testo non ha le righe «Slide N»: è un testo libero.
+ */
+export function caroselloDaTesto(testo: string, titolo: string): CarouselData | null {
+  const righe = String(testo || '').replace(/\r/g, '').split('\n');
+  const blocchi: string[][] = [];
+  let caption: string[] | null = null;
+  let corrente: string[] | null = null;
+  for (const r of righe) {
+    const t = r.trim();
+    if (caption) { caption.push(r); continue; }
+    if (/^Slide \d+$/i.test(t)) { corrente = []; blocchi.push(corrente); continue; }
+    if (/^Caption$/i.test(t)) { caption = []; corrente = null; continue; }
+    if (corrente && t) corrente.push(t);
+  }
+  const piene = blocchi.filter((b) => b.length > 0);
+  if (piene.length === 0) return null;
+  const n = piene.length;
+  const slides: CarouselSlideData[] = piene.map((b, i) => {
+    const base = { numero: i + 1, hook: '', sottotitolo: '', titolo: '', testo: '', testo_cta: '', bottone_cta: '', keywords_stock: [] as string[] };
+    if (i === 0) return { ...base, tipo: 'cover', hook: b[0], sottotitolo: b.slice(1).join(' ') };
+    if (i === n - 1) {
+      const conBottone = b.length >= 3 || (b.length === 2 && b[1].length <= 40);
+      return {
+        ...base, tipo: 'cta', titolo: b[0],
+        testo_cta: (conBottone ? b.slice(1, -1) : b.slice(1)).join('\n'),
+        bottone_cta: conBottone ? b[b.length - 1] : '',
+      };
+    }
+    return { ...base, tipo: 'content', titolo: b[0], testo: b.slice(1).join('\n') };
+  });
+  const primaRiga = righe.find((r) => r.trim())?.trim() || '';
+  const titoloCarosello = /^Slide \d+$/i.test(primaRiga) ? titolo : (primaRiga || titolo);
+  const testoCaption = (caption || []).join('\n').trim();
+  const hashtag = testoCaption.match(/#[\p{L}\p{N}_]+/gu) || [];
+  return {
+    titolo_carosello: titoloCarosello,
+    hook_principale: slides[0].hook || '',
+    slides,
+    cta_finale: n > 1 ? (slides[n - 1].bottone_cta || '') : '',
+    caption_instagram: testoCaption.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim(),
+    hashtag_suggeriti: hashtag,
+    da_rivedere: [],
+  };
+}
+
+/** Numero di slide valido per il carosello (tornando da «Post singolo» restava 1). */
+export function numSlideCarosello(v: string | null | undefined): string {
+  return ['3', '5', '7', '10'].includes(String(v)) ? String(v) : '5';
+}
+
+/** Una promessa con un tempo massimo: oltre, errore col messaggio dato. */
+export function conTempoMassimo<T>(p: Promise<T>, ms: number, messaggio: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const scadenza = new Promise<never>((_, rifiuta) => { timer = setTimeout(() => rifiuta(new Error(messaggio)), ms); });
+  return Promise.race([p, scadenza]).finally(() => clearTimeout(timer));
+}
+
+/** Evento della pagina: è nato o ripartito un carosello, la lista si rilegge. */
+export const CAROSELLI_AGGIORNATI = 'caroselli-aggiornati';
+
+/** Una produzione «in corso» senza novità da tanto è ferma (stesso tempo del server). */
+export const PRODUZIONE_FERMA_MS = 3 * 60 * 1000;
+
+/**
+ * Il carosello ha slide da creare? Sì se ne mancano e la produzione non è
+ * viva: chiusa male, oppure «in corso» ma ferma da più di 3 minuti.
+ */
+export function daRiprendere(
+  r: { status: string; ok_count: number; total: number; updated_at?: string | null },
+  adesso: number = Date.now(),
+): boolean {
+  if (!(r.total > 0) || r.ok_count >= r.total) return false;
+  if (r.status !== 'producing') return true;
+  const t = Date.parse(r.updated_at || '');
+  return Number.isFinite(t) && adesso - t > PRODUZIONE_FERMA_MS;
+}
