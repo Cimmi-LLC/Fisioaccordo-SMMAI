@@ -589,3 +589,27 @@ export function stimaTempoLotto(n: number): string {
   const max = q === 1 ? 60 : 60 + 6 * q;
   return `da ${durataDetta(min)} a ${durataDetta(max)}`;
 }
+
+/**
+ * Titoli del lotto tutti diversi. Prova dal vivo del 01/12/2026: su 5 script
+ * due si chiamavano «Vertigini mattutine: la vera causa» e «Vertigini
+ * mattutine: la vera causa?», e in Archivio non si distinguevano. Un titolo
+ * uguale o quasi a uno di prima diventa la prima frase del suo gancio, che nel
+ * lotto è sempre diversa.
+ */
+export function titoliDiversi(lotto: Array<{ titolo?: unknown; gancio?: unknown }>): string[] {
+  const out: string[] = [];
+  const pulito = (s: string) => piano(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const simile = (a: string) => out.some((o) => pulito(o) === pulito(a) || somiglianzaParole(o, a) >= 0.8);
+  for (const x of Array.isArray(lotto) ? lotto : []) {
+    const t = String(x?.titolo ?? '').trim();
+    if (t && !simile(t)) {
+      out.push(t);
+      continue;
+    }
+    const frase = (String(x?.gancio ?? '').match(/[^.!?\n]+[.!?]?/u)?.[0] || '').trim();
+    const corta = frase.length > 90 ? `${frase.slice(0, 90).replace(/\s+\S*$/u, '')}…` : frase;
+    out.push(corta && !simile(corta) ? corta : t);
+  }
+  return out;
+}

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   contaParole, frasiInsicure, gancioPerVariante, hashtagControllati, parolePerDurata, tempiDaParole, TIPI_GANCIO,
+  titoliDiversi,
 } from '../copioneReel';
 
 // Lo script di riferimento del reparto social (note revisione v3, 18/11/2026).
@@ -98,5 +99,22 @@ describe('hashtag controllati', () => {
     const h = hashtagControllati(['#malotesta'], testi, { tema: 'Mal di testa che parte dal collo: perché gli antidolorifici non bastano' });
     expect(h).toContain('antidolorifici');
     expect(h).not.toContain('bastano');
+  });
+});
+
+describe('titoli del lotto (prova dal vivo del 01/12/2026)', () => {
+  it('un titolo quasi uguale a uno di prima prende la prima frase del suo gancio', () => {
+    const t = titoliDiversi([
+      { titolo: 'Vertigini mattutine: 3 segnali dal collo', gancio: 'Ecco tre segnali.' },
+      { titolo: 'Vertigini mattutine: la vera causa', gancio: 'Vedo molti pazienti con vertigini forti appena si alzano.' },
+      { titolo: 'Vertigini mattutine: la vera causa?', gancio: 'Le vertigini che senti al mattino non vengono sempre dall\'orecchio interno. Poi altro.' },
+    ]);
+    expect(t[0]).toBe('Vertigini mattutine: 3 segnali dal collo');
+    expect(t[1]).toBe('Vertigini mattutine: la vera causa');
+    expect(t[2]).toBe('Le vertigini che senti al mattino non vengono sempre dall\'orecchio interno.');
+  });
+
+  it('titoli diversi restano com\'erano', () => {
+    expect(titoliDiversi([{ titolo: 'Il collo al mattino' }, { titolo: 'Cosa guardo in visita' }])).toEqual(['Il collo al mattino', 'Cosa guardo in visita']);
   });
 });

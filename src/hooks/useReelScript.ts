@@ -5,7 +5,7 @@ import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { messaggioErrore } from '@/lib/errors';
 import { archiveContent } from '@/services/archiveService';
 import {
-  doppioneDi, doppioniNelLotto, pezziDelloScript, testoReelPerArchivio, type AngoloReel, type PezziScript,
+  doppioneDi, doppioniNelLotto, pezziDelloScript, testoReelPerArchivio, titoliDiversi, type AngoloReel, type PezziScript,
 } from '@/lib/brand/copioneReel';
 import type { DomandaReel, ReelScript } from '@/types/reel';
 
@@ -131,7 +131,10 @@ export const useReelScript = () => {
         }));
       }
 
-      const finiti = lotto.map((x) => x.s);
+      // Titoli diversi anche in Archivio: un titolo quasi uguale a uno di
+      // prima prende la prima frase del suo gancio.
+      const titoli = titoliDiversi(lotto.map((x) => ({ titolo: x.s.titolo_reel, gancio: pezziDelloScript(x.s.sezioni).gancio })));
+      const finiti = lotto.map((x, k) => (titoli[k] && titoli[k] !== x.s.titolo_reel ? { ...x.s, titolo_reel: titoli[k] } : x.s));
       setScripts(finiti);
       setAvvisi([...new Set([...avvisiLotto, ...finiti.flatMap((s) => s.avvisi || [])])]);
 
