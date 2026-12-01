@@ -55,6 +55,27 @@ const StoriesGenerator = () => {
       // promesse (metodoCopy.ts), più le voci scritte dal brand nel Kit.
       sanitario: prof.id !== 'altro',
       coseDaNonDire: (activeBrand as { parole_da_evitare?: string[] | null }).parole_da_evitare || [],
+      // «Usa prima le mie foto, sempre» (Brand Kit): le storie scelgono le
+      // foto del brand guardando il testo di ognuna (src/lib/brand/fotoStorie.ts).
+      fotoMieSempre: (activeBrand as { foto_mie_sempre?: boolean | null }).foto_mie_sempre === true,
+      // Brief delle storie: gli stessi campi dei caroselli (revisione v4).
+      // fatti_studio sta in una migrazione non ancora applicata: se la
+      // colonna manca resta vuoto (il brand si legge con select('*')).
+      kit: {
+        descrizione: activeBrand.descrizione || '',
+        mission: activeBrand.mission || '',
+        identita_core: (activeBrand as { identita_core?: string | null }).identita_core || '',
+        target_pazienti: activeBrand.target_pazienti || '',
+        servizi: activeBrand.servizi || [],
+        temi_chiave: (activeBrand as { temi_chiave?: string[] | null }).temi_chiave || [],
+        vantaggi_competitivi: (activeBrand as { vantaggi_competitivi?: string[] | null }).vantaggi_competitivi || [],
+        cta_suggerite: (activeBrand as { cta_suggerite?: string[] | null }).cta_suggerite || [],
+        frasi_pazienti: (activeBrand as { frasi_pazienti?: string[] | null }).frasi_pazienti || [],
+        convinzione_da_ribaltare: (activeBrand as { convinzione_da_ribaltare?: string | null }).convinzione_da_ribaltare || '',
+        profilo_detestato: (activeBrand as { profilo_detestato?: string | null }).profilo_detestato || '',
+        fatti_studio: (activeBrand as { fatti_studio?: string | null }).fatti_studio || '',
+        persona_scrittura: (activeBrand as { persona_scrittura?: string | null }).persona_scrittura || '',
+      },
       clientInfo: {
         nome_business: activeBrand.nome_business,
         descrizione: activeBrand.descrizione,
