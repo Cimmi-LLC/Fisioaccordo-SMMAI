@@ -20,6 +20,7 @@ import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
 import logo from '@/assets/logo-fisioaccordo.png';
 import SinglePhotoUpload from '@/components/brand/SinglePhotoUpload';
 import ProfessionSelect from '@/components/brand/ProfessionSelect';
+import { messaggioErrore } from '@/lib/errors';
 
 const LOADING_MESSAGES = [
   "Sto visitando il tuo sito o il tuo profilo...",
@@ -238,7 +239,7 @@ const Onboarding = () => {
 
       await analyzeAndFill(scrapeData, trimmedUrl.startsWith('http') ? trimmedUrl : 'https://' + trimmedUrl);
     } catch (err: any) {
-      toast({ title: 'Errore', description: err.message || 'Errore imprevisto', variant: 'destructive' });
+      toast({ title: 'Analisi non riuscita', description: messaggioErrore(err), variant: 'destructive' });
       setStep(0);
     }
   };
@@ -273,7 +274,7 @@ const Onboarding = () => {
       }
       await analyzeAndFill(scrapeData, cleanWebsiteUrl(scrapeData.externalUrl || ''));
     } catch (err: any) {
-      toast({ title: 'Errore', description: err.message || 'Errore imprevisto', variant: 'destructive' });
+      toast({ title: 'Analisi non riuscita', description: messaggioErrore(err), variant: 'destructive' });
       setStep(0);
     }
   };
@@ -421,7 +422,7 @@ const Onboarding = () => {
       // che si puo saltare («Salta e configura dopo»).
       navigate(inserted?.id ? `/onboarding/template?brand=${inserted.id}` : (isNewBrandMode ? '/brands' : '/posts'));
     } catch (err: any) {
-      toast({ title: 'Errore nel salvataggio', description: err.message, variant: 'destructive' });
+      toast({ title: 'Errore nel salvataggio', description: messaggioErrore(err), variant: 'destructive' });
       setStep(2);
     } finally {
       setSaving(false);

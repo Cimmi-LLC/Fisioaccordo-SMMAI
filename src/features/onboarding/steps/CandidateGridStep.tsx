@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import type { TemplateCandidate } from '../hooks/useTemplateCandidates.ts';
 import type { SlideRole } from '@/lib/brand/archetypes.ts';
 import { LAYOUT_IDS, LAYOUT_INFO, isLayoutId, type LayoutId } from '@/lib/brand/layouts.ts';
+import { messaggioErrore } from '@/lib/errors';
 
 interface CandidateGridStepProps {
   busy: boolean;
@@ -51,7 +52,7 @@ const CandidateGridStep: React.FC<CandidateGridStepProps> = ({
     } catch (e) {
       toast({
         title: 'Variante non rigenerata',
-        description: e instanceof Error ? e.message : String(e),
+        description: messaggioErrore(e),
         variant: 'destructive',
       });
     } finally {
