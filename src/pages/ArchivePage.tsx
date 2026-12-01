@@ -139,7 +139,7 @@ const ArchivePage: React.FC = () => {
           <p style={{ fontSize: 13, color: 'var(--ink3)', margin: '6px 0 0', maxWidth: 640 }}>
             Qui ritrovi i post e i caroselli che generi: quando uno viene pubblicato si sposta da solo in Pubblicato, con data e ora.
             Nelle altre schede ci sono le storie e le recensioni della pagina Storie e i copioni di Video virali.
-            Gli script dei reel non si salvano: copiali appena li generi.
+            Gli script dei reel li ritrovi in Non pubblicato, con l'etichetta Reel.
           </p>
         </div>
         <button
@@ -298,6 +298,16 @@ const ArchivePage: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'flex', gap: 6, marginTop: 'auto', paddingTop: 8, flexWrap: 'wrap' }}>
+                    {/* Script dei reel: si aprono interi (sezioni, testo a schermo, caption). */}
+                    {row.post_type === 'reel' && (
+                      <button
+                        onClick={() => setAperto({ id: row.id, kind: 'copione', title: row.title, created_at: row.created_at, text: row.content_text || '' })}
+                        style={smallBtn}
+                      >
+                        <Eye style={{ width: 13, height: 13 }} />
+                        Apri
+                      </button>
+                    )}
                     <button onClick={() => handleCopy(row)} style={smallBtn}>
                       <Copy style={{ width: 13, height: 13 }} />
                       Copia
