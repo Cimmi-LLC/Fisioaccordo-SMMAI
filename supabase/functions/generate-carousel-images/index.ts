@@ -5,6 +5,7 @@ import { corsHeaders, handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { safeFetch } from "../_shared/ssrf.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { PROMPT_ETICHETTE, assegnaFoto, daGuardare, leggiEtichette, tagDaEtichette } from "../_shared/brand/fotoBrand.ts";
+import { assegnaFotoStorie } from "../_shared/brand/fotoStorie.ts";
 import { resolveProfession, getProfession, DEFAULT_PROFESSION_ID, type ProfessionBrandLike, type ProfessionProfile, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import {
   AI_MODEL_SETS,
@@ -328,11 +329,9 @@ serve(async (req) => {
         return [...keywords, ...slideContext];
       };
       if (pianoFoto && slidesToProcess.length === 1) {
-        const piano = assegnaFoto(
-          brandPool,
-          pianoFoto.map((q) => paroleDi({ keywords_stock: q ? [q] : [] })),
-          fotoMieSempre,
-        );
+        // Storie: la foto si sceglie sul testo di ogni storia (tag e parti del
+        // corpo), la generica quando nessuna c'entra (note revisione v4).
+        const piano = assegnaFotoStorie(brandPool, pianoFoto.map((q) => q || ""), fotoMieSempre);
         const foto = piano[pianoIndice];
         if (foto) brandPick.set(slidesToProcess[0].originalIndex, foto);
       } else {
