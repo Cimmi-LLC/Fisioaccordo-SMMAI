@@ -7,6 +7,8 @@
 // forniti»: al modello non arrivavano le date dei post. Ora la frequenza
 // si calcola qui dalle date vere, e se non si può la riga non c'è.
 
+import { filtraIdee, ideaDaScartare } from './ideeSicure.ts';
+
 /**
  * Frasi con cui il modello dice che un dato manca («non deducibile dai dati
  * forniti», «non determinabile», «dati insufficienti», «N/D»). Davanti al
@@ -72,4 +74,130 @@ export function frequenzaDaDate(date: Array<string | null | undefined>, cosa = '
   if (alMese >= 1.5) return `circa ${Math.round(alMese)} ${cosa} al mese`;
   if (alMese >= 0.75) return `circa un ${cosa} al mese`;
   return `meno di un ${cosa} al mese`;
+}
+
+// ── Revisione v4 del reparto social (27/11/2026) ─────────────────────────
+//   - il punteggio su 100 non si sa da dove venga: al suo posto due numeri
+//     veri (visualizzazioni o like medi, e frequenza);
+//   - punti di forza e deboli su storie, bio, grafica o risposte ai
+//     commenti, che non si leggono: si tengono solo quelli sui post letti;
+//   - idee e opportunità con storie di successo, metodo proprietario,
+//     marchi di cuscini: stesso filtro dei Trend.
+
+
+/** I numeri letti davvero sui post, calcolati dalla funzione (non dal modello). */
+export type NumeriLetti = {
+  post_letti: number;
+  views_medie: number | null;
+  like_medi: number | null;
+  commenti_medi: number | null;
+  frequenza: string | null;
+};
+
+type Post = { views?: number | null; likes?: number | null; comments?: number | null };
+
+/** Media dei valori presenti; null se ce ne sono meno di 3. */
+function media(valori: Array<number | null | undefined>): number | null {
+  const v = valori.filter((x): x is number => typeof x === 'number' && isFinite(x) && x >= 0);
+  if (v.length < 3) return null;
+  return Math.round(v.reduce((s, x) => s + x, 0) / v.length);
+}
+
+export function numeriDaiPost(posts: Post[], frequenza: string | null): NumeriLetti {
+  const lista = Array.isArray(posts) ? posts : [];
+  const like = media(lista.map((p) => p.likes));
+  return {
+    post_letti: lista.length,
+    views_medie: media(lista.map((p) => p.views)),
+    // 0 like su tutti = il dato non c'era (video presi dalla libreria senza like).
+    like_medi: like ? like : null,
+    commenti_medi: media(lista.map((p) => p.comments)),
+    frequenza: frequenza || null,
+  };
+}
+
+function cifra(n: number): string {
+  return n.toLocaleString('it-IT');
+}
+
+/**
+ * I due numeri da mostrare al posto del punteggio: visualizzazioni medie
+ * (o like medi se mancano) e frequenza. Funziona anche sulle analisi salvate
+ * prima (scraped_metrics e content_strategy.posting_frequency).
+ */
+export function numeriVeri(a: unknown): Array<{ etichetta: string; valore: string }> {
+  const r = (a && typeof a === 'object' ? a : {}) as Record<string, any>;
+  const n = (r.numeri || {}) as Partial<NumeriLetti>;
+  const fuori: Array<{ etichetta: string; valore: string }> = [];
+  const views = typeof n.views_medie === 'number' ? n.views_medie : null;
+  const like = typeof n.like_medi === 'number' ? n.like_medi : (typeof r.scraped_metrics?.avg_likes === 'number' && r.scraped_metrics.avg_likes > 0 ? r.scraped_metrics.avg_likes : null);
+  if (views) fuori.push({ etichetta: 'Visualizzazioni medie per video', valore: cifra(views) });
+  else if (like) fuori.push({ etichetta: 'Like medi per post', valore: cifra(like) });
+  const frequenza = n.frequenza || r.content_strategy?.posting_frequency || null;
+  if (typeof frequenza === 'string' && frequenza.trim()) fuori.push({ etichetta: 'Quanto pubblica', valore: frequenza.trim() });
+  return fuori;
+}
+
+/** Su cosa si basa l'analisi, detto in una riga. */
+export function notaLetti(a: unknown): string | null {
+  const r = (a && typeof a === 'object' ? a : {}) as Record<string, any>;
+  const quanti = Number(r.numeri?.post_letti ?? r.scraped_metrics?.posts_analyzed) || 0;
+  if (!quanti) return null;
+  if (r.data_source === 'virali') {
+    return `Basata su ${quanti} video della libreria Video virali: didascalie, parlato e numeri. Storie, profilo e immagini non si leggono.`;
+  }
+  return `Basata sugli ultimi ${quanti} post: didascalie e numeri (like, commenti, visualizzazioni). Storie, profilo e immagini non si leggono.`;
+}
+
+/**
+ * Cose che dai post letti non si vedono: storie, highlight, bio, link,
+ * sticker, dirette, messaggi, risposte ai commenti, grafica e immagini.
+ */
+const NON_LETTO = [
+  /\bstories\b|\bstori(?:e|a)\b(?!\s+di\s+successo)/iu,
+  /\bhighlight|\bin\s+evidenza\b/iu,
+  /\bbio(?:grafia)?\b|\blink\s+(?:in|nella)\s+bio\b|\blinktree\b|\bfoto\s+(?:del\s+)?profilo\b/iu,
+  /\bsticker|\bsondagg|\bquiz\b|\bbox\s+(?:delle\s+)?domande\b/iu,
+  /\bdirett[ae]\b|\blive\b/iu,
+  /\bmessaggi\s+(?:privati|diretti)\b|\bdm\b|\bdirect\b/iu,
+  /\brispost\p{L}*\s+(?:ai|nei)\s+commenti\b|\brispond\p{L}*\s+(?:ai|nei)\s+commenti\b|\bnei\s+commenti\s+rispond/iu,
+  /\bgrafich\p{L}*|\bestetic\p{L}*|\bpalette\b|\bcolori\b|\bfeed\b|\bmontaggio\b|\billuminazion\p{L}*|\bqualità\s+(?:video|visiva|delle\s+(?:foto|immagini|riprese))\b|\bimmagini\s+(?:curate|professionali|di\s+bassa)\b/iu,
+  /\bdietro\s+le\s+quinte\b(?!.*\bdidascal)/iu,
+];
+
+/** true se la frase giudica qualcosa che dai post letti non si vede. */
+export function parlaDiCoseNonLette(testo: unknown): boolean {
+  const t = String(testo ?? '');
+  return NON_LETTO.some((re) => re.test(t));
+}
+
+/**
+ * Pulizia dell'analisi per un professionista sanitario: niente punteggio,
+ * punti di forza e deboli solo su quello che si è letto, idee e opportunità
+ * filtrate. `tolte` = quante voci sono uscite.
+ */
+export function pulisciAnalisiCompetitor<T>(a: T, opz: { sanitario: boolean }): T & { tolte?: number } {
+  if (!a || typeof a !== 'object') return a as T & { tolte?: number };
+  const r = { ...(a as Record<string, any>) };
+  delete r.overall_score;
+  delete r.engagement_rate;
+  let tolte = 0;
+  for (const campo of ['strengths', 'weaknesses'] as const) {
+    if (!Array.isArray(r[campo])) continue;
+    const prima = r[campo].length;
+    // Un punto di forza «testimonianze» o «metodo esclusivo» è un invito a copiarlo: esce anche lui.
+    r[campo] = r[campo].filter((s: unknown) => !parlaDiCoseNonLette(s) && !(campo === 'strengths' && ideaDaScartare(String(s ?? ''), opz)));
+    tolte += prima - r[campo].length;
+  }
+  if (Array.isArray(r.opportunities)) {
+    const f = filtraIdee(r.opportunities.map((o: unknown) => String(o ?? '')), (x) => x, opz);
+    tolte += f.tolte.length;
+    r.opportunities = f.tenute;
+  }
+  if (Array.isArray(r.content_ideas)) {
+    const f = filtraIdee(r.content_ideas as Array<Record<string, unknown>>, (i) => [i?.idea, i?.why].map((x) => String(x ?? '')).join('\n'), opz);
+    tolte += f.tolte.length;
+    r.content_ideas = f.tenute;
+  }
+  return { ...(r as T), tolte } as T & { tolte?: number };
 }

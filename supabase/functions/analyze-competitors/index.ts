@@ -5,7 +5,10 @@ import { buildLegacyContext, LEGACY_SYSTEM_PROMPT, buildLegacyUserPrompt, filter
 import { callGemini } from "./llm.ts";
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { resolveProfession } from "../_shared/brand/profession.ts";
-import { frequenzaDaDate, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
+import { frequenzaDaDate, numeriDaiPost, pulisciAnalisiCompetitor, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
+import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
+import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
+import { REGOLA_IDEE } from "../_shared/brand/ideeSicure.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -146,12 +149,23 @@ serve(async (req) => {
       }
     }
 
+    // 1c-bis. Note revisione v4: un profilo inesistente o privato dava un
+    // messaggio generico. Se il profilo non c'è (o è privato) lo si dice.
+    if (!fonteDati && !manualInfo && username && APIFY_API_TOKEN && isInstagram && (!profile || profile.privato)) {
+      const handle = String(username).trim().replace(/^@/, "").split(/[/?#\s]/)[0];
+      return new Response(JSON.stringify({
+        error: `Profilo @${handle} non trovato o privato: controlla che il nome sia scritto giusto e che il profilo sia pubblico.`,
+      }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     // 1c. Niente dati, niente analisi: prima qui partiva comunque un'analisi
     // «dalla conoscenza generale» con punteggi inventati e campi
     // «non determinabile» (revisione 03/11). Meglio dirlo chiaro.
     if (!fonteDati && !manualInfo) {
       return new Response(JSON.stringify({
-        error: `Non sono riuscito a leggere i contenuti di @${username}: senza i post veri non do punteggi né analisi. ` +
+        error: `Non sono riuscito a leggere i contenuti di @${username}: senza i post veri non faccio l'analisi. ` +
           `Riprova tra qualche minuto, controlla che il profilo sia pubblico e scritto giusto, ` +
           `oppure aggiungilo agli «Account seguiti» in Video virali: al prossimo giro di raccolta l'analisi userà quei dati.`,
       }), {
@@ -180,7 +194,9 @@ serve(async (req) => {
 
     // 3. Build legacy prompt context (v1 schema preserved)
     const competitorContext = buildLegacyContext(scrapedData, manualInfo, username, platform, owner?.prof.profile.settore);
-    const userPrompt = buildLegacyUserPrompt(competitorContext, owner);
+    const sanitario = owner ? owner.prof.id !== "altro" : true;
+    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaData()].filter(Boolean).join("\n\n");
+    const userPrompt = buildLegacyUserPrompt(competitorContext, owner, regole);
 
     // 4. Call Gemini
     let parsed;
@@ -205,9 +221,14 @@ serve(async (req) => {
       else delete parsed.content_strategy.posting_frequency;
     }
     parsed = togliNonDeducibili(parsed);
+    // Niente punteggio; punti di forza e deboli solo su quello che si è letto;
+    // idee e opportunità che un sanitario non pubblica, via.
+    parsed = pulisciAnalisiCompetitor(parsed, { sanitario });
+    if (parsed.tolte) console.log(`analyze-competitors: tolte ${parsed.tolte} voci`);
 
     // 5b. Attach v1 scraped_metrics (compat) + new extended metrics (additive)
     if (scrapedData) {
+      parsed.numeri = numeriDaiPost(scrapedData.posts, frequenza);
       parsed.scraped_metrics = {
         posts_analyzed: scrapedData.postsCount,
         avg_likes: scrapedData.avgLikes,

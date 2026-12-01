@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
+import { messaggioErrore } from '@/lib/errors';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
 
 const MAX_VIDEO_MB = 20;
@@ -94,7 +95,7 @@ const ViralAnalyzer: React.FC = () => {
         .from('viral-uploads')
         .upload(path, videoFile, { contentType: videoFile.type || 'video/mp4', upsert: false });
       if (upErr) {
-        toast({ title: 'Errore upload', description: upErr.message, variant: 'destructive' });
+        toast({ title: 'Video non caricato', description: messaggioErrore(upErr), variant: 'destructive' });
         setUploading(false);
         return;
       }

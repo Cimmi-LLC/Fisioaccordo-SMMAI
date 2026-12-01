@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Zap, Copy, Sparkles, TrendingUp } from "lucide-react";
 import { IntelligentCopyService, ViralFormat } from "@/services/intelligentCopyService";
+import { messaggioErrore } from '@/lib/errors';
 import { useToast } from "@/hooks/use-toast";
 
 interface ViralFormatGeneratorProps {
@@ -30,8 +31,8 @@ const ViralFormatGenerator: React.FC<ViralFormatGeneratorProps> = ({
   const handleFormatSelect = async (format: ViralFormat) => {
     if (!topic.trim()) {
       toast({
-        title: "⚠️ Topic mancante",
-        description: "Inserisci prima un topic per generare il formato viral",
+        title: "Manca l'argomento",
+        description: "Scrivi prima l'argomento del video",
         variant: "destructive"
       });
       return;
@@ -52,14 +53,14 @@ const ViralFormatGenerator: React.FC<ViralFormatGeneratorProps> = ({
       onContentGenerated(content);
       
       toast({
-        title: "🔥 Formato viral generato!",
+        title: "Formato virale pronto",
         description: `${format.name} personalizzato per il tuo topic`
       });
     } catch (error) {
       console.error('Errore generazione formato viral:', error);
       toast({
-        title: "❌ Errore",
-        description: "Errore nella generazione del formato viral",
+        title: "Formato non generato",
+        description: messaggioErrore(error),
         variant: "destructive"
       });
     } finally {
@@ -70,8 +71,8 @@ const ViralFormatGenerator: React.FC<ViralFormatGeneratorProps> = ({
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
     toast({
-      title: "📋 Copiato!",
-      description: "Contenuto viral copiato negli appunti"
+      title: "Copiato",
+      description: "Il testo è negli appunti"
     });
   };
 
