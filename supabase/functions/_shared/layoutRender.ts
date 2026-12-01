@@ -215,7 +215,7 @@ export function coloreSceltoDalKit(v: unknown): string | null {
 /** Colori del layout: kit del brand, poi l'accento della palette, poi viola. */
 export function coloriDelBrand(brand: Record<string, unknown>, paletteAccent?: unknown): ColoriLayout {
   const primario = coloreSceltoDalKit(brand.colore_primario) || coloreSceltoDalKit(paletteAccent) || "#554697";
-  return coloriLayout(primario, coloreSceltoDalKit(brand.colore_secondario));
+  return coloriLayout(primario, coloreSceltoDalKit(brand.colore_secondario), coloreSceltoDalKit(brand.colore_terziario));
 }
 
 // ── Una slide per chiamata ──

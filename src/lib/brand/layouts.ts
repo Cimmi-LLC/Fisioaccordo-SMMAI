@@ -110,6 +110,10 @@ function distanza(a: string, b: string): number {
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
 
+/**
+ * Il giallo che fino al 27/11/2026 faceva da evidenza a tutti: non è un
+ * colore del Kit (note revisione v4). Resta esportato solo per i test.
+ */
 export const GIALLO_EVIDENZA = '#ffd43b';
 const CARTA = '#f5f3ee';
 const CARTA_CLINICA = '#f3efe6';
@@ -134,40 +138,44 @@ export type ColoriLayout = {
   linea: string;
 };
 
-/** Colori di riserva per l'evidenza quando né il secondario né il giallo vanno. */
-const EVIDENZE_DI_RISERVA = ['#5eead4', '#93c5fd', '#f9a8d4'];
-
 /**
- * Colore delle parole chiave sul fondo A: il secondario del kit (anche
- * schiarito), poi il giallo, poi una riserva. Deve leggersi sia sul fondo
- * scuro sia sul punto più chiaro e non somigliare al primario: con un brand
- * giallo l'evidenza gialla spariva nello sfondo.
+ * Colore delle parole chiave sul fondo A, preso dal Brand Kit (note revisione
+ * v4, 27/11/2026: l'accento giallo era fisso e non era uno dei tre colori del
+ * Kit). Fra secondario e terziario vince quello che si legge meglio sul fondo
+ * scuro, così com'è o schiarito; deve leggersi anche sul punto più chiaro e
+ * non somigliare al primario (con un brand giallo l'evidenza gialla spariva).
+ * I grigi non contano come colore. Se nessuno va, una tinta chiara del
+ * primario: sempre un colore del brand.
  */
-function sceltaEvidenza(p: string, s: string | null, luce: string, fondo: string): string {
+function sceltaEvidenza(p: string, kit: Array<string | null | undefined>, luce: string, fondo: string): string {
   const va = (c: string) => contrasto(c, fondo) >= 4.5 && contrasto(c, luce) >= 2.2 && distanza(c, p) > 90;
-  if (s && saturazione(s) > 0.35) {
-    if (va(s)) return s;
-    const chiaro = leggibileSu(s, fondo, 4.5);
-    if (saturazione(chiaro) > 0.35 && va(chiaro)) return chiaro;
+  const colori = kit.filter((k): k is string => !!k && !!hexToRgb(k) && saturazione(k) > 0.35);
+  const migliore = (lista: string[]) => lista.filter(va).sort((x, y) => contrasto(y, fondo) - contrasto(x, fondo))[0];
+  const cosiCom = migliore(colori);
+  if (cosiCom) return cosiCom;
+  const schiariti = migliore(colori.map((k) => leggibileSu(k, fondo, 4.5)).filter((c) => saturazione(c) > 0.35));
+  if (schiariti) return schiariti;
+  for (let t = 0.5; t <= 0.95; t += 0.05) {
+    const tinta = mescola(p, '#ffffff', t);
+    if (va(tinta)) return tinta;
   }
-  if (va(GIALLO_EVIDENZA)) return GIALLO_EVIDENZA;
-  return EVIDENZE_DI_RISERVA.find(va) ?? GIALLO_EVIDENZA;
+  return '#ffffff';
 }
 
 /**
- * Colori dei layout da due colori del Brand Kit. Il primario comanda; il
- * secondario diventa il colore di evidenza solo se si legge sul fondo scuro
- * e non è un doppione del primario, altrimenti giallo.
+ * Colori dei layout dai colori del Brand Kit. Il primario comanda; il
+ * secondario o il terziario diventano il colore di evidenza (vedi
+ * sceltaEvidenza).
  */
-export function coloriLayout(primario: string, secondario?: string | null): ColoriLayout {
+export function coloriLayout(primario: string, secondario?: string | null, terziario?: string | null): ColoriLayout {
   const p = hexToRgb(primario) ? primario.toLowerCase() : '#6d3cf0';
   const a_fondo = mescola(p, '#05030f', 0.8);
   // Il punto più chiaro dello sfondo A è il colore del brand: se è chiaro
   // (rosa, giallo, azzurro) lo si scurisce finché il bianco ci si legge
   // sopra. Prima i titoli bianchi sparivano (prova del 07/11/2026).
   const a_luce = leggibileSu(p, '#ffffff', 3.2);
-  const s = secondario && hexToRgb(secondario) ? secondario.toLowerCase() : null;
-  const evidenza = sceltaEvidenza(p, s, a_luce, a_fondo);
+  const kit = [secondario, terziario].map((c) => (c && hexToRgb(c) ? c.toLowerCase() : null));
+  const evidenza = sceltaEvidenza(p, kit, a_luce, a_fondo);
   const inchiostro = mescola(p, '#0d1326', 0.86);
   return {
     primario: p,
@@ -195,16 +203,24 @@ export function testoPiano(s: string): string {
 
 type Famiglia = 'Inter' | 'Fraunces';
 
-/** Larghezza stimata di un testo in em (Inter 800-900, Fraunces 600). */
+/**
+ * Larghezza stimata di un testo in em. Misure vere di Inter 800-900 (i
+ * titoli) e di Fraunces 600, lette dai font il 01/12/2026: prima la stima
+ * dava 0,56 em alle minuscole contro 0,65 vere, il titolo di copertina
+ * usciva su 4 righe invece di 3 e la foto copriva il sottotitolo (note
+ * revisione v4). Per il testo a peso 500 la stima resta un po' larga: meglio
+ * un corpo appena più piccolo che una riga in più.
+ */
 function larghezzaEm(t: string, famiglia: Famiglia): number {
   let w = 0;
   for (const ch of t) {
     if (ch === ' ') w += 0.27;
-    else if (/[A-ZÀ-Ý0-9€%]/.test(ch)) w += 0.68;
-    else if (/[a-zà-ÿ]/.test(ch)) w += /[ijlrtf]/.test(ch) ? 0.33 : 0.56;
-    else w += 0.32;
+    else if (/[A-ZÀ-Ý€%]/.test(ch)) w += 0.72;
+    else if (/[0-9]/.test(ch)) w += 0.66;
+    else if (/[a-zà-ÿ]/.test(ch)) w += /[ijlrtf]/.test(ch) ? 0.36 : /[mw]/.test(ch) ? 0.9 : 0.63;
+    else w += 0.35;
   }
-  return w * (famiglia === 'Fraunces' ? 0.94 : 1);
+  return w * (famiglia === 'Fraunces' ? 0.95 : 1);
 }
 
 /**
@@ -474,7 +490,16 @@ function marchio(i: InputSlide, sfondo: string | null, altezza = 64): Nodo {
   return el('div', { backgroundColor: sfondo, borderRadius: 18, padding: '12px 20px', alignItems: 'center' }, dentro);
 }
 
-function contatore(i: InputSlide, color: string): Nodo {
+/**
+ * Post singolo: una slide sola, senza numero, contatore né «SCORRI» (note
+ * revisione v4: usciva come una slide interna di carosello, «01» e «1/1»).
+ */
+export function postSingolo(i: Pick<InputSlide, 'totale'>): boolean {
+  return !(i.totale > 1);
+}
+
+function contatore(i: InputSlide, color: string): Nodo | null {
+  if (postSingolo(i)) return null;
   return el('div', { fontFamily: 'Inter', fontSize: 26, fontWeight: 600, letterSpacing: 2, color }, `${i.indice + 1}/${i.totale}`);
 }
 
@@ -702,7 +727,7 @@ function layoutC(i: InputSlide): Figlio[] {
   marchio(i, scura ? '#ffffff' : null, scura ? 60 : 48),
   el('div', { gap: 26, alignItems: 'center', fontFamily: 'Inter', fontSize: 24, fontWeight: 700, letterSpacing: 3, color: inchiostro },
     etichetta ? el('span', {}, etichetta.toLocaleUpperCase('it').slice(0, 34)) : null,
-    el('span', { color: tenue }, `${i.indice + 1}/${i.totale}`)));
+    postSingolo(i) ? null : el('span', { color: tenue }, `${i.indice + 1}/${i.totale}`)));
   const base = el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: fondo });
 
   if (i.role === 'cover') {
@@ -724,7 +749,7 @@ function layoutC(i: InputSlide): Figlio[] {
       conFoto ? null : el('div', {
         position: 'absolute', left: M, bottom: 80, width: CONTENUTO, justifyContent: 'space-between', paddingTop: 24,
         borderTop: `2px solid ${c.inchiostro}`, fontFamily: 'Inter', fontSize: 26, fontWeight: 700, letterSpacing: 3, color: inchiostro,
-      }, el('span', {}, nomeCorto(i.nome, 30).toLocaleUpperCase('it')), el('span', {}, 'SCORRI ›')),
+      }, el('span', {}, nomeCorto(i.nome, 30).toLocaleUpperCase('it')), postSingolo(i) ? null : el('span', {}, 'SCORRI ›')),
     ];
   }
 
