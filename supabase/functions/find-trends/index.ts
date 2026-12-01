@@ -1,54 +1,40 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
+import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
+import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
+import { REGOLA_IDEE, esempiPerTema, filtraIdee, testoDelKit, type KitPerIdee, type VideoPerEsempio } from "../_shared/brand/ideeSicure.ts";
+import { eFuoriNicchia } from "../_shared/brand/virali.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-/**
- * Search Instagram for real reels by hashtag using Apify
- */
-async function searchReelsByHashtag(hashtag: string, apifyToken: string): Promise<any[]> {
+// Note revisione v4 (27/11/2026):
+// - i reel cercati per hashtag su Apify non si vedevano da nessuna parte e
+//   costavano quota: al loro posto, per ogni tema, 1-2 video della libreria
+//   Video virali della stessa professione che ne parlano (esempiPerTema);
+// - le idee passano dal filtro di chi pubblica in sanità (promesse,
+//   promozioni, voucher, storie di successo): quelle che non vanno si tolgono.
+
+type Grezzo = Record<string, unknown>;
+
+/** Video della libreria della professione, senza gli account fuori nicchia. */
+async function videoDellaLibreria(admin: ReturnType<typeof adminClient>, professione: string): Promise<VideoPerEsempio[]> {
   try {
-    const cleanTag = hashtag.replace(/^#/, "").trim();
-    console.log("Searching reels for hashtag:", cleanTag);
-
-    const response = await fetch(
-      `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=${apifyToken}&timeout=30`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          hashtags: [cleanTag],
-          resultsType: "posts",
-          resultsLimit: 5,
-          searchType: "hashtag",
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      console.error("Apify hashtag search error:", response.status);
-      return [];
-    }
-
-    const items = await response.json();
-    if (!items || !Array.isArray(items)) return [];
-
-    return items
-      .filter((p: any) => !p.error && p.url)
-      .map((p: any) => ({
-        url: p.url,
-        caption: (p.caption || "").substring(0, 150),
-        likes: p.likesCount || 0,
-        comments: p.commentsCount || 0,
-        type: p.type || "unknown",
-        thumbnail: p.displayUrl || p.thumbnailUrl || p.previewUrl || null,
-        ownerUsername: p.ownerUsername || null,
-      }));
-  } catch (err) {
-    console.error("Apify hashtag search error:", err);
+    const { data: fuori } = await admin.from("virali_account").select("handle, ultimo_errore").not("ultimo_errore", "is", null);
+    const esclusi = new Set(((fuori || []) as Array<{ handle: string; ultimo_errore: string | null }>).filter((a) => eFuoriNicchia(a.ultimo_errore)).map((a) => a.handle));
+    const { data } = await admin
+      .from("virali_video_vista")
+      .select("id, handle, piattaforma, url, views, outlier, didascalia, trascrizione, analisi")
+      .eq("professione", professione)
+      .eq("sponsorizzata_probabile", false)
+      .order("outlier", { ascending: false, nullsFirst: false })
+      .limit(300);
+    return ((data || []) as VideoPerEsempio[]).filter((v) => !esclusi.has(v.handle));
+  } catch (e) {
+    console.error("find-trends: libreria non letta", e);
     return [];
   }
 }
@@ -57,10 +43,10 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    // Auth + rate limit: trend search is expensive (Apify), 10/min per user
+    // Auth + rate limit: 10 ricerche al minuto per utente
     const auth = await requireAuth(req);
+    const supabaseAdmin = adminClient();
     if (auth.ok) {
-      const supabaseAdmin = adminClient();
       const rl = await requireWithinRateLimit(supabaseAdmin, auth.userId, "find-trends", 10, 60);
       if (!rl.ok) {
         return new Response(JSON.stringify({ error: rl.error }), {
@@ -70,12 +56,25 @@ serve(async (req) => {
       }
     }
 
-    const { niche, platform, count, excludeTopics, contesto } = await req.json();
-    // Servizi e pubblico del brand, mandati dal sito: senza, uno studio che
-    // tratta solo cervicale e vertigini riceveva temi da fisioterapia generica.
-    const bloccoBrand = typeof contesto === "string" && contesto.trim()
-      ? `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${contesto.trim().slice(0, 900)}\nAlmeno 7 temi su ${count || 10} devono riguardare proprio questi servizi e questo pubblico; gli altri possono essere della nicchia in generale.`
+    const { niche, platform, count, excludeTopics, contesto, brandId } = await req.json();
+    // Il Brand Kit letto qui (se l'utente ne è il titolare); senza, il contesto mandato dal sito.
+    let brand: (Grezzo & ProfessionBrandLike & KitPerIdee) | null = null;
+    if (auth.ok && typeof brandId === "string" && brandId) {
+      const own = await assertBrandOwnership(supabaseAdmin as unknown as Parameters<typeof assertBrandOwnership>[0], auth.userId, brandId);
+      if (own.ok) {
+        const { data } = await supabaseAdmin.from("brands").select("*").eq("id", brandId).maybeSingle();
+        brand = (data || null) as typeof brand;
+      }
+    }
+    const prof = resolveProfession(brand, typeof niche === "string" ? niche : "");
+    const sanitario = prof.id !== "altro";
+    const kit = brand ? testoDelKit(brand) : (typeof contesto === "string" ? contesto.trim() : "");
+    // Servizi e pubblico del brand: senza, uno studio che tratta solo
+    // cervicale e vertigini riceveva temi da fisioterapia generica.
+    const bloccoBrand = kit
+      ? `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kit.slice(0, 1400)}\nAlmeno 7 temi su ${count || 10} devono riguardare proprio questi servizi e questo pubblico; gli altri possono essere della nicchia in generale.`
       : "";
+    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaData()].filter(Boolean).join("\n\n");
     if (!niche) {
       return new Response(JSON.stringify({ error: "Specifica una nicchia" }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -85,15 +84,16 @@ serve(async (req) => {
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not configured");
 
-    const APIFY_API_TOKEN = Deno.env.get("APIFY_API_TOKEN");
     const today = new Date().toISOString().split("T")[0];
 
-    const numTrends = count || 10;
+    const numTrends = Math.min(Math.max(Number(count) || 10, 1), 15);
+    // Qualche tema in più: quelli che non passano il filtro si tolgono.
+    const daChiedere = numTrends + 3;
     const excludeBlock = excludeTopics?.length > 0 ? `\n\nIMPORTANTE: NON includere questi trend che sono già stati generati:\n${excludeTopics.map((t: string) => `- ${t}`).join('\n')}\nGenera trend DIVERSI da quelli sopra.\n` : '';
 
     const prompt = `Sei un trend analyst esperto. Oggi è ${today}.
 
-Trova esattamente ${numTrends} temi caldi per la nicchia "${niche}" sulla piattaforma ${platform || "Instagram"}.${excludeBlock}${bloccoBrand}
+Trova esattamente ${daChiedere} temi caldi per la nicchia "${niche}" sulla piattaforma ${platform || "Instagram"}.${excludeBlock}${bloccoBrand}
 
 Chi li usa è un professionista o uno studio LOCALE italiano che pubblica per i propri pazienti/clienti.
 I temi devono essere:
@@ -101,6 +101,9 @@ I temi devono essere:
 - Rifattibili da uno studio locale col telefono: NIENTE temi da convegno di settore (tele-riabilitazione VR/AR, wearable, intelligenza artificiale, eSports) che un paziente non cerca
 - Specifici per la nicchia indicata, tutti DIVERSI tra loro
 - NIENTE punteggi o percentuali inventate: in "why_trending" scrivi il motivo concreto e verificabile per cui il tema tira adesso (periodo dell'anno, comportamento diffuso, domanda ricorrente dei pazienti)
+- Ogni idea deve poterla pubblicare un professionista sanitario così com'è: niente promesse di risultato, promozioni, regali o testimonianze
+
+${regole}
 
 Rispondi SOLO con JSON valido:
 {
@@ -109,8 +112,7 @@ Rispondi SOLO con JSON valido:
       "topic": "nome del tema",
       "why_trending": "perché tira adesso: motivo concreto, 1 frase",
       "content_idea": "idea concreta per un post su questo tema",
-      "suggested_format": "carosello|reel|foto|video",
-      "search_hashtags": ["hashtag1", "hashtag2"]
+      "suggested_format": "carosello|reel|foto|video"
     }
   ]
 }`;
@@ -142,53 +144,28 @@ Rispondi SOLO con JSON valido:
       parsed = { trends: [] };
     }
 
-    const trends = parsed.trends || [];
-    // Niente numeri senza fonte (revisione 03/11): il punteggio inventato dal
-    // modello non si mostra più. 0 tiene compatibile la colonna trend_score.
-    for (const t of trends) t.trend_score = 0;
+    const grezzi = (Array.isArray(parsed.trends) ? parsed.trends : []) as Grezzo[];
+    const { tenute, tolte } = filtraIdee(
+      grezzi,
+      (t) => [t.topic, t.why_trending, t.content_idea].map((x) => String(x ?? "")).join("\n"),
+      { sanitario },
+    );
+    if (tolte.length) console.log("find-trends: idee tolte", tolte.map((t) => `${t.voce.topic}: ${t.motivo}`));
+    const video = await videoDellaLibreria(supabaseAdmin, prof.id);
+    const trends = tenute.slice(0, numTrends).map((t) => {
+      const topic = String(t.topic ?? "");
+      return {
+        topic,
+        why_trending: String(t.why_trending ?? ""),
+        content_idea: String(t.content_idea ?? ""),
+        suggested_format: String(t.suggested_format ?? ""),
+        // Niente numeri senza fonte (revisione 03/11): 0 tiene compatibile la colonna trend_score.
+        trend_score: 0,
+        esempi: esempiPerTema(topic, video, 2),
+      };
+    });
 
-    // Step 2: If Apify is available, search real reels for each trend
-    if (APIFY_API_TOKEN && trends.length > 0) {
-      // Collect unique hashtags from all trends (max 5 to avoid timeout)
-      const allHashtags: string[] = [];
-      for (const trend of trends) {
-        if (trend.search_hashtags) {
-          for (const tag of trend.search_hashtags) {
-            if (!allHashtags.includes(tag) && allHashtags.length < 5) {
-              allHashtags.push(tag);
-            }
-          }
-        }
-      }
-
-      // Search reels for each hashtag
-      const hashtagResults: Record<string, any[]> = {};
-      for (const tag of allHashtags) {
-        const reels = await searchReelsByHashtag(tag, APIFY_API_TOKEN);
-        if (reels.length > 0) {
-          hashtagResults[tag] = reels;
-        }
-      }
-
-      // Attach real reel links to each trend
-      for (const trend of trends) {
-        trend.real_reels = [];
-        if (trend.search_hashtags) {
-          for (const tag of trend.search_hashtags) {
-            const reels = hashtagResults[tag] || [];
-            for (const reel of reels) {
-              if (trend.real_reels.length < 3 && !trend.real_reels.some((r: any) => r.url === reel.url)) {
-                trend.real_reels.push(reel);
-              }
-            }
-          }
-        }
-        // Clean up - don't send search_hashtags to frontend
-        delete trend.search_hashtags;
-      }
-    }
-
-    return new Response(JSON.stringify({ trends }), {
+    return new Response(JSON.stringify({ trends, tolte: tolte.length, libreria: video.length > 0 }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
