@@ -2,6 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   argomentoVideo,
+  senzaDoppioni,
+  stessoVideo,
   durataDalleFrasi,
   eFuoriNicchia,
   fuoriNicchia,
@@ -167,5 +169,32 @@ describe('inserzioni che un sanitario può prendere a modello', () => {
 
   it('il titolo della scheda non promette soldi', () => {
     expect(Object.values(ETICHETTA_SOLDI).join(' ')).not.toMatch(/soldi/i);
+  });
+});
+
+describe('libreria: stesso video su Instagram e TikTok (prova dal vivo del 01/12/2026)', () => {
+  const ig = { id: 'a', handle: 'dr.lucatapparo', didascalia: '🫨 Oggi: Sbandamenti, Vertigini, Acufeni, Nausea e… #cervicale', durata_s: 41 };
+  const tt = { id: 'b', handle: 'dr.lucatapparo', didascalia: 'Oggi: sbandamenti, vertigini, acufeni, nausea e #cervicale #fyp', durata_s: 42 };
+
+  it('la stessa didascalia dello stesso autore è un doppione, si tiene la prima copia', () => {
+    expect(senzaDoppioni([ig, tt]).map((v) => v.id)).toEqual(['a']);
+  });
+
+  it('il doppione su una pagina dopo sparisce anche se la prima copia era già in lista', () => {
+    expect(senzaDoppioni([tt], [ig])).toEqual([]);
+  });
+
+  it('autori diversi, didascalie corte o durate diverse restano', () => {
+    expect(senzaDoppioni([ig, { ...tt, handle: 'altro.autore' }])).toHaveLength(2);
+    expect(senzaDoppioni([{ ...ig, didascalia: 'Ogni volta così' }, { ...tt, didascalia: 'Ogni volta così' }])).toHaveLength(2);
+    expect(senzaDoppioni([ig, { ...tt, durata_s: 90 }])).toHaveLength(2);
+    expect(senzaDoppioni([ig, { ...tt, durata_s: null }])).toHaveLength(1);
+  });
+
+  it('emoji, accenti, maiuscole, punteggiatura e hashtag in fondo non contano', () => {
+    expect(stessoVideo(
+      { handle: 'X', didascalia: 'Perché la città è così? Ecco cosa fare!!' },
+      { handle: 'x', didascalia: '👉 perche la citta e cosi ecco cosa fare #fyp #perte' },
+    )).toBe(true);
   });
 });
