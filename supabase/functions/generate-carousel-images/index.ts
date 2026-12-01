@@ -3,6 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { corsHeaders, handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { safeFetch } from "../_shared/ssrf.ts";
+import { callGeminiWithRetry } from "../_shared/gemini.ts";
+import { PROMPT_ETICHETTE, assegnaFoto, daGuardare, leggiEtichette, tagDaEtichette } from "../_shared/brand/fotoBrand.ts";
 import { resolveProfession, getProfession, DEFAULT_PROFESSION_ID, type ProfessionBrandLike, type ProfessionProfile, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import {
   AI_MODEL_SETS,
@@ -111,12 +113,39 @@ serve(async (req) => {
     }
     // Note: client-supplied `userId` is IGNORED. We always use verifiedUserId.
     const { slides, carouselId, singleIndex, brandId, debug, excludeIds: clientExcludeIds } = body as Record<string, any>;
+    // Piano delle foto (storie): le parole di TUTTE le storie con foto della
+    // generazione, nell'ordine in cui si vedono, e il posto di questa. Ogni
+    // storia chiede la sua foto con una chiamata a parte: senza il piano ogni
+    // chiamata sceglieva da sola e la stessa foto finiva su 7 storie su 10.
+    const pianoGrezzo = (body as Record<string, unknown>).pianoFoto;
+    const pianoIndiceGrezzo = (body as Record<string, unknown>).pianoIndice;
+    const pianoFoto: string[] | null = Array.isArray(pianoGrezzo)
+      && pianoGrezzo.length > 0 && pianoGrezzo.length <= 40
+      && Number.isInteger(pianoIndiceGrezzo)
+      && (pianoIndiceGrezzo as number) >= 0 && (pianoIndiceGrezzo as number) < pianoGrezzo.length
+      ? pianoGrezzo.map((q) => String(q ?? "").slice(0, 120))
+      : null;
+    const pianoIndice = pianoFoto ? (pianoIndiceGrezzo as number) : -1;
     // Client passes excludeIds as array of numbers (used by regenerate flow)
     const excludeSet = new Set<number>(
       Array.isArray(clientExcludeIds)
         ? clientExcludeIds.map((n: any) => Number(n)).filter((n: number) => Number.isFinite(n))
         : []
     );
+
+    // ── ETICHETTA: guarda le foto del brand non ancora viste (cosa mostrano,
+    // se hanno testo sopra, se c'è un volto) e salva le etichette nei tag.
+    // La chiama il sito dopo un caricamento e prima di cercare le foto.
+    if ((body as Record<string, unknown>).action === "etichetta") {
+      if (!brandId) return jsonResponse(req, { error: "brandId obbligatorio" }, 400);
+      const admin = adminClient();
+      const own = await assertBrandOwnership(admin, verifiedUserId, String(brandId));
+      if (!own.ok) return jsonResponse(req, { error: own.error }, own.status);
+      const rl = await requireWithinRateLimit(admin, verifiedUserId, "etichetta-foto", 10, 60);
+      if (!rl.ok) return jsonResponse(req, { error: rl.error }, rl.status);
+      const esito = await etichettaFotoDelBrand(admin, String(brandId));
+      return jsonResponse(req, esito);
+    }
 
     const PIXABAY_API_KEY = Deno.env.get("PIXABAY_API_KEY");
     if (!PIXABAY_API_KEY) {
@@ -192,7 +221,11 @@ serve(async (req) => {
         const { data, error } = await supabaseAdmin
           .from("brand_photos")
           .select("url, storage_path, tags, caption")
-          .eq("brand_id", brandId);
+          .eq("brand_id", brandId)
+          // Ordine fisso: ogni chiamata del piano deve vedere le foto nello
+          // stesso ordine, o la spartizione cambia da una storia all'altra.
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true });
         if (!error && Array.isArray(data)) {
           brandPool = (await Promise.all(data.map(async (r: any) => {
             let url: string = r.url || "";
@@ -213,7 +246,6 @@ serve(async (req) => {
         console.warn("brand pool load failed:", e);
       }
     }
-    const usedBrandUrls = new Set<string>(); // avoid repeating same brand photo across slides
 
     // ── AI IMAGES: cascata modelli da brands.image_model, stile del prompt
     // da brands.slide_style. Le immagini generate hanno la precedenza sullo
@@ -270,18 +302,67 @@ serve(async (req) => {
     const runUsedIds = new Set<number>(excludeSet);
     const results: ImageResult[] = [];
 
-    // Generazione AI in parallelo prima del loop: una slide fallita cade
-    // sullo stock senza bloccare le altre.
+    // Testo, parole chiave e parte del corpo di una slide: servono sia alla
+    // scelta della foto del brand sia alla ricerca stock.
+    const contestoSlide = (slide: any) => {
+      const keywords: string[] = slide.keywords_stock || [];
+      const slideText = [
+        slide.titolo, slide.testo, slide.hook, slide.sottotitolo,
+        ...keywords,
+      ].filter(Boolean).join(" ");
+      return { keywords, slideText, slideContext: extractContextWords(slideText) };
+    };
+
+    // 1) Foto del brand, scelte PRIMA di generare. Fino al 09/11/2026 si
+    // generava un'immagine AI per ogni slide e solo dopo si guardava il pool:
+    // con «usa prima le mie foto» accesa l'immagine veniva buttata ogni volta
+    // (101 in un pomeriggio, 20-120 secondi e circa 0,04 $ l'una).
+    // Le foto si spartiscono fra tutte le slide insieme (assegnaFoto: prima
+    // tutte, poi la meno usata, mai su due slide vicine), anche quando se ne
+    // rifà una sola: con il piano delle storie, altrimenti con le slide del
+    // carosello.
+    const brandPick = new Map<number, string>();
+    if (brandPool.length > 0) {
+      const paroleDi = (slide: any) => {
+        const { keywords, slideContext } = contestoSlide(slide || {});
+        return [...keywords, ...slideContext];
+      };
+      if (pianoFoto && slidesToProcess.length === 1) {
+        const piano = assegnaFoto(
+          brandPool,
+          pianoFoto.map((q) => paroleDi({ keywords_stock: q ? [q] : [] })),
+          fotoMieSempre,
+        );
+        const foto = piano[pianoIndice];
+        if (foto) brandPick.set(slidesToProcess[0].originalIndex, foto);
+      } else {
+        const tutte = contentSlides.some((c: any) => c.originalIndex === slidesToProcess[0]?.originalIndex)
+          ? contentSlides
+          : slidesToProcess;
+        const piano = assegnaFoto(brandPool, tutte.map(({ slide }: any) => paroleDi(slide)), fotoMieSempre);
+        tutte.forEach(({ originalIndex }: any, k: number) => {
+          const foto = piano[k];
+          if (foto && slidesToProcess.some((d: any) => d.originalIndex === originalIndex)) {
+            brandPick.set(originalIndex, foto);
+          }
+        });
+      }
+    }
+    const daGenerare = slidesToProcess.filter(({ originalIndex }: any) => !brandPick.has(originalIndex));
+
+    // Generazione AI in parallelo prima del loop, solo per le slide rimaste
+    // senza foto del brand: una slide fallita cade sullo stock senza bloccare
+    // le altre.
     const aiMap = new Map<number, { bucket: string; path: string }>();
-    if (aiEnabled) {
+    if (aiEnabled && daGenerare.length > 0) {
       const aiErrors: AiErrorLog = [];
       console.log(
         "AI decisione: modelli=" + aiModels.join(",") +
         " | gemini=" + (GEMINI_IMG_KEY ? "presente" : "MANCANTE") +
         " | openai=" + (OPENAI_IMG_KEY ? "presente" : "assente") +
-        " | brandId=" + String(brandId) + " | slides=" + slidesToProcess.length,
+        " | brandId=" + String(brandId) + " | slides=" + daGenerare.length + " (foto del brand: " + brandPick.size + ")",
       );
-      await Promise.allSettled(slidesToProcess.map(async ({ slide, originalIndex }: any) => {
+      await Promise.allSettled(daGenerare.map(async ({ slide, originalIndex }: any) => {
         try {
           const prompt = buildAiPrompt(slide, slide?.tipo === "cover", aiStyle, prof.profile);
           const generated = await generateAiImage(prompt, GEMINI_IMG_KEY, aiAspect, aiModels, OPENAI_IMG_KEY, aiErrors);
@@ -296,25 +377,19 @@ serve(async (req) => {
           console.log("AI eccezione slide " + originalIndex + ": " + String(e));
         }
       }));
-      console.log("Immagini AI generate: " + aiMap.size + " su " + slidesToProcess.length);
+      console.log("Immagini AI generate: " + aiMap.size + " su " + daGenerare.length);
       console.log("AI dettaglio tentativi: " + aiErrors.slice(-8).join("  ///  "));
     }
 
     for (const { slide, originalIndex } of slidesToProcess) {
-      const keywords: string[] = slide.keywords_stock || [];
-      const slideText = [
-        slide.titolo, slide.testo, slide.hook, slide.sottotitolo,
-        ...keywords,
-      ].filter(Boolean).join(" ");
-      const slideContext = extractContextWords(slideText);
+      const { keywords, slideText, slideContext } = contestoSlide(slide);
       const bodyPart = detectBodyPart(slideText);
       const isCover = slide.tipo === "cover";
 
-      // 1) Brand pool first
-      if (brandPool.length > 0) {
-        const brandPhoto = pickFromBrandPool([...keywords, ...slideContext], brandPool, usedBrandUrls, fotoMieSempre);
+      // 1) Foto del brand (scelta sopra, prima della generazione)
+      {
+        const brandPhoto = brandPick.get(originalIndex);
         if (brandPhoto) {
-          usedBrandUrls.add(brandPhoto);
           results.push({
             index: originalIndex,
             url: brandPhoto,
@@ -414,29 +489,74 @@ serve(async (req) => {
  * - `sempre` = true («usa prima le mie foto, sempre»): se nessuna è rilevante
  *   se ne prende comunque una, riusando il pool quando è esaurito.
  */
-function pickFromBrandPool(
-  keywords: string[],
-  pool: Array<{ url: string; tags: string[]; caption: string | null }>,
-  used: Set<string>,
-  sempre: boolean,
-): string | null {
-  if (pool.length === 0) return null;
-  const available = pool.filter(p => !used.has(p.url));
-  const candidates = available.length > 0 ? available : pool; // re-allow used if pool exhausted
+// ── Etichette delle foto del brand ──────────────────────────────────────
+const FOTO_PER_GIRO = 8;
+const FOTO_MAX_BYTE = 4 * 1024 * 1024;
 
-  const lowerKw = keywords.map(k => k.toLowerCase());
-  const scored = candidates.map(p => {
-    const haystack = [...p.tags, p.caption || ""].join(" ").toLowerCase();
-    let score = 0;
-    for (const kw of lowerKw) if (kw && haystack.includes(kw)) score++;
-    return { url: p.url, score };
-  });
+function tipoImmagine(b: Uint8Array): string | null {
+  if (b[0] === 0x89 && b[1] === 0x50) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45) return "image/webp";
+  return null;
+}
 
-  scored.sort((a, b) => b.score - a.score);
-  const best = scored[0];
-  if (best.score > 0) return best.url;
-  if (!sempre) return null;
-  return candidates[Math.floor(Math.random() * candidates.length)].url;
+/** Guarda fino a 8 foto non ancora viste e ne salva le etichette. Una foto che fallisce resta da guardare. */
+async function etichettaFotoDelBrand(
+  supabase: ReturnType<typeof adminClient>,
+  brandId: string,
+): Promise<{ etichettate: number; rimaste: number }> {
+  const chiave = Deno.env.get("GEMINI_API_KEY");
+  const { data } = await supabase
+    .from("brand_photos")
+    .select("id, url, storage_path, tags, caption")
+    .eq("brand_id", brandId)
+    .limit(60);
+  const righe = ((data || []) as Array<{ id: string; url: string | null; storage_path: string | null; tags: string[] | null; caption: string | null }>)
+    .filter((r) => daGuardare(r.tags));
+  if (!chiave || righe.length === 0) return { etichettate: 0, rimaste: righe.length };
+
+  const una = async (r: typeof righe[number]): Promise<boolean> => {
+    try {
+      let indirizzo = r.url || "";
+      if (r.storage_path) {
+        // Ridotta: al modello basta, e costa meno.
+        const { data: firmata } = await supabase.storage.from("user-photos")
+          .createSignedUrl(r.storage_path, 120, { transform: { width: 768, quality: 70 } });
+        indirizzo = firmata?.signedUrl || indirizzo;
+      }
+      if (!/^https:\/\//.test(indirizzo)) return false;
+      const risposta = await safeFetch(indirizzo, { maxBytes: FOTO_MAX_BYTE, timeoutMs: 8000 });
+      if (!risposta.ok) return false;
+      const byte = risposta.bytes;
+      const tipo = tipoImmagine(byte);
+      if (!tipo || byte.length === 0 || byte.length > FOTO_MAX_BYTE) return false;
+      let bin = "";
+      for (let i = 0; i < byte.length; i += 0x8000) bin += String.fromCharCode(...byte.subarray(i, i + 0x8000));
+      const res = await callGeminiWithRetry({
+        apiKey: chiave,
+        model: "gemini-2.5-flash",
+        maxRetries: 2,
+        body: {
+          contents: [{ role: "user", parts: [{ inline_data: { mime_type: tipo, data: btoa(bin) } }, { text: PROMPT_ETICHETTE }] }],
+          generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        },
+      });
+      const e = res.ok ? leggiEtichette(String(res.data?.candidates?.[0]?.content?.parts?.[0]?.text || "")) : null;
+      if (!e) return false;
+      const { error } = await supabase.from("brand_photos")
+        .update({ tags: tagDaEtichette(e, r.tags || []), caption: r.caption || e.descrizione || null })
+        .eq("id", r.id);
+      return !error;
+    } catch (err) {
+      console.warn("etichetta foto fallita:", (err as Error).message);
+      return false;
+    }
+  };
+
+  const esiti = await Promise.all(righe.slice(0, FOTO_PER_GIRO).map(una));
+  const fatte = esiti.filter(Boolean).length;
+  console.log("Foto del brand etichettate: " + fatte + " su " + Math.min(righe.length, FOTO_PER_GIRO));
+  return { etichettate: fatte, rimaste: righe.length - fatte };
 }
 
 /**

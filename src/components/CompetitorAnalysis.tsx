@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useCompetitorAnalysis } from '@/hooks/useCompetitorAnalysis';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { listaAccount, type AccountSeguito } from '@/services/virali';
+import { togliNonDeducibili } from '@/lib/brand/analisiCompetitor';
 
 const CompetitorAnalysis: React.FC = () => {
   const { analyses, analyzing, analyzeCompetitor, deleteAnalysis, updateAnalysis } = useCompetitorAnalysis();
@@ -24,7 +25,16 @@ const CompetitorAnalysis: React.FC = () => {
         const professione = (activeBrand as { professione?: string | null } | null)?.professione || null;
         const attivi = tutti.filter((a) => a.attivo);
         const dellaNicchia = professione ? attivi.filter((a) => a.professione === professione) : attivi;
-        setSuggeriti((dellaNicchia.length > 0 ? dellaNicchia : attivi).slice(0, 12));
+        // La stessa persona può essere in libreria due volte (Instagram e
+        // TikTok): nella lista compare una volta sola.
+        const visti = new Set<string>();
+        const unici = (dellaNicchia.length > 0 ? dellaNicchia : attivi).filter((a) => {
+          const chiave = (a.nome || a.handle || '').trim().toLowerCase() || a.handle;
+          if (visti.has(chiave)) return false;
+          visti.add(chiave);
+          return true;
+        });
+        setSuggeriti(unici.slice(0, 12));
       } catch { /* la sezione virali può non essere disponibile: pazienza */ }
     })();
   }, [activeBrand]);
@@ -39,7 +49,8 @@ const CompetitorAnalysis: React.FC = () => {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const openResult = (data: any, id: string | null) => {
-    setResult(data);
+    // Anche le analisi salvate prima del 23/11: via i «non deducibile».
+    setResult(togliNonDeducibili(data));
     setCurrentId(id);
     setEditing(false);
   };
@@ -56,7 +67,7 @@ const CompetitorAnalysis: React.FC = () => {
     const updated = await updateAnalysis(currentId, { competitor_name: editName, summary: editSummary });
     setSavingEdit(false);
     if (updated) {
-      setResult(updated.analysis_data);
+      setResult(togliNonDeducibili(updated.analysis_data));
       setEditing(false);
     }
   };

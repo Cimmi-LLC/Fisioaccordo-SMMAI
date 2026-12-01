@@ -54,7 +54,7 @@ const TagInput: React.FC<{ tags: string[]; onChange: (t: string[]) => void; plac
         ))}
       </div>
       <div className="flex gap-1.5">
-        <Input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTag(input); } }} placeholder={placeholder} className="text-xs h-8" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '8px' }} />
+        <Input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTag(input); } }} onBlur={() => { if (input.trim()) addTag(input); }} placeholder={placeholder} className="text-xs h-8" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '8px' }} />
         <button onClick={() => addTag(input)} disabled={!input.trim()} className="px-2 h-8 rounded-lg text-xs font-bold disabled:opacity-30" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--viola)', border: 'none', cursor: 'pointer' }}><Plus className="h-3.5 w-3.5" /></button>
       </div>
     </div>
@@ -119,7 +119,10 @@ const BrandPage = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-  const [activeTab, setActiveTab] = useState<'brand' | 'gallery' | 'preferences'>('brand');
+  // «?tab=preferenze» apre direttamente la scheda con le parole dei pazienti e le cose da non dire.
+  const [activeTab, setActiveTab] = useState<'brand' | 'gallery' | 'preferences'>(
+    () => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'preferenze' ? 'preferences' : 'brand'),
+  );
   // Ultimo stato salvato (o caricato): serve ad "Annulla modifiche".
   const [savedBrand, setSavedBrand] = useState<BrandProfile | null>(null);
   // Rianalisi di un sito collegato: risultato, sito, e stato del modulo prima
@@ -215,6 +218,15 @@ const BrandPage = () => {
       setLoading(false);
     })();
   }, [user]);
+
+  // Modifiche non salvate: il browser chiede conferma prima di chiudere o
+  // ricaricare (il 18/11 Persona e Cose da non dire si perdevano così).
+  useEffect(() => {
+    if (!hasChanges) return;
+    const avvisa = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', avvisa);
+    return () => window.removeEventListener('beforeunload', avvisa);
+  }, [hasChanges]);
 
   const update = (field: string, value: any) => {
     setBrand(prev => ({ ...prev, [field]: value }));
@@ -614,8 +626,9 @@ const BrandPage = () => {
               <h2 className="text-[14px] font-bold" style={{ color: 'var(--ink)' }}>Avatar</h2>
             </div>
             <p className="text-[12px] mb-4" style={{ color: 'var(--ink3)' }}>
-              Foto a mezzo busto col volto ben visibile. Serve SOLO all'analisi dello stile quando crei il template
-              (colori, atmosfera): non viene usata per generare immagini della tua persona.
+              Foto a mezzo busto col volto ben visibile. Serve all'analisi dello stile quando crei il template
+              (colori, atmosfera) e non viene mai usata per generare immagini della tua persona. Se accendi
+              «Usa prima le mie foto, sempre», questa foto, così com'è, va sulla copertina dei caroselli.
             </p>
             <SinglePhotoUpload url={brand.avatar_url} onChange={v => update('avatar_url', v)} shape="circle" />
           </div>
@@ -655,13 +668,22 @@ const BrandPage = () => {
               <TagInput tags={brand.cta_suggerite} onChange={v => update('cta_suggerite', v)} placeholder="Aggiungi CTA" />
             </EditableField>
 
-            <EditableField label="Parole da evitare">
-              <TagInput tags={brand.parole_da_evitare} onChange={v => update('parole_da_evitare', v)} placeholder="Aggiungi parola" />
+            <EditableField label="Cose da non dire">
+              <p className="text-[11px] mb-2" style={{ color: 'var(--ink3)' }}>
+                Parole, frasi o promesse che non devono comparire in post, storie, script e copioni (es. «low cost», «metodo esclusivo»).
+                Le promesse sanitarie sono già escluse per tutti: guarigione, risultati garantiti o duraturi, «senza farmaci», sintomi che spariscono, tempi o numero di sedute promessi.
+              </p>
+              <TagInput tags={brand.parole_da_evitare} onChange={v => update('parole_da_evitare', v)} placeholder="Aggiungi parola o frase" />
             </EditableField>
           </div>
 
           {/* Campi del metodo contenuti (parole dei pazienti, contrarian take) */}
-          <MetodoContenutiCard brandId={brand.id || null} />
+          <MetodoContenutiCard
+            frasi={brand.frasi_pazienti || []}
+            convinzione={brand.convinzione_da_ribaltare || ''}
+            profilo={brand.profilo_detestato || ''}
+            onChange={(campo, valore) => update(campo, valore)}
+          />
 
           {/* Tono di voce */}
           <div className="rounded-2xl p-6 space-y-4" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)' }}>

@@ -14,6 +14,7 @@ import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit 
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
+import { REGOLA_CLAIM, controlliMeccanici, daRivedere } from "../_shared/brand/metodoCopy.ts";
 import {
   SISTEMA_ANALISI,
   SISTEMA_COPIONE,
@@ -250,11 +251,13 @@ async function linkFresco(o: Origine): Promise<string | null> {
 // ── Copione ─────────────────────────────────────────────────────────────
 
 async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "") {
+  const prof = resolveProfession(brand as ProfessionBrandLike);
+  const sanitario = prof.id !== "altro";
   const prompt = promptCopione({
     analisi,
     tipo,
     brand,
-    bloccoProfessione: professionPromptBlock(resolveProfession(brand as ProfessionBrandLike)),
+    bloccoProfessione: professionPromptBlock(prof) + (sanitario ? "\n\n" + REGOLA_CLAIM : ""),
     origine: { piattaforma: o.piattaforma === "inserzione" ? "inserzione Meta" : o.piattaforma, handle: o.handle, paese: o.paese, views: o.views },
     argomento,
   });
@@ -278,5 +281,19 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     // Una sola correzione: stesso copione senza le parole vietate.
     copione = await chiedi(`${prompt}\n\nHai già scritto questo copione:\n${JSON.stringify(copione)}\n\nRiscrivilo uguale togliendo queste parole, che non si usano mai: ${vietate.join(", ")}.`);
   }
-  return copione;
+  // Le promesse rimaste (spesso sono la leva del format originale: «ti
+  // sentirai subito meglio») non si riscrivono: si segnalano a chi registra.
+  const avvisi = daRivedere(testoDelCopione(copione), { sanitario, coseDaNonDire: brand.parole_da_evitare || [] });
+  // Un materiale promesso (guida, pdf, programma) deve stare nei dati del
+  // brand: il 09/11 il copione prometteva «una guida gratuita per i tuoi
+  // sbandamenti» a uno studio che non ce l'ha.
+  const g = brand as Grezzo;
+  const fonti = [g.descrizione, g.mission, ...[g.servizi, g.vantaggi_competitivi, g.cta_suggerite].flatMap((v) => Array.isArray(v) ? v : [])]
+    .filter((x) => typeof x === "string").join("\n");
+  const promesse = controlliMeccanici(
+    { slides: [{ tipo: "cta", testo: [copione.cta, copione.lead_magnet, copione.didascalia].filter(Boolean).join("\n") }] },
+    fonti,
+  ).filter((p) => p.startsWith("promette un materiale"));
+  for (const p of promesse) avvisi.push(p.replace(/: usa «commenta PAROLA.*$/, ""));
+  return avvisi.length ? { ...copione, da_rivedere: avvisi } : copione;
 }

@@ -5,6 +5,7 @@ import {
   isProfessionId,
   professionListForPrompt,
 } from "../_shared/brand/profession.ts";
+import { senzaClaim } from "../_shared/brand/metodoCopy.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -50,11 +51,18 @@ serve(async (req) => {
       websiteContent += `\n\nDATI STRUTTURATI (JSON-LD):\n${JSON.stringify(scrapedData.jsonLd).substring(0, 2000)}`;
     }
 
+    // Colori del sito con quanti elementi della pagina li usano (coloriSito.ts).
+    const coloriConUso = (d: { cssColors: string[]; cssColorCounts?: Array<{ hex: string; count: number }> }) => {
+      const usi = new Map((d.cssColorCounts || []).map((c) => [c.hex, c.count]));
+      // I primi 8: oltre, sono colori di pochi elementi (icone, messaggi del modulo).
+      return d.cssColors.slice(0, 8).map((h) => (usi.has(h) ? `${h} (${usi.get(h)} ${usi.get(h) === 1 ? "elemento" : "elementi"})` : h)).join(", ");
+    };
+
     // Add CSS colors found on the site
     if (scrapedData.cssColors?.length > 0) {
       websiteContent += daInstagram
         ? `\n\nCOLORI RICORRENTI NELLE IMMAGINI DEL PROFILO: ${scrapedData.cssColors.join(", ")}\nUsa questi colori come riferimento per determinare i colori del brand.`
-        : `\n\nCOLORI CSS TROVATI NEL SITO: ${scrapedData.cssColors.join(", ")}\nUsa questi colori come riferimento per determinare i colori del brand.`;
+        : `\n\nCOLORI CSS TROVATI NEL SITO, in ordine di quanto si vedono: ${coloriConUso(scrapedData)}\nUsa questi colori come riferimento per determinare i colori del brand. Rispetta l'ordine: il secondario è il colore che viene dopo il primario nella lista, non un colore in fondo alla lista scelto perché contrasta (revisione del 18/11/2026: un arancione presente su un solo cerchietto del sito era diventato il secondario).`;
     }
 
     // Add logo URL if scraped
@@ -65,17 +73,17 @@ serve(async (req) => {
     const systemPrompt = `Sei un esperto di marketing per professionisti della salute (fisioterapisti, osteopati, poliambulatori, nutrizionisti, personal trainer, psicologi, dentisti e altre figure sanitarie) e anche per brand di altri settori, compresi i personal brand. Hai estratto il contenuto del sito web o del profilo Instagram (bio e didascalie dei post) di uno studio, di un professionista o di un brand. Il tuo compito è analizzare questo contenuto e costruire un profilo completo del brand.
 
 Analizza attentamente e ricava:
-- Il nome esatto dello studio/brand
+- Il nome dello studio/brand come lo direbbe un paziente: corto, al massimo 40 caratteri, senza l'elenco dei servizi. Se il titolo del sito è «Studio di Fisioterapia Cervicale Vertigini del Dott. Mario Rossi», il nome è «Studio Dott. Mario Rossi»
 - La professione di chi pubblica: scegli UNO slug tra [${professionListForPrompt()}]. Usa "altro" solo se nessuna voce descrive il mestiere, e in quel caso scrivi l'etichetta in "professione_label" (es. "Terapista occupazionale"). Se lo studio riunisce più specialisti scegli "poliambulatorio".
 - Una descrizione breve e professionale (max 300 caratteri)
 - I servizi offerti, con il lessico della professione (es. fisioterapia, piani alimentari, personal training, igiene orale, ecc.)
 - Il target di pazienti o clienti (anziani, sportivi, bambini, donne in gravidanza, ecc.)
 - Il tono di comunicazione percepito (professionale, empatico, informale, tecnico)
-- I punti di forza e vantaggi competitivi
+- I punti di forza e vantaggi competitivi: solo FATTI verificabili (specializzazione, formazione, anni di attività, strumenti, numero di recensioni). MAI promesse di risultato prese dal sito: niente «risoluzione duratura», «guarigione», «risultati garantiti», «senza farmaci», «meno sedute». Se il sito ha solo promesse, scrivi il fatto che c'è dietro (es. «si occupa solo di cervicale e vertigini») o lascia fuori la voce
 - La mission o i valori del brand (se presenti)
 - Suggerisci 5 temi chiave adatti per i post social, coerenti con la professione
-- Suggerisci 3 call to action adatte
-- La persona di scrittura suggerita ("io" per professionista singolo, "noi" per studio/team)
+- Suggerisci 3 call to action adatte: un'azione (prenota una valutazione, scrivici, chiama), mai una promessa di risultato («Risolvi i tuoi dolori»)
+- La persona di scrittura: "io" se il sito presenta UNA sola persona (un nome e cognome, «Dott.», «il mio studio», una sola biografia), anche quando si chiama «Studio…»; "noi" solo se ci sono più professionisti o un centro con un team
 - I colori principali del brand: scegli SOLO tra i colori della lista fornita sopra (COLORI CSS TROVATI NEL SITO, oppure COLORI RICORRENTI NELLE IMMAGINI DEL PROFILO se arriva da Instagram: sono i colori che il visitatore vede davvero). Il primario è quello più usato per bottoni, titoli e marchio. Restituisci 3 colori hex presi da quella lista. Se la lista manca o non basta, lascia stringa vuota nei campi che non puoi riempire: NON inventare MAI un colore e NON suggerire colori «di settore».
 - Categorie: scegli tra [${allProfessionCategories().join(", ")}, altro], coerenti con la professione rilevata
 
@@ -139,6 +147,20 @@ Rispondi con questo JSON esatto:
       return new Response(JSON.stringify({ error: "Errore nell'analisi. Riprova o compila manualmente." }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+
+    // Le promesse del sito non entrano nel Brand Kit come vantaggi o CTA:
+    // da lì passavano dritte nei post (revisione del reparto social, 09/11/2026).
+    // Il controllo vale per i profili sanitari, cioè tutto tranne «altro».
+    const profSlug = typeof parsed.professione === "string" ? parsed.professione.trim().toLowerCase() : "";
+    if (profSlug !== "altro") {
+      const vantaggi = senzaClaim(parsed.vantaggi_competitivi);
+      const cta = senzaClaim(parsed.cta_suggerite);
+      if (vantaggi.tolte.length || cta.tolte.length) {
+        console.log("Promesse tolte dal kit:", [...vantaggi.tolte, ...cta.tolte].join(" | "));
+      }
+      parsed.vantaggi_competitivi = vantaggi.tenute;
+      parsed.cta_suggerite = cta.tenute.length > 0 ? cta.tenute : ["Prenota una valutazione", "Scrivici per informazioni"];
     }
 
     // Fallback: if Gemini omitted logo_url but we have one from scraping, inject it

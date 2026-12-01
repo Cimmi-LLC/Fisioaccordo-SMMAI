@@ -6,6 +6,7 @@ import { adminClient } from "./auth.ts";
 import { callGeminiWithRetry } from "./gemini.ts";
 import { sanitize } from "./brand/genesisPrompt.ts";
 import type { SlideRole } from "./brand/archetypes.ts";
+import { applicaSlide, contaFatte, scriviSlides, statoFinale, type IoRiga, type RigaSlides } from "./brand/carouselSlides.ts";
 
 export const IMAGE_MODEL = "gemini-3.1-flash-image";
 export const IMAGE_MODEL_FALLBACK = "nano-banana-pro-preview";
@@ -29,6 +30,8 @@ export type SlideInput = {
   role: SlideRole;
   title: string;
   body?: string;
+  /** Pulsante della slide di chiusura: il bottone_cta del copy. */
+  button?: string;
   number?: string;
   illustration?: string;
   /** Etichetta esatta accanto al numero (pilota scoperte); senza, la sceglie il modello. */
@@ -146,22 +149,43 @@ export async function runPool<T>(jobs: Array<() => Promise<T>>, limit: number): 
   return results;
 }
 
-/** Aggiorna una slide nel jsonb della riga (riletto per non perdere update concorrenti). */
+/**
+ * Accesso alla riga per `scriviSlides`: la scrittura passa solo se la riga ha
+ * ancora la versione letta (confronto su updated_at). Fino al 09/11/2026 si
+ * leggeva e riscriveva senza confronto: con 6 slide insieme l'ultima
+ * cancellava le altre (riga «ready 5/5» con 4 pending).
+ */
+export function ioRiga(supabase: ReturnType<typeof adminClient>, rowId: string): IoRiga<SlideRecord> {
+  return {
+    leggi: async () => {
+      const { data } = await supabase
+        .from("produced_carousels")
+        .select("slides, updated_at, status")
+        .eq("id", rowId)
+        .maybeSingle();
+      return data as RigaSlides<SlideRecord> | null;
+    },
+    scrivi: async (campi, seVersione) => {
+      let q = supabase.from("produced_carousels").update(campi).eq("id", rowId);
+      if (seVersione) q = q.eq("updated_at", seVersione);
+      const { data, error } = await q.select("id");
+      if (error) console.warn("scrittura slide non riuscita:", error.message);
+      return !error && Array.isArray(data) && data.length > 0;
+    },
+    adesso: () => Date.now(),
+    pausa: (ms) => new Promise((r) => setTimeout(r, ms)),
+  };
+}
+
+/** Aggiorna una slide nella riga. A produzione già chiusa ricalcola anche lo stato (dopo un «Riprova»). */
 export async function patchSlide(
   supabase: ReturnType<typeof adminClient>,
   rowId: string,
   slide: SlideRecord,
 ): Promise<void> {
-  const { data } = await supabase
-    .from("produced_carousels")
-    .select("slides")
-    .eq("id", rowId)
-    .single();
-  const slides = ((data as { slides?: SlideRecord[] } | null)?.slides || []) as SlideRecord[];
-  const next = slides.map((s) => (s.index === slide.index ? slide : s));
-  const okCount = next.filter((s) => s.status === "done").length;
-  await supabase
-    .from("produced_carousels")
-    .update({ slides: next, ok_count: okCount, updated_at: new Date().toISOString() })
-    .eq("id", rowId);
+  await scriviSlides(ioRiga(supabase, rowId), (riga) => {
+    const slides = applicaSlide(riga.slides || [], slide);
+    const chiusa = riga.status && riga.status !== "producing";
+    return { slides, ok_count: contaFatte(slides), ...(chiusa ? { status: statoFinale(slides) } : {}) };
+  });
 }

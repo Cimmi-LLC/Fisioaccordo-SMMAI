@@ -134,6 +134,26 @@ export type ColoriLayout = {
   linea: string;
 };
 
+/** Colori di riserva per l'evidenza quando né il secondario né il giallo vanno. */
+const EVIDENZE_DI_RISERVA = ['#5eead4', '#93c5fd', '#f9a8d4'];
+
+/**
+ * Colore delle parole chiave sul fondo A: il secondario del kit (anche
+ * schiarito), poi il giallo, poi una riserva. Deve leggersi sia sul fondo
+ * scuro sia sul punto più chiaro e non somigliare al primario: con un brand
+ * giallo l'evidenza gialla spariva nello sfondo.
+ */
+function sceltaEvidenza(p: string, s: string | null, luce: string, fondo: string): string {
+  const va = (c: string) => contrasto(c, fondo) >= 4.5 && contrasto(c, luce) >= 2.2 && distanza(c, p) > 90;
+  if (s && saturazione(s) > 0.35) {
+    if (va(s)) return s;
+    const chiaro = leggibileSu(s, fondo, 4.5);
+    if (saturazione(chiaro) > 0.35 && va(chiaro)) return chiaro;
+  }
+  if (va(GIALLO_EVIDENZA)) return GIALLO_EVIDENZA;
+  return EVIDENZE_DI_RISERVA.find(va) ?? GIALLO_EVIDENZA;
+}
+
 /**
  * Colori dei layout da due colori del Brand Kit. Il primario comanda; il
  * secondario diventa il colore di evidenza solo se si legge sul fondo scuro
@@ -142,16 +162,18 @@ export type ColoriLayout = {
 export function coloriLayout(primario: string, secondario?: string | null): ColoriLayout {
   const p = hexToRgb(primario) ? primario.toLowerCase() : '#6d3cf0';
   const a_fondo = mescola(p, '#05030f', 0.8);
+  // Il punto più chiaro dello sfondo A è il colore del brand: se è chiaro
+  // (rosa, giallo, azzurro) lo si scurisce finché il bianco ci si legge
+  // sopra. Prima i titoli bianchi sparivano (prova del 07/11/2026).
+  const a_luce = leggibileSu(p, '#ffffff', 3.2);
   const s = secondario && hexToRgb(secondario) ? secondario.toLowerCase() : null;
-  const evidenza = s && contrasto(s, a_fondo) >= 4.5 && distanza(s, p) > 90 && saturazione(s) > 0.35
-    ? s
-    : GIALLO_EVIDENZA;
+  const evidenza = sceltaEvidenza(p, s, a_luce, a_fondo);
   const inchiostro = mescola(p, '#0d1326', 0.86);
   return {
     primario: p,
     evidenza,
-    a_luce: p,
-    a_medio: mescola(p, '#05030f', 0.45),
+    a_luce,
+    a_medio: mescola(a_luce, '#05030f', 0.45),
     a_fondo,
     a_tenue: mescola(p, '#ffffff', 0.78),
     carta: CARTA,
@@ -189,22 +211,51 @@ function larghezzaEm(t: string, famiglia: Famiglia): number {
  * Corpo più grande (≤ base) con cui il testo sta in `maxRighe` righe di
  * `larghezza` px, rispettando gli a capo forzati.
  */
+/** Righe stimate del testo a quel corpo, su `larghezza` px, con gli a capo forzati. */
+export function righeDi(testo: string, corpo: number, larghezza: number, famiglia: Famiglia = 'Inter'): number {
+  const righeForzate = String(testo || '').replace(/\*/g, '').split('\n').map((r) => r.trim()).filter(Boolean);
+  let n = 0;
+  for (const r of righeForzate) {
+    let riga = 0;
+    n++;
+    for (const p of r.split(/\s+/)) {
+      const w = larghezzaEm(p, famiglia) * corpo;
+      const spazio = 0.27 * corpo;
+      if (riga > 0 && riga + spazio + w > larghezza * 0.97) { n++; riga = w; }
+      else riga += (riga > 0 ? spazio : 0) + w;
+    }
+  }
+  return Math.max(1, n);
+}
+
+/** Altezza stimata (px) di un blocco di testo: righe × corpo × interlinea. */
+export function altezzaTesto(testo: string, corpo: number, interlinea: number, larghezza: number, famiglia: Famiglia = 'Inter'): number {
+  return testo ? Math.ceil(righeDi(testo, corpo, larghezza, famiglia) * corpo * interlinea) : 0;
+}
+
+/**
+ * Dove mettere la foto sotto il testo (revisione del 18/11/2026: il
+ * sottotitolo della copertina finiva sotto la foto inclinata, che aveva una
+ * posizione fissa). Prova i corpi del titolo dal più grande; per ognuno
+ * `fineTesto` dice dove finisce il testo. Vince il primo che lascia alla foto
+ * almeno `minimo` px; se nessuno ci riesce, la slide va senza foto: il testo
+ * non si copre mai.
+ */
+export function spazioPerFoto(
+  corpi: number[],
+  fineTesto: (corpo: number) => number,
+  o: { margine: number; primaDa: number; fondo: number; minimo: number },
+): { corpo: number; top: number; altezza: number } | null {
+  for (const corpo of corpi) {
+    const top = Math.max(o.primaDa, Math.ceil(fineTesto(corpo) + o.margine));
+    if (o.fondo - top >= o.minimo) return { corpo, top, altezza: o.fondo - top };
+  }
+  return null;
+}
+
 export function corpoAdatto(testo: string, base: number, maxRighe: number, larghezza: number, famiglia: Famiglia = 'Inter'): number {
   const righeForzate = String(testo || '').replace(/\*/g, '').split('\n').map((r) => r.trim()).filter(Boolean);
-  const righe = (corpo: number) => {
-    let n = 0;
-    for (const r of righeForzate) {
-      let riga = 0;
-      n++;
-      for (const p of r.split(/\s+/)) {
-        const w = larghezzaEm(p, famiglia) * corpo;
-        const spazio = 0.27 * corpo;
-        if (riga > 0 && riga + spazio + w > larghezza * 0.97) { n++; riga = w; }
-        else riga += (riga > 0 ? spazio : 0) + w;
-      }
-    }
-    return Math.max(1, n);
-  };
+  const righe = (corpo: number) => righeDi(testo, corpo, larghezza, famiglia);
   // Con gli a capo forzati ogni riga scelta deve restare una riga sola.
   const limite = righeForzate.length > 1 ? Math.min(maxRighe, righeForzate.length) : maxRighe;
   let corpo = base;
@@ -252,6 +303,35 @@ function el(type: string, style: Record<string, unknown>, ...figli: Figlio[]): N
 
 function img(src: string, w: number, h: number, style: Record<string, unknown> = {}): Nodo {
   return { type: 'img', props: { src, width: w, height: h, style: { width: w, height: h, objectFit: 'cover', ...style } } };
+}
+
+/**
+ * La foto della slide nel suo riquadro. Di norma si ritaglia al centro; un
+ * volto (avatar a mezzo busto) si ritaglia dall'alto, se no il taglio porta
+ * via la testa. Satori non applica objectPosition: la foto si disegna alla
+ * sua altezza vera dentro un riquadro che taglia quello che avanza sotto.
+ */
+function fotoSlide(i: Pick<InputSlide, 'foto' | 'fotoVolto' | 'fotoDim'>, w: number, h: number, style: Record<string, unknown> = {}): Nodo {
+  const alta = altezzaVolto(i, w, h);
+  if (alta) {
+    return el('div', { width: w, height: h, overflow: 'hidden', alignItems: 'flex-start', ...style },
+      img(i.foto!, w, alta, { flexShrink: 0 }));
+  }
+  return img(i.foto!, w, h, style);
+}
+
+/** Altezza a cui disegnare un volto largo `w` per ritagliarlo dall'alto in un riquadro alto `h`; null = ritaglio normale. */
+function altezzaVolto(i: Pick<InputSlide, 'fotoVolto' | 'fotoDim'>, w: number, h: number): number | null {
+  const d = i.fotoVolto ? i.fotoDim : undefined;
+  if (!d || !(d.w > 0) || !(d.h > 0)) return null;
+  const alta = Math.round((w * d.h) / d.w);
+  return alta > h ? alta : null;
+}
+
+/** Foto dentro un riquadro che ha già le sue misure e taglia quello che avanza (alignItems: flex-start). */
+function fotoNelRiquadro(i: Pick<InputSlide, 'foto' | 'fotoVolto' | 'fotoDim'>, w: number, h: number): Nodo {
+  const alta = altezzaVolto(i, w, h);
+  return alta ? img(i.foto!, w, alta, { flexShrink: 0 }) : img(i.foto!, w, h);
 }
 
 /** Colore CSS (#rgb, #rrggbb, #rrggbbaa, rgba()) → stop SVG con opacità a parte. */
@@ -349,22 +429,47 @@ export type InputSlide = {
   logo: Immagine | null;
   /** Foto o schermata (data URL); null = versione senza foto. */
   foto: string | null;
+  /** La foto è il volto del professionista (avatar): il ritaglio tiene la parte alta, dove sta la faccia. */
+  fotoVolto?: boolean;
+  /** Misure vere della foto: servono a ritagliare un volto dall'alto. */
+  fotoDim?: { w: number; h: number };
   /** Etichetta di copertina (es. «Studi e centri sanitari»). */
   etichetta: string;
   titolo: string;
   testo?: string;
+  /**
+   * Testo del pulsante della chiusura: il `bottone_cta` del copy («Commenta
+   * VERTIGINI»). Se manca, il pulsante è l'ultima frase breve del testo.
+   */
+  azione?: string;
   /** Numero d'ordine («02») delle slide di contenuto. */
   numero?: string;
   indice: number;
   totale: number;
 };
 
+/**
+ * Nome dello studio al posto del logo: parole intere, mai tagliate a metà
+ * («Dott.ssa Laura Verdi Nutrizi» usciva così).
+ */
+export function nomeCorto(nome: string, max = 34): string {
+  const t = testoPiano(nome);
+  if (t.length <= max) return t;
+  let out = '';
+  for (const parola of t.split(' ')) {
+    const prova = out ? `${out} ${parola}` : parola;
+    if (prova.length > max) break;
+    out = prova;
+  }
+  return out || t.slice(0, max);
+}
+
 /** Logo dentro una pillola bianca (o il nome se il logo non c'è). */
 function marchio(i: InputSlide, sfondo: string | null, altezza = 64): Nodo {
   const h = sfondo ? altezza - 24 : altezza;
   const dentro = i.logo
     ? img(i.logo.src, Math.min(360, Math.round(i.logo.w * h / Math.max(1, i.logo.h))), h, { objectFit: 'contain' })
-    : el('span', { fontFamily: 'Inter', fontSize: Math.round(altezza * 0.42), fontWeight: 800, color: i.colori.inchiostro, letterSpacing: -0.5 }, testoPiano(i.nome).slice(0, 28));
+    : el('span', { fontFamily: 'Inter', fontSize: Math.round(altezza * (nomeCorto(i.nome).length <= 24 ? 0.42 : 0.36)), fontWeight: 800, color: i.colori.inchiostro, letterSpacing: -0.5 }, nomeCorto(i.nome));
   if (!sfondo) return el('div', { alignItems: 'center', height: altezza }, dentro);
   return el('div', { backgroundColor: sfondo, borderRadius: 18, padding: '12px 20px', alignItems: 'center' }, dentro);
 }
@@ -399,6 +504,28 @@ function divideChiusura(testo?: string): { sotto: string; azione: string } {
   return { sotto: t, azione: '' };
 }
 
+/** Oltre questa lunghezza un «pulsante» non è un pulsante: resta nel testo. */
+const AZIONE_MAX = 64;
+
+/**
+ * Testo e pulsante dell'ultima slide. Il pulsante è l'azione del copy, la
+ * stessa della didascalia: fino al 09/11/2026 non arrivava alle slide e il
+ * post diceva «Commenta VERTIGINI» mentre la grafica diceva altro.
+ */
+export function chiusura(i: Pick<InputSlide, 'testo' | 'azione'>): { sotto: string; azione: string } {
+  const azione = testoPiano(i.azione || '');
+  if (!azione || azione.length > AZIONE_MAX) return divideChiusura(i.testo);
+  const testo = testoPiano(i.testo || '');
+  const piatto = (x: string) => x.toLocaleLowerCase('it').replace(/[\s.!?…:»«"']+$/u, '').trim();
+  // Il testo ripete il pulsante: non si scrive due volte.
+  if (piatto(testo) === piatto(azione)) return { sotto: '', azione };
+  if (piatto(testo).endsWith(piatto(azione))) {
+    const fin = testo.toLocaleLowerCase('it').lastIndexOf(piatto(azione));
+    return { sotto: testo.slice(0, fin).replace(/[\s:,;–-]+$/u, '').trim(), azione };
+  }
+  return { sotto: testo, azione };
+}
+
 // ── A · Colore del brand ────────────────────────────────────────────
 
 function layoutA(i: InputSlide): Figlio[] {
@@ -408,23 +535,30 @@ function layoutA(i: InputSlide): Figlio[] {
     marchio(i, '#ffffff'), contatore(i, 'rgba(255,255,255,0.7)'));
   // Ombra a strati senza sfocatura: il boxShadow sfocato costava 3 s di CPU
   // a slide in Resvg, oltre il limite delle edge function.
-  const ombra = (rot: number, top: number, dy: number, allarga: number, alfa: number) => el('div', {
-    position: 'absolute', left: 90 - allarga, top: top + dy, width: 910 + 2 * allarga, height: 550 + allarga,
+  const ombra = (rot: number, top: number, h: number, dy: number, allarga: number, alfa: number) => el('div', {
+    position: 'absolute', left: 90 - allarga, top: top + dy, width: 910 + 2 * allarga, height: h + allarga,
     borderRadius: 30 + allarga, backgroundColor: `rgba(0,0,0,${alfa})`, transform: `rotate(${rot}deg)`,
   });
-  const card = (rot: number, top: number) => i.foto
+  const card = (rot: number, top: number, h = 550) => i.foto
     ? el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA },
-      ombra(rot, top, 46, 14, 0.12), ombra(rot, top, 30, 6, 0.16), ombra(rot, top, 16, 0, 0.2),
+      ombra(rot, top, h, 46, 14, 0.12), ombra(rot, top, h, 30, 6, 0.16), ombra(rot, top, h, 16, 0, 0.2),
       el('div', {
-        position: 'absolute', left: 90, top, borderRadius: 30, overflow: 'hidden',
-        border: '5px solid rgba(255,255,255,0.92)', transform: `rotate(${rot}deg)`,
-      }, img(i.foto, 900, 540)))
+        position: 'absolute', left: 90, top, width: 910, height: h, borderRadius: 30, overflow: 'hidden',
+        border: '5px solid rgba(255,255,255,0.92)', transform: `rotate(${rot}deg)`, alignItems: 'flex-start',
+      }, fotoNelRiquadro(i, 900, h - 10)))
     : null;
   const hl = { color: c.evidenza };
 
   if (i.role === 'cover') {
-    const conFoto = !!i.foto;
-    const corpo = corpoAdatto(i.titolo, conFoto ? 124 : 140, conFoto ? 3 : 5, CONTENUTO);
+    // Testo in alto sul fondo pieno del brand, foto inclinata nello spazio che
+    // resta sotto: mai sopra il titolo o il sottotitolo.
+    const sotto = testoPiano(i.testo || '');
+    const corpoSotto = sotto ? corpoAdatto(sotto, 40, 3, CONTENUTO) : 0;
+    const posto = i.foto ? spazioPerFoto([124, 108, 96, 84], (corpo) =>
+      210 + (i.etichetta ? 56 + 34 : 0) + altezzaTesto(i.titolo, corpoAdatto(i.titolo, corpo, 3, CONTENUTO), 1.04, CONTENUTO) + (sotto ? 34 + altezzaTesto(sotto, corpoSotto, 1.3, CONTENUTO) : 0),
+    { margine: 70, primaDa: 700, fondo: ALTEZZA - 90, minimo: 340 }) : null;
+    const conFoto = !!posto;
+    const corpo = posto ? corpoAdatto(i.titolo, posto.corpo, 3, CONTENUTO) : corpoAdatto(i.titolo, 140, 5, CONTENUTO);
     return [
       sfondo(80, 25), testa,
       (conFoto
@@ -436,8 +570,8 @@ function layoutA(i: InputSlide): Figlio[] {
             borderRadius: 999, padding: '10px 26px 10px 18px', fontFamily: 'Inter', fontSize: 28, fontWeight: 800, color: '#ffffff',
           }, el('div', { width: 14, height: 14, borderRadius: 7, backgroundColor: c.evidenza }), testoPiano(i.etichetta))) : null,
         ricco(i.titolo, { size: corpo, weight: 900, color: '#ffffff', ls: -3, lh: 1.0, hl }),
-        i.testo ? el('div', { fontFamily: 'Inter', fontSize: 40, fontWeight: 600, color: c.a_tenue, lineHeight: 1.3 }, testoPiano(i.testo)) : null),
-      card(-3, 770),
+        sotto ? el('div', { fontFamily: 'Inter', fontSize: conFoto ? corpoSotto : 40, fontWeight: 600, color: c.a_tenue, lineHeight: 1.3 }, sotto) : null),
+      posto ? card(-3, posto.top, Math.min(550, posto.altezza)) : null,
       conFoto ? null : scorri(i, '#ffffff'),
     ];
   }
@@ -457,20 +591,25 @@ function layoutA(i: InputSlide): Figlio[] {
     ];
   }
 
-  const { sotto, azione } = divideChiusura(i.testo);
-  const conFoto = !!i.foto;
+  const { sotto, azione } = chiusura(i);
+  // Anche qui la foto (che può uscire dal fondo della slide) parte sotto il pulsante.
+  const posto = i.foto ? spazioPerFoto([100, 88, 76], (corpo) =>
+    210 + altezzaTesto(i.titolo, corpoAdatto(i.titolo, corpo, 3, CONTENUTO), 1.04, CONTENUTO)
+      + (sotto ? 30 + altezzaTesto(sotto, 40, 1.3, CONTENUTO) : 0) + (azione ? 30 + 90 : 0),
+  { margine: 70, primaDa: 860, fondo: ALTEZZA, minimo: 300 }) : null;
+  const conFoto = !!posto;
   return [
     sfondo(50, 15), testa,
     (conFoto
       ? (...f: Figlio[]) => el('div', { position: 'absolute', left: M, top: 210, width: CONTENUTO, flexDirection: 'column', gap: 30 }, ...f)
       : (...f: Figlio[]) => centrato(170, 1200, { gap: 30 }, ...f))(
-      ricco(i.titolo, { size: corpoAdatto(i.titolo, conFoto ? 100 : 116, conFoto ? 3 : 4, CONTENUTO), weight: 900, color: '#ffffff', ls: -3, hl }),
+      ricco(i.titolo, { size: posto ? corpoAdatto(i.titolo, posto.corpo, 3, CONTENUTO) : corpoAdatto(i.titolo, 116, 4, CONTENUTO), weight: 900, color: '#ffffff', ls: -3, hl }),
       sotto ? el('div', { fontFamily: 'Inter', fontSize: 40, fontWeight: 600, color: c.a_tenue, lineHeight: 1.3 }, sotto) : null,
       azione ? el('div', {}, el('div', {
         backgroundColor: c.evidenza, color: c.a_fondo, borderRadius: 999, padding: '22px 40px',
         fontFamily: 'Inter', fontSize: corpoAdatto(azione, 38, 1, CONTENUTO - 80), fontWeight: 900,
       }, azione)) : null),
-    card(3, 860),
+    posto ? card(3, posto.top) : null,
   ];
 }
 
@@ -479,19 +618,36 @@ function layoutA(i: InputSlide): Figlio[] {
 function layoutB(i: InputSlide): Figlio[] {
   const c = i.colori;
   if (i.role === 'cover') {
-    const corpo = corpoAdatto(i.titolo, 116, 4, CONTENUTO);
+    // Il testo sta in basso su una fascia piena; la foto occupa solo lo spazio
+    // sopra e sfuma nella fascia prima che il testo cominci (revisione del
+    // 18/11/2026: niente testo sopra la foto).
+    const sotto = testoPiano(i.testo || '');
+    const altezzaBlocco = (corpo: number) => (i.etichetta ? 26 * 1.2 + 28 : 0)
+      + altezzaTesto(i.titolo, corpoAdatto(i.titolo, corpo, 4, CONTENUTO), 1.06, CONTENUTO)
+      + (sotto ? 28 + altezzaTesto(sotto, 38, 1.3, CONTENUTO) : 0);
+    // Il blocco è ancorato a 150 px dal fondo: la foto finisce 40 px sopra.
+    let base = 116;
+    let altaFoto = 0;
+    if (i.foto) {
+      for (const b of [116, 100, 88]) {
+        const spazio = ALTEZZA - 150 - altezzaBlocco(b) - 40;
+        if (spazio >= 420) { base = b; altaFoto = Math.min(900, Math.floor(spazio)); break; }
+      }
+    }
+    const posto = altaFoto > 0;
+    const corpo = corpoAdatto(i.titolo, base, 4, CONTENUTO);
     return [
       el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: c.notte }),
-      i.foto ? img(i.foto, LARGHEZZA, 900, { position: 'absolute', left: 0, top: 0 }) : null,
-      i.foto
-        ? verticale([['rgba(0,0,0,0.18)', 0], ['rgba(0,0,0,0)', 0.22], [`${c.notte}8c`, 0.5], [c.notte, 0.68]])
+      posto ? fotoSlide(i, LARGHEZZA, altaFoto, { position: 'absolute', left: 0, top: 0 }) : null,
+      posto
+        ? verticale([['rgba(0,0,0,0.18)', 0], ['rgba(0,0,0,0)', 0.16], ['rgba(0,0,0,0)', Math.max(0.17, (altaFoto - 220) / ALTEZZA)], [c.notte, altaFoto / ALTEZZA]])
         : radiale(85, 10, [[mescola(c.primario, c.notte, 0.55), 0], [c.notte, 0.6]]),
       el('div', { position: 'absolute', left: M, top: 70, width: CONTENUTO, justifyContent: 'space-between', alignItems: 'center' },
         marchio(i, '#ffffff'), contatore(i, '#ffffff')),
       el('div', { position: 'absolute', left: M, bottom: 150, width: CONTENUTO, flexDirection: 'column', gap: 28 },
         i.etichetta ? el('div', { fontFamily: 'Inter', fontSize: 26, fontWeight: 700, letterSpacing: 5, color: mescola(c.primario, '#ffffff', 0.55) }, testoPiano(i.etichetta).toLocaleUpperCase('it')) : null,
         ricco(i.titolo, { size: corpo, weight: 800, color: '#ffffff', ls: -3, lh: 1.02, hl: { bg: c.primario } }),
-        i.testo ? el('div', { fontFamily: 'Inter', fontSize: 38, fontWeight: 500, color: '#c9cce0', lineHeight: 1.3 }, testoPiano(i.testo)) : null),
+        sotto ? el('div', { fontFamily: 'Inter', fontSize: 38, fontWeight: 500, color: '#c9cce0', lineHeight: 1.3 }, sotto) : null),
       scorri(i, '#ffffff'),
     ];
   }
@@ -512,7 +668,7 @@ function layoutB(i: InputSlide): Figlio[] {
     ];
   }
 
-  const { sotto, azione } = divideChiusura(i.testo);
+  const { sotto, azione } = chiusura(i);
   const alto = i.foto ? 690 : 0;
   return [
     el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: c.carta }),
@@ -550,19 +706,25 @@ function layoutC(i: InputSlide): Figlio[] {
   const base = el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: fondo });
 
   if (i.role === 'cover') {
-    const conFoto = !!i.foto;
+    const sotto = testoPiano(i.testo || '');
+    const posto = i.foto ? spazioPerFoto([124, 108, 96], (corpo) =>
+      230 + altezzaTesto(i.titolo, corpoAdatto(i.titolo, corpo, 4, CONTENUTO, 'Fraunces'), 1.04, CONTENUTO, 'Fraunces')
+        + (sotto ? 30 + altezzaTesto(sotto, 38, 1.3, CONTENUTO) : 0),
+    { margine: 50, primaDa: 700, fondo: ALTEZZA - 90, minimo: 300 }) : null;
+    const conFoto = !!posto;
+    const altaFoto = posto ? Math.min(470, posto.altezza) : 0;
     return [
       base, testa,
       (conFoto
         ? (...f: Figlio[]) => el('div', { position: 'absolute', left: M, top: 230, width: CONTENUTO, flexDirection: 'column', gap: 30 }, ...f)
         : (...f: Figlio[]) => centrato(180, 1170, { gap: 30 }, ...f))(
-        ricco(i.titolo, { size: corpoAdatto(i.titolo, conFoto ? 124 : 144, conFoto ? 4 : 5, CONTENUTO, 'Fraunces'), weight: 600, family: 'Fraunces', color: inchiostro, ls: -3, lh: 1.0, hl: { color: accento } }),
-        i.testo ? el('div', { fontFamily: 'Inter', fontSize: 38, fontWeight: 500, color: tenue, lineHeight: 1.3 }, testoPiano(i.testo)) : null),
-      conFoto ? el('div', { position: 'absolute', left: M, bottom: 90, borderRadius: 28, overflow: 'hidden' }, img(i.foto!, CONTENUTO, 430)) : null,
+        ricco(i.titolo, { size: corpoAdatto(i.titolo, posto ? posto.corpo : 144, posto ? 4 : 5, CONTENUTO, 'Fraunces'), weight: 600, family: 'Fraunces', color: inchiostro, ls: -3, lh: 1.0, hl: { color: accento } }),
+        sotto ? el('div', { fontFamily: 'Inter', fontSize: 38, fontWeight: 500, color: tenue, lineHeight: 1.3 }, sotto) : null),
+      conFoto ? el('div', { position: 'absolute', left: M, bottom: 90, width: CONTENUTO, height: altaFoto, borderRadius: 28, overflow: 'hidden', alignItems: 'flex-start' }, fotoNelRiquadro(i, CONTENUTO, altaFoto)) : null,
       conFoto ? null : el('div', {
         position: 'absolute', left: M, bottom: 80, width: CONTENUTO, justifyContent: 'space-between', paddingTop: 24,
         borderTop: `2px solid ${c.inchiostro}`, fontFamily: 'Inter', fontSize: 26, fontWeight: 700, letterSpacing: 3, color: inchiostro,
-      }, el('span', {}, testoPiano(i.nome).toLocaleUpperCase('it').slice(0, 30)), el('span', {}, 'SCORRI ›')),
+      }, el('span', {}, nomeCorto(i.nome, 30).toLocaleUpperCase('it')), el('span', {}, 'SCORRI ›')),
     ];
   }
 
@@ -579,7 +741,7 @@ function layoutC(i: InputSlide): Figlio[] {
     ];
   }
 
-  const { sotto, azione } = divideChiusura(i.testo);
+  const { sotto, azione } = chiusura(i);
   return [
     base, testa,
     el('div', { position: 'absolute', left: M, top: 300, width: CONTENUTO, flexDirection: 'column', gap: 36 },
@@ -607,6 +769,38 @@ export function vuoleFoto(layout: LayoutId, role: LayoutRole): 'serve' | 'se_c_e
   if (role === 'content') return 'no';
   if (layout === 'foto_editoriale') return 'serve';
   return 'se_c_e';
+}
+
+/**
+ * Genoma del brand del pilota delle scoperte (campi `stile_pilota` o
+ * `logo_slots`): ha una produzione sua e il suo template non si tocca.
+ */
+export function genomaDelPilota(genomaBrand: unknown): boolean {
+  if (!genomaBrand || typeof genomaBrand !== 'object') return false;
+  const g = genomaBrand as Record<string, unknown>;
+  return g.stile_pilota != null || g.logo_slots != null;
+}
+
+/**
+ * Le slide le disegna ancora il modello delle immagini (NB2) sul template
+ * approvato? Dal 10/11/2026 solo per il brand del pilota. Per tutti gli altri
+ * template approvati prima del 06/11/2026 la produzione passa ai layout, col
+ * testo impaginato parola per parola: su quei template il modello scriveva
+ * «CERVIVELLO», fondeva le righe e copriva le illustrazioni (revisione del
+ * reparto social, 09/11/2026).
+ */
+export function produceConNb2(templateCompleto: boolean, layoutDellaVariante: unknown, genomaBrand: unknown): boolean {
+  return templateCompleto && !isLayoutId(layoutDellaVariante) && genomaDelPilota(genomaBrand);
+}
+
+/**
+ * Brand con un template approvato del tipo vecchio (disegnato dal modello),
+ * che non comanda più le slide: la pagina glielo dice.
+ */
+export function templateVecchio(genesisStatus: unknown, genomaBrand: unknown): boolean {
+  if (genesisStatus !== 'locked' || genomaDelPilota(genomaBrand)) return false;
+  const layout = genomaBrand && typeof genomaBrand === 'object' ? (genomaBrand as { layout?: unknown }).layout : null;
+  return !isLayoutId(layout);
 }
 
 /** Layout proposto per primo: chi ha foto proprie parte dalla foto. */

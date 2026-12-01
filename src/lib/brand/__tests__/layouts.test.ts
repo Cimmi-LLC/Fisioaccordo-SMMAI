@@ -1,8 +1,9 @@
 // Test dei 3 layout disegnati dal server e dei testi di prova.
 import { describe, it, expect } from 'vitest';
-import {
-  LAYOUT_IDS, alberoSlide, coloriLayout, contrasto, corpoAdatto, estraiDato, evidenziaAuto,
-  GIALLO_EVIDENZA, layoutConsigliato, layoutDiBase, vuoleFoto, type InputSlide, type Nodo,
+import { spazioPerFoto, altezzaTesto,
+  LAYOUT_IDS, alberoSlide, coloriLayout, contrasto, corpoAdatto, estraiDato, evidenziaAuto, nomeCorto,
+  GIALLO_EVIDENZA, chiusura, genomaDelPilota, layoutConsigliato, layoutDiBase, produceConNb2, templateVecchio, vuoleFoto,
+  type InputSlide, type Nodo,
 } from '../layouts.ts';
 import { genomaPerLayout, validateGenome } from '../genome.ts';
 import { leggiTestiProva, promptTestiProva, testiDaSegnaposto } from '../layoutCopy.ts';
@@ -50,6 +51,19 @@ describe('coloriLayout', () => {
 
   it('colore non valido: ripiega sul viola', () => {
     expect(coloriLayout('rosso').primario).toBe('#6d3cf0');
+  });
+
+  it('con un primario chiaro il bianco si legge anche nel punto più chiaro dello sfondo A', () => {
+    for (const chiaro of ['#f4a6b8', '#ffd43b', '#8ecae6', '#ffffff']) {
+      const c = coloriLayout(chiaro);
+      expect(contrasto('#ffffff', c.a_luce)).toBeGreaterThanOrEqual(3.2);
+    }
+  });
+
+  it('un brand giallo non ha le parole evidenziate gialle', () => {
+    const c = coloriLayout('#ffd43b', '#1d3557');
+    expect(c.evidenza).not.toBe(GIALLO_EVIDENZA);
+    expect(contrasto(c.evidenza, c.a_fondo)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("l'accento su carta si legge sempre (anche con un primario chiaro)", () => {
@@ -223,5 +237,130 @@ describe('layoutDiBase (brand senza template scelto)', () => {
       expect(stiliPuliti(n)).toBe(true);
       expect(testi(n).join(' ')).toContain('GestioMed');
     }
+  });
+});
+
+describe('nomeCorto', () => {
+  it('lascia i nomi corti come sono', () => {
+    expect(nomeCorto('Fisio Sole')).toBe('Fisio Sole');
+  });
+
+  it('accorcia i nomi lunghi a parole intere', () => {
+    expect(nomeCorto('Centro Riabilitativo Mare Blu Associati')).toBe('Centro Riabilitativo Mare Blu');
+  });
+});
+
+describe('chiusura: il pulsante è il bottone del copy', () => {
+  it('caso del 09/11: «Commenta VERTIGINI» arriva sulla slide, il testo resta sopra', () => {
+    const c = chiusura({ testo: 'Se gli sbandamenti partono dal collo, si può lavorare sulla causa.', azione: 'Commenta VERTIGINI' });
+    expect(c).toEqual({ sotto: 'Se gli sbandamenti partono dal collo, si può lavorare sulla causa.', azione: 'Commenta VERTIGINI' });
+  });
+
+  it('su tutti e 3 i layout la slide di chiusura scrive il pulsante del copy', () => {
+    for (const layout of LAYOUT_IDS) {
+      const t = testi(alberoSlide({ ...BASE, layout, role: 'cta', titolo: 'Vuoi capire da dove parte?', testo: 'Ti spieghiamo come funziona la valutazione.', azione: 'Commenta VERTIGINI', indice: 4 }));
+      expect(t).toContain('Commenta VERTIGINI');
+      expect(t.join(' ')).toMatch(/Ti spieghiamo come funziona la valutazione/);
+    }
+  });
+
+  it('se il testo ripete il pulsante non lo scrive due volte', () => {
+    expect(chiusura({ testo: 'Commenta SPALLA.', azione: 'Commenta SPALLA' })).toEqual({ sotto: '', azione: 'Commenta SPALLA' });
+    expect(chiusura({ testo: 'Vuoi saperne di più? Commenta SPALLA', azione: 'Commenta SPALLA' }))
+      .toEqual({ sotto: 'Vuoi saperne di più?', azione: 'Commenta SPALLA' });
+  });
+
+  it('senza bottone resta la regola di prima (ultima frase breve)', () => {
+    expect(chiusura({ testo: 'Commenta PROVA e ti mando il link' })).toEqual({ sotto: '', azione: 'Commenta PROVA e ti mando il link' });
+    expect(chiusura({ testo: 'Una frase lunga che spiega bene perché conviene farsi vedere da qualcuno. Scrivici oggi.' }).azione).toBe('Scrivici oggi.');
+  });
+
+  it('un «bottone» lungo come una frase non diventa un pulsante', () => {
+    const lungo = 'Prenota adesso la tua valutazione specialistica completa in studio da noi a Roma';
+    expect(chiusura({ testo: 'Testo.', azione: lungo }).azione).not.toBe(lungo);
+  });
+});
+
+describe('template del tipo vecchio (disegnato dal modello)', () => {
+  const NB2 = { archetype: 'diagonal_band', format: '4:5' };
+  const PILOTA = { archetype: 'text_heavy_left', stile_pilota: 'editoriale', logo_slots: {} };
+
+  it('un template NB2 approvato non comanda più la produzione', () => {
+    expect(produceConNb2(true, undefined, NB2)).toBe(false);
+    expect(produceConNb2(true, null, null)).toBe(false);
+  });
+
+  it('resta su NB2 solo il brand del pilota', () => {
+    expect(genomaDelPilota(PILOTA)).toBe(true);
+    expect(genomaDelPilota(NB2)).toBe(false);
+    expect(produceConNb2(true, undefined, PILOTA)).toBe(true);
+    expect(produceConNb2(false, undefined, PILOTA)).toBe(false);
+  });
+
+  it('un template a layout non è mai NB2', () => {
+    expect(produceConNb2(true, 'brand_pieno', PILOTA)).toBe(false);
+  });
+
+  it('la pagina riconosce il template vecchio: locked, senza layout, non pilota', () => {
+    expect(templateVecchio('locked', NB2)).toBe(true);
+    expect(templateVecchio('locked', { layout: 'carta_clinica' })).toBe(false);
+    expect(templateVecchio('locked', PILOTA)).toBe(false);
+    expect(templateVecchio('draft', NB2)).toBe(false);
+    expect(templateVecchio('locked', null)).toBe(true);
+  });
+});
+
+describe('layout C, piede della copertina', () => {
+  it('il nome lungo dello studio si ferma a una parola intera («…CERVICA» il 10/11)', () => {
+    const t = testi(alberoSlide({ ...BASE, layout: 'carta_clinica', role: 'cover', nome: 'Studio di Fisioterapia Cervicale Vertigini del Dott. Daniel Di Segni' }));
+    expect(t).toContain('STUDIO DI FISIOTERAPIA');
+    expect(t.join(' ')).not.toMatch(/CERVICA(\s|$)/);
+  });
+});
+
+describe('volto in copertina (avatar)', () => {
+  /** Altezze di tutte le immagini dell'albero. */
+  function altezzeImg(n: Nodo | string | undefined): number[] {
+    if (n === undefined || typeof n === 'string') return [];
+    const qui = n.type === 'img' ? [Number((n.props as { height?: number }).height)] : [];
+    const c = n.props.children as Nodo | string | Array<Nodo | string> | undefined;
+    return [...qui, ...(Array.isArray(c) ? c : [c]).flatMap((x) => altezzeImg(x))];
+  }
+  const ritratto = { foto: 'data:image/jpeg;base64,AAAA', fotoDim: { w: 900, h: 1600 } };
+
+  it('un volto si disegna alla sua altezza vera, così il ritaglio parte dall\'alto e la testa resta', () => {
+    for (const layout of LAYOUT_IDS) {
+      const conVolto = alberoSlide({ ...BASE, ...ritratto, fotoVolto: true, layout, role: 'cover' });
+      const senza = alberoSlide({ ...BASE, ...ritratto, fotoVolto: false, layout, role: 'cover' });
+      expect(Math.max(...altezzeImg(conVolto))).toBeGreaterThan(Math.max(...altezzeImg(senza)));
+      expect(stiliPuliti(conVolto)).toBe(true);
+    }
+  });
+
+  it('una foto orizzontale o senza misure resta col ritaglio normale', () => {
+    const base = alberoSlide({ ...BASE, foto: ritratto.foto, layout: 'brand_pieno', role: 'cover' });
+    const larga = alberoSlide({ ...BASE, foto: ritratto.foto, fotoVolto: true, fotoDim: { w: 1600, h: 900 }, layout: 'brand_pieno', role: 'cover' });
+    const senzaMisure = alberoSlide({ ...BASE, foto: ritratto.foto, fotoVolto: true, layout: 'brand_pieno', role: 'cover' });
+    expect(altezzeImg(larga)).toEqual(altezzeImg(base));
+    expect(altezzeImg(senzaMisure)).toEqual(altezzeImg(base));
+  });
+});
+
+describe('spazioPerFoto: la foto sta sempre sotto il testo (revisione del 18/11/2026)', () => {
+  it('col primo corpo che lascia abbastanza spazio, la foto parte dopo la fine del testo', () => {
+    const fine = (corpo: number) => 210 + corpo * 5;
+    const r = spazioPerFoto([124, 108, 96], fine, { margine: 70, primaDa: 700, fondo: 1260, minimo: 340 });
+    expect(r).toEqual({ corpo: 124, top: 900, altezza: 360 });
+  });
+  it('se il testo non lascia spazio a nessun corpo, la slide va senza foto', () => {
+    expect(spazioPerFoto([124, 108], () => 1100, { margine: 70, primaDa: 700, fondo: 1260, minimo: 340 })).toBeNull();
+  });
+  it('copertina A con sottotitolo lungo: la card della foto non copre il testo', () => {
+    const sotto = 'Scopri il vero motivo per cui gli esami non vedono niente e cosa puoi fare da domani mattina';
+    const fine = (corpo: number) => 210 + 90 + altezzaTesto('Vertigini dal collo: non è solo ansia', corpo, 1.04, 904) + 34 + altezzaTesto(sotto, 40, 1.3, 904);
+    expect(fine(124)).toBeGreaterThan(770); // prima la foto partiva fissa a 770
+    const r = spazioPerFoto([124, 108, 96, 84], fine, { margine: 70, primaDa: 700, fondo: 1260, minimo: 340 });
+    expect(r).not.toBeNull();
+    expect(r!.top).toBeGreaterThanOrEqual(fine(r!.corpo) + 70);
   });
 });
