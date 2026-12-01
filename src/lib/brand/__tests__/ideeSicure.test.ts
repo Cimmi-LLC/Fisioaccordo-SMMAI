@@ -53,6 +53,13 @@ describe('idee che un sanitario non può pubblicare', () => {
     expect(ideaDaScartare('Collaborazioni con marchi di cuscini cervicali', { sanitario: true })).toMatch(/marchi/);
   });
 
+  it('i casi dei pazienti anche quando si chiamano «casi studio» o «casi clinici» (prova del 01/12/2026)', () => {
+    expect(ideaDaScartare('Approfondire casi studio reali (anonimizzati) dei pazienti', { sanitario: true })).toMatch(/esito/);
+    expect(ideaDaScartare('Un caso clinico al mese: lombalgia in un runner', { sanitario: true })).toMatch(/esito/);
+    expect(ideaDaScartare('Patient case study: back pain', { sanitario: true })).toMatch(/esito/);
+    expect(ideaDaScartare('Nel caso di dolore notturno, quando chiamare il medico', { sanitario: true })).toBeNull();
+  });
+
   it('tiene le idee informative e non tocca chi non è sanitario', () => {
     expect(ideaDaScartare('Perché il collo si irrigidisce davanti al computer', { sanitario: true })).toBeNull();
     expect(ideaDaScartare('Il voucher di Natale', { sanitario: false })).toBeNull();
