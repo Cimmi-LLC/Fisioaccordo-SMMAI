@@ -6,7 +6,15 @@ import { useContentCache } from "@/contexts/ContentCacheContext";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { contentService } from "@/services/contentService";
 import { supabase } from "@/integrations/supabase/client";
-import { caroselloDaRisposta, testoCarosello } from "@/lib/carouselText";
+import { caroselloDaRisposta, conTempoMassimo, testoCarosello } from "@/lib/carouselText";
+import { messaggioErrore } from "@/lib/errors";
+import { stimaTempi } from "@/lib/brand/postCaroselli";
+
+// Tempo massimo per il testo: oltre, la pagina lo dice invece di girare a
+// vuoto (note revisione v4: 4 post arrivano in 60-127 secondi).
+const TESTO_MAX_MS = 180_000;
+const IDEE_MAX_MS = 60_000;
+const TROPPO_LENTO = "Il testo ci sta mettendo più di 3 minuti. Riprova tra poco; se succede ancora, chiedi meno post alla volta. Se arriva dopo, lo trovi in «Caroselli prodotti».";
 
 interface FormData {
   description: string;
@@ -32,7 +40,7 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
   const generateContent = useCallback(async () => {
     if (!formData.description.trim()) {
       toast({
-        title: "⚠️ Campo obbligatorio",
+        title: "Manca l'argomento",
         description: "Inserisci una descrizione per generare il contenuto",
         variant: "destructive"
       });
@@ -43,9 +51,12 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
     const cacheKey = `${formData.description}-${formData.postType}-${formData.numSlides}-v${numVariations}`;
 
     try {
+      const slidePerPost = formData.postType === 'carosello' ? parseInt(formData.numSlides || '5', 10) || 5 : 1;
+      const tempi = stimaTempi(numVariations, slidePerPost);
+      const finoA = tempi.testo[1] < 90 ? `${tempi.testo[1]} secondi` : `${Math.round(tempi.testo[1] / 60)} minuti`;
       loadingState.startLoading(numVariations > 1
-        ? `🚀 Genero ${numVariations} post diversi sullo stesso topic...`
-        : '🚀 Generazione contenuto AI in corso...'
+        ? `Scrivo ${numVariations} post diversi sullo stesso argomento (fino a ${finoA})`
+        : `Scrivo il post (fino a ${finoA})`
       );
 
       // Step 1: if multi-variation, expand the macro-topic into N distinct ideas.
@@ -53,12 +64,16 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       let topicsForGeneration: string[] = [formData.description];
       let ideas: Array<{ formato?: string; focus?: string }> = [];
       if (numVariations > 1) {
-        loadingState.updateProgress(15, '💡 Trovo angoli diversi sul topic...');
-        const { data: expand, error: expandErr } = await supabase.functions.invoke('expand-topic', {
-          body: { topic: formData.description, count: numVariations, brandId: activeBrandId }
-        });
+        loadingState.updateProgress(15, 'Cerco angoli diversi sullo stesso argomento');
+        const { data: expand, error: expandErr } = await conTempoMassimo(
+          supabase.functions.invoke('expand-topic', {
+            body: { topic: formData.description, count: numVariations, brandId: activeBrandId }
+          }),
+          IDEE_MAX_MS,
+          "La ricerca degli angoli diversi ci sta mettendo troppo. Riprova, oppure chiedi un post solo.",
+        );
         if (expandErr || expand?.error || !expand?.ideas?.length) {
-          throw new Error(expand?.error || expandErr?.message || 'Errore espansione topic');
+          throw new Error(expand?.error || expandErr?.message || 'Non ho trovato angoli diversi su questo argomento: riprova o chiedi un post solo.');
         }
         ideas = expand.ideas;
         topicsForGeneration = expand.ideas.map((i: any) => {
@@ -68,21 +83,28 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
         });
       }
 
-      loadingState.updateProgress(40, '🧠 AI sta scrivendo i post...');
+      loadingState.updateProgress(40, numVariations > 1 ? 'Scrivo e controllo i post' : 'Scrivo e controllo il post');
 
       // Ogni variante ha il suo format e la sua contrarian take, scelti da
       // expand-topic: generate-content li segue invece di sceglierli lui.
+      // temaRichiesto: quello che ha scritto lo studio, anche quando il topic
+      // della variante è l'angolo trovato da expand-topic (avvisi, tema foto).
       const promises = topicsForGeneration.map((specificTopic, i) =>
-        supabase.functions.invoke('generate-content', {
-          body: {
-            topic: specificTopic,
-            postType: formData.postType,
-            numSlides: formData.numSlides,
-            brandId: activeBrandId,
-            formato: ideas[i]?.formato,
-            angolo: ideas[i]?.focus,
-          }
-        })
+        conTempoMassimo(
+          supabase.functions.invoke('generate-content', {
+            body: {
+              topic: specificTopic,
+              temaRichiesto: formData.description,
+              postType: formData.postType,
+              numSlides: formData.numSlides,
+              brandId: activeBrandId,
+              formato: ideas[i]?.formato,
+              angolo: ideas[i]?.focus,
+            }
+          }),
+          TESTO_MAX_MS,
+          TROPPO_LENTO,
+        )
       );
 
       const settled = await Promise.allSettled(promises);
@@ -91,22 +113,22 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       settled.forEach((res, i) => {
         if (res.status === 'fulfilled') {
           const { data, error } = res.value;
-          if (data?.error) errors.push(`Variante ${i + 1}: ${data.error}`);
-          else if (error && !data) errors.push(`Variante ${i + 1}: ${error.message || 'errore'}`);
+          if (data?.error) errors.push(`Post ${i + 1}: ${messaggioErrore(data.error)}`);
+          else if (error && !data) errors.push(`Post ${i + 1}: ${messaggioErrore(error)}`);
           else successful.push(data);
         } else {
-          errors.push(`Variante ${i + 1}: ${res.reason}`);
+          errors.push(`Post ${i + 1}: ${messaggioErrore(res.reason)}`);
         }
       });
 
       if (successful.length === 0) {
-        throw new Error(errors.join(' | ') || 'Nessuna variante generata');
+        throw new Error(errors.length === 1 ? errors[0].replace(/^Post 1: /, '') : errors.join(' | ') || 'Nessun post scritto: riprova tra poco.');
       }
 
       const first = successful[0];
       const personalizedContent = first?.content || first?.caption_instagram || '';
 
-      loadingState.updateProgress(80, 'Ultimi ritocchi al copy...');
+      loadingState.updateProgress(80, 'Salvo i testi; le slide le prepara il server');
 
       setGeneratedContent(personalizedContent);
       setLastRawResponse(first);
@@ -137,25 +159,24 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       onSaved?.();
 
       loadingState.finishLoading(true, successful.length > 1
-        ? `🎉 ${successful.length} varianti generate!`
-        : '🎉 Copy personalizzato generato!'
+        ? `${successful.length} post scritti`
+        : 'Post scritto'
       );
 
       toast({
-        title: successful.length > 1 ? `🔥 ${successful.length} varianti generate!` : "🔥 Copy AI generato!",
+        title: successful.length > 1 ? `${successful.length} post scritti` : "Post scritto",
         description: successful.length < numVariations
-          ? `${successful.length}/${numVariations} riuscite. ${errors.length} fallite.`
-          : "Contenuto 100% personalizzato basato sul tuo topic"
+          ? `${successful.length} su ${numVariations}: ${errors.join(' | ')}`
+          : "Le slide si preparano sul server: puoi anche chiudere la pagina e ritrovarle in «Caroselli prodotti»."
       });
 
     } catch (error: any) {
       console.error('Errore durante la generazione:', error);
-      loadingState.finishLoading(false, '❌ Errore durante la generazione');
+      loadingState.finishLoading(false, 'Il post non è uscito');
 
-      const message = error?.message || 'Errore durante la generazione del contenuto. Riprova.';
       toast({
-        title: "❌ Errore",
-        description: message,
+        title: "Il post non è uscito",
+        description: messaggioErrore(error, 'Il post non è uscito. Riprova tra poco.'),
         variant: "destructive"
       });
     }
@@ -168,7 +189,7 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
     if (!generatedContent) return;
 
     try {
-      loadingState.startLoading('💾 Salvataggio contenuto...');
+      loadingState.startLoading('Salvo il contenuto');
       
       const { error } = await contentService.saveContent({
         title: formData.description,
@@ -186,19 +207,18 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
         throw error;
       }
 
-      loadingState.finishLoading(true, '✅ Contenuto salvato!');
+      loadingState.finishLoading(true, 'Contenuto salvato');
       
       toast({
-        title: "✅ Contenuto salvato!",
+        title: "Contenuto salvato",
         description: "Il post è stato aggiunto ai tuoi contenuti salvati"
       });
     } catch (error) {
       console.error('Errore durante il salvataggio:', error);
-      loadingState.finishLoading(false, '❌ Errore salvataggio');
-      const { extractErrorMessage } = await import('@/lib/errors');
+      loadingState.finishLoading(false, 'Contenuto non salvato');
       toast({
-        title: "❌ Errore salvataggio",
-        description: extractErrorMessage(error),
+        title: "Contenuto non salvato",
+        description: messaggioErrore(error, 'Non sono riuscito a salvarlo. Copia il testo e riprova tra poco.'),
         variant: "destructive"
       });
     }

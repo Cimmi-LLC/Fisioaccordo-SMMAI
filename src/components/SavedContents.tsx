@@ -5,6 +5,7 @@ import { Calendar, ChevronDown, Copy, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import SkeletonLoader from "./ui/skeleton-loader";
+import CreaSlideButton from "./carousel/CreaSlideButton";
 
 interface SavedContent {
   id: string;
@@ -118,17 +119,18 @@ const SavedContents: React.FC<SavedContentsProps> = ({ savedContents, isLoading 
                   {testo}
                 </p>
 
-                <div className="flex items-center justify-between pt-3 border-t border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
                   <div className="flex items-center text-xs text-muted-foreground">
                     <Calendar className="h-3 w-3 mr-1" />
                     {formatDate(content.created_at)}
                   </div>
 
-                  <div className="flex items-center space-x-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:text-primary" onClick={() => setAperto(isAperto ? null : content.id)}>
                       <ChevronDown className={`h-3 w-3 mr-1 transition-transform ${isAperto ? 'rotate-180' : ''}`} />
                       {isAperto ? 'Chiudi' : 'Leggi tutto'}
                     </Button>
+                    <CreaSlideButton titolo={content.title} testo={testo} />
                     <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:text-primary" onClick={() => copia(testo)}>
                       <Copy className="h-3 w-3 mr-1" />
                       Copia

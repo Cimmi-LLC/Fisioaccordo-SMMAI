@@ -58,6 +58,11 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
 
   const [ideaOpen, setIdeaOpen] = useState(false);
   const [carouselDataList, setCarouselDataList] = useState<CarouselData[]>([]);
+  // Riga produced_carousels già lanciata dal server per ogni variante (null:
+  // non partita, la produce la pagina come prima).
+  const [carouselIds, setCarouselIds] = useState<(string | null)[]>([]);
+  // Cambia quando nasce un carosello nuovo: la lista «Caroselli prodotti» si ricarica.
+  const [listaAggiornata, setListaAggiornata] = useState(0);
   const [activeVariant, setActiveVariant] = useState(0);
 
   const noopFn = useCallback(() => {}, []);
@@ -81,7 +86,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
     const carousel = carouselDataList[activeVariant];
     if (!carousel || !brandRecord?.id) return;
     producedFingerprint.current = activeVariant + '|' + carousel.titolo_carosello + '|' + carousel.slides.length;
-    nb2.produce(carousel);
+    void nb2.produce(carousel).then((id) => { if (id) setListaAggiornata((n) => n + 1); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carouselDataList, activeVariant, brandRecord?.id]);
 
@@ -92,6 +97,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
       // Fingerprint impostato PRIMA di settare la lista: il riaprire non
       // deve mai far ripartire una produzione (costerebbe di nuovo).
       producedFingerprint.current = '0|' + copy.titolo_carosello + '|' + copy.slides.length;
+      setCarouselIds([rowId]);
       setCarouselDataList([copy]);
       setActiveVariant(0);
     }
@@ -137,20 +143,25 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   React.useEffect(() => {
     if (!lastRawResponses || lastRawResponses.length === 0) {
       setCarouselDataList([]);
+      setCarouselIds([]);
       return;
     }
-    const list: CarouselData[] = lastRawResponses
-      .filter((r) => r && r.slides)
-      .map((raw) => {
-        const c = caroselloDaRisposta(raw, formData.description);
-        return { ...c, caption_instagram: c.caption_instagram || generatedContent };
-      });
+    const valide = lastRawResponses.filter((r) => r && r.slides);
+    const list: CarouselData[] = valide.map((raw) => {
+      const c = caroselloDaRisposta(raw, formData.description);
+      return { ...c, caption_instagram: c.caption_instagram || generatedContent };
+    });
+    const ids = valide.map((raw) => (typeof raw.carouselId === 'string' ? raw.carouselId : null));
+    setCarouselIds(ids);
     setCarouselDataList(list);
     setActiveVariant(0);
+    if (ids.some(Boolean)) setListaAggiornata((n) => n + 1);
   }, [lastRawResponses]);
 
   // Produzione delle slide: quando arriva un carosello (o si cambia
-  // variante), genera le slide reali. Parte anche senza template approvato:
+  // variante), genera le slide reali. Dal 01/12/2026 di solito le ha già
+  // lanciate il server (carouselIds): la pagina le segue e basta, così
+  // chiuderla non le ferma più. Parte anche senza template approvato:
   // il server usa il layout di base nei colori del brand (prima si fermava
   // qui e chi non aveva logo né template non vedeva mai un'immagine).
   // Fingerprint per non riprodurre lo stesso contenuto a ogni re-render.
@@ -166,9 +177,17 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
     const fingerprint = activeVariant + '|' + carousel.titolo_carosello + '|' + carousel.slides.length;
     if (producedFingerprint.current === fingerprint) return;
     producedFingerprint.current = fingerprint;
-    nb2.produce(carousel);
+    const giaLanciato = carouselIds[activeVariant];
+    if (giaLanciato) {
+      void nb2.segui(giaLanciato);
+      return;
+    }
+    void nb2.produce(carousel).then((id) => { if (id) setListaAggiornata((n) => n + 1); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carouselDataList, activeVariant, brandRecord?.id]);
+
+  // Slide rimaste a metà (produzione fermata, pagina chiusa): un tasto le rifà.
+  const mancanoSlide = !!nb2.carouselId && !nb2.producing && nb2.slides.some((s) => !s.path);
 
   const handleInputChange = useCallback((field: string, value: string | string[]) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -198,6 +217,11 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
         </h1>
       </div>
 
+      {/* Mentre il brand si carica il posto del riquadro resta tenuto: prima
+          compariva dopo e spostava giù tutta la pagina. */}
+      {!brandRecord && brandLoading && (
+        <div className="panel-card mb-6 rounded-xl animate-pulse" style={{ minHeight: 92, backgroundColor: 'var(--surface)' }} aria-hidden="true" />
+      )}
       {brandRecord && (!genesisLocked || tplVecchio) && (
         <Card className="panel-card mb-6">
           <CardContent style={{ padding: 20 }}>
@@ -331,6 +355,21 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
               onRegenerate={(index, override) => nb2.regenerateSlide(index, override)}
             />
           )}
+          {carouselDataList[activeVariant] && mancanoSlide && (
+            <div className="mt-3 flex flex-col sm:flex-row items-center gap-3 p-3 rounded-xl" style={{ border: '1px solid var(--line)', backgroundColor: 'var(--surface)' }}>
+              <p className="text-[12px] flex-1" style={{ color: 'var(--ink3)' }}>
+                Alcune slide non sono arrivate. Le rifà il server, solo quelle che mancano.
+              </p>
+              <button
+                type="button"
+                onClick={() => { void nb2.riprendi(); }}
+                className="text-white text-[12px] font-black uppercase px-5 py-2.5 rounded-xl shrink-0"
+                style={{ backgroundColor: 'var(--rosa)', border: 'none', cursor: 'pointer', letterSpacing: '0.5px' }}
+              >
+                Crea le slide che mancano
+              </button>
+            </div>
+          )}
           {/* Fallback: copy pronto ma slide non prodotte (produzione fallita
               o saltata). Mai lasciare la colonna vuota senza spiegazione. */}
           {carouselDataList[activeVariant] && nb2.slides.length === 0 && !nb2.producing && (
@@ -354,7 +393,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
                         className="text-white text-[12px] font-black uppercase px-6 py-3 rounded-xl"
                         style={{ backgroundColor: 'var(--rosa)', border: 'none', cursor: 'pointer', letterSpacing: '0.5px' }}
                       >
-                        Genera le slide
+                        Crea le slide
                       </button>
                       {(!genesisLocked || tplVecchio) && (
                         <p className="text-[12px]" style={{ color: 'var(--ink3)' }}>
@@ -392,6 +431,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
         brandId={brandRecord?.id ?? null}
         activeId={nb2.carouselId}
         onOpen={handleReopen}
+        aggiorna={listaAggiornata}
       />
     </div>
   );

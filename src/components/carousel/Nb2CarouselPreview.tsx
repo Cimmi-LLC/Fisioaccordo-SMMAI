@@ -139,12 +139,12 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
             }}
           >
             {current?.imageUrl ? (
-              <img src={current.imageUrl} alt={`slide ${active + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src={current.imageUrl} alt={`Slide ${active + 1}: ${current.title}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center gap-3">
                 <Loader2 className="h-8 w-8 animate-spin" style={{ color: 'var(--viola)' }} />
                 <span className="text-[12px]" style={{ color: 'var(--ink3)' }}>
-                  {current?.error ? 'Generazione fallita' : 'Genero la slide…'}
+                  {current?.error ? 'Questa slide non è uscita' : 'Preparo la slide…'}
                 </span>
                 {current?.error && (
                   <button
@@ -163,6 +163,8 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
           {slides.length > 1 && (
             <>
               <button
+                type="button"
+                aria-label="Slide precedente"
                 onClick={() => setActive((a) => Math.max(0, a - 1))}
                 disabled={active === 0}
                 style={{
@@ -172,6 +174,8 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
                 }}
               ><ChevronLeft className="h-4 w-4 mx-auto" /></button>
               <button
+                type="button"
+                aria-label="Slide successiva"
                 onClick={() => setActive((a) => Math.min(slides.length - 1, a + 1))}
                 disabled={active === slides.length - 1}
                 style={{
@@ -189,6 +193,9 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
           {slides.map((s) => (
             <button
               key={s.index}
+              type="button"
+              aria-label={`Vai alla slide ${s.index + 1}${s.error ? ' (non uscita)' : ''}`}
+              aria-current={s.index === active ? 'true' : undefined}
               onClick={() => setActive(s.index)}
               style={{
                 width: 48, height: 48, borderRadius: 8, overflow: 'hidden', flexShrink: 0,
@@ -197,7 +204,7 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
               }}
             >
               {s.imageUrl
-                ? <img src={s.imageUrl} alt={`t${s.index}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ? <img src={s.imageUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 : s.error
                   ? <AlertTriangle className="h-3.5 w-3.5 mx-auto" style={{ color: '#ef4444' }} />
                   : <Loader2 className="h-3.5 w-3.5 animate-spin mx-auto" style={{ color: 'var(--ink3)' }} />}
@@ -209,16 +216,18 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
         {current && (
           <div className="mt-5 rounded-xl p-4 space-y-2" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)' }}>
             <div className="text-[10px] font-bold uppercase" style={{ color: 'var(--ink3)', letterSpacing: '0.5px' }}>
-              Testo slide {active + 1} ({current.role})
+              Testo slide {active + 1} ({current.role === 'cover' ? 'copertina' : current.role === 'cta' ? 'chiusura' : 'contenuto'})
             </div>
             <Textarea
+              aria-label={`Titolo della slide ${active + 1}`}
               value={editTitle ?? current.title}
               onChange={(e) => setEditTitle(e.target.value)}
               rows={1}
               className="text-sm font-bold"
             />
-            {current.role !== 'cover' && (
+            {(current.role !== 'cover' || !!current.body) && (
               <Textarea
+                aria-label={current.role === 'cover' ? `Sottotitolo della slide ${active + 1}` : `Testo della slide ${active + 1}`}
                 value={editBody ?? current.body}
                 onChange={(e) => setEditBody(e.target.value)}
                 rows={2}
@@ -248,7 +257,7 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
         <div className="mt-4 rounded-xl p-4" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)' }}>
           <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] font-bold uppercase" style={{ color: 'var(--ink3)', letterSpacing: '0.5px' }}>Caption</span>
-            <button onClick={copyCaption} className="flex items-center gap-1 text-[11px] font-semibold" style={{ color: 'var(--viola)', background: 'transparent', border: 'none', cursor: 'pointer' }}>
+            <button type="button" onClick={copyCaption} aria-label="Copia la caption" className="flex items-center gap-1 text-[11px] font-semibold" style={{ color: 'var(--viola)', background: 'transparent', border: 'none', cursor: 'pointer' }}>
               <Copy className="h-3 w-3" /> Copia
             </button>
           </div>

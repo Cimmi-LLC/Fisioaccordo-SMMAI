@@ -4,14 +4,18 @@
 // La produzione gira in background sulla edge fn (202): il progresso arriva
 // da produced_carousels via Realtime, con polling di sicurezza sempre attivo.
 // La riga persiste: i caroselli prodotti si possono riaprire in seguito.
+// Dal 01/12/2026 le slide dei post nuovi le lancia generate-content dal
+// server: la pagina segue la riga (segui) e può chiudersi senza perderle;
+// «riprendi» rifà solo le slide che mancano.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { extractErrorMessage } from '@/lib/errors';
+import { messaggioErrore } from '@/lib/errors';
 import { chiudiPendenti } from '@/lib/brand/carouselSlides';
+import { slideDaCopy } from '@/lib/brand/postCaroselli';
 import { signedUrls, signedUrl } from '@/lib/storage';
-import type { CarouselData, CarouselSlideData } from '@/types/carousel';
+import type { CarouselData } from '@/types/carousel';
 import type { SlideFormat } from '@/lib/brand/genome.ts';
 
 export interface Nb2Slide {
@@ -48,29 +52,6 @@ type GenomeWithMeta = {
   format?: SlideFormat;
 };
 
-function slideRole(s: CarouselSlideData): 'cover' | 'content' | 'cta' {
-  if (s.tipo === 'cover') return 'cover';
-  if (s.tipo === 'cta') return 'cta';
-  return 'content';
-}
-
-function slideTitle(s: CarouselSlideData): string {
-  return s.hook || s.titolo || '';
-}
-
-function slideBody(s: CarouselSlideData): string {
-  if (s.tipo === 'cover') return s.sottotitolo || '';
-  if (s.tipo === 'cta') return s.testo_cta || s.testo || '';
-  return s.testo || '';
-}
-
-/** Soggetto dell'illustrazione esplicativa: keywords della slide, o il titolo. */
-function slideIllustration(s: CarouselSlideData): string {
-  if (slideRole(s) !== 'content') return '';
-  const kw = (s.keywords_stock || []).slice(0, 3).join(', ');
-  return kw || slideTitle(s);
-}
-
 const POLL_MS = 6000;
 // Watchdog: se la riga resta «producing» senza che NESSUNA slide avanzi per
 // questo tempo, la produzione è morta lato server (funzione uccisa, job perso).
@@ -92,6 +73,8 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
   const lastProgress = useRef(Date.now());
   const lastDoneCount = useRef(-1);
   const [stallo, setStallo] = useState(false);
+  // Cambia per far ripartire l'ascolto della stessa riga (dopo «riprendi»).
+  const [giro, setGiro] = useState(0);
   // Riga per cui ho già detto che mancano delle slide (un avviso solo).
   const avvisatoMancanti = useRef<string | null>(null);
 
@@ -158,11 +141,11 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       if (row.status === 'partial') {
         toast({
           title: 'Alcune slide sono fallite',
-          description: 'Usa "Riprova" sulle slide vuote per rigenerarle.',
+          description: 'Premi «Crea le slide che mancano», oppure «Riprova» sulla singola slide.',
         });
       }
       if (row.status === 'failed') {
-        toast({ title: 'Produzione fallita', description: 'Riprova con "Genera le slide".', variant: 'destructive' });
+        toast({ title: 'Le slide non sono uscite', description: 'Premi «Crea le slide che mancano» per rifarle.', variant: 'destructive' });
       }
     }
   }, [toast]);
@@ -217,7 +200,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
         )));
         toast({
           title: 'La generazione si è fermata',
-          description: 'Alcune slide non sono arrivate. Rigenerale una per una con «Riprova».',
+          description: 'Alcune slide non sono arrivate. Premi «Crea le slide che mancano».',
           variant: 'destructive',
         });
       }
@@ -231,22 +214,16 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       supabase.removeChannel(channel);
       if (watchedRow.current === carouselId) watchedRow.current = null;
     };
-  }, [carouselId, applyRow]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carouselId, giro, applyRow]);
 
   /** Avvia la produzione in background di tutte le slide del carosello. */
   const produce = useCallback(async (carousel: CarouselData): Promise<string | null> => {
     if (!brandId) return null;
     setProducing(true);
     try {
-      const inputs = carousel.slides.map((s, i) => ({
-        index: i,
-        role: slideRole(s),
-        title: slideTitle(s),
-        body: slideBody(s),
-        button: s.tipo === 'cta' ? (s.bottone_cta || '') : '',
-        number: String(s.numero ?? i + 1).padStart(2, '0'),
-        illustration: slideIllustration(s),
-      }));
+      // Stesse regole del server (post singolo = copertina senza numeri).
+      const inputs = slideDaCopy(carousel.slides);
 
       // Stato ottimistico: tutte le slide in "generazione".
       setSlides(inputs.map((inp) => ({ ...inp, path: null, imageUrl: null, error: null })));
@@ -273,7 +250,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       setCarouselId(data.carouselId as string);
       return data.carouselId as string;
     } catch (e) {
-      toast({ title: 'Errore produzione carosello', description: extractErrorMessage(e), variant: 'destructive' });
+      toast({ title: 'Le slide non sono partite', description: messaggioErrore(e), variant: 'destructive' });
       setSlides([]);
       setProducing(false);
       return null;
@@ -333,7 +310,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       ));
       return true;
     } catch (e) {
-      toast({ title: 'Errore rigenerazione slide', description: extractErrorMessage(e), variant: 'destructive' });
+      toast({ title: 'La slide non si è rifatta', description: messaggioErrore(e), variant: 'destructive' });
       return false;
     } finally {
       setRegenerating(null);
@@ -341,9 +318,46 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brandId, carouselId, slides, toast, colors.bg_color, colors.title_color, colors.body_color]);
 
+  /**
+   * Crea le slide che mancano a una riga (pagina chiusa a metà, produzione
+   * fermata): le rifà il server, in background, solo quelle.
+   */
+  const riprendi = useCallback(async (rowId?: string): Promise<boolean> => {
+    const id = rowId || carouselId;
+    if (!brandId || !id) return false;
+    try {
+      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+        body: { action: 'riprendi', brandId, carouselId: id },
+      });
+      if (error || data?.error) throw new Error(data?.error || error?.message);
+      if (data?.pronte) {
+        toast({ title: 'Le slide ci sono già tutte' });
+      } else {
+        toast({ title: data?.giaInCorso ? 'Le slide si stanno già preparando' : 'Preparo le slide che mancano', description: 'Puoi anche chiudere la pagina: le ritrovi in «Caroselli prodotti».' });
+      }
+      if (id === carouselId) {
+        avvisatoMancanti.current = null;
+        setProducing(!data?.pronte);
+        setStallo(false);
+        setGiro((g) => g + 1);
+      }
+      return true;
+    } catch (e) {
+      toast({ title: 'Le slide non sono partite', description: messaggioErrore(e), variant: 'destructive' });
+      return false;
+    }
+  }, [brandId, carouselId, toast]);
+
+  /** Segue una riga già lanciata dal server (post appena scritto), senza copiarne il testo. */
+  const segui = useCallback(async (rowId: string) => {
+    setProducing(true);
+    setSlides([]);
+    await reopen(rowId);
+  }, [reopen]);
+
   return {
     slides, producing, regenerating, stallo,
     carouselId, format,
-    produce, regenerateSlide, reopen, setSlides,
+    produce, regenerateSlide, reopen, segui, riprendi, setSlides,
   };
 }
