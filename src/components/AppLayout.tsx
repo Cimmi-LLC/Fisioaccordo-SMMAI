@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, Outlet } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Loader2 } from 'lucide-react';
 import { checkBrandGate } from '@/lib/brandGate';
 import Sidebar from './Sidebar';
 import OnboardingTour from './OnboardingTour';
+import CaricamentoBloccato from './CaricamentoBloccato';
+import { useTempoScaduto } from '@/hooks/useTempoScaduto';
 
 const AppLayout: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
@@ -13,6 +14,7 @@ const AppLayout: React.FC = () => {
   const [ready, setReady] = useState(false);
   const [serverDown, setServerDown] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const lento = useTempoScaduto(authLoading || !ready, attempt);
 
   // Auth guard
   useEffect(() => {
@@ -56,11 +58,16 @@ const AppLayout: React.FC = () => {
     );
   }
 
+  // Oltre 10 secondi di attesa (sessione o primo controllo sul brand) si dice
+  // che non riusciamo a collegarci, con Riprova, invece della rotella da sola
+  // (note revisione v4, 27/11/2026: pagine bianche per oltre 25 minuti).
   if (authLoading || !ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg)' }}>
-        <Loader2 className="h-8 w-8 animate-spin" style={{ color: 'var(--viola)' }} />
-      </div>
+      <CaricamentoBloccato
+        pagina
+        lento={lento}
+        onRiprova={() => { if (authLoading) window.location.reload(); else setAttempt((n) => n + 1); }}
+      />
     );
   }
 

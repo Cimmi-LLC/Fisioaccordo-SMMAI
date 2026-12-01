@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { copioneDaLeggere, type Copione } from '@/lib/brand/virali';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
+import { signedUrls } from '@/lib/storage';
 
 // Archivio contenuti: post e caroselli (generated_contents), più storie,
 // recensioni e copioni dei video virali letti dalle loro tabelle (in fondo).
@@ -126,6 +127,97 @@ export async function deleteArchived(id: string): Promise<boolean> {
   return !error;
 }
 
+/** Riporta un contenuto in «Non pubblicato» (annulla «Segna pubblicato»). */
+export async function markUnpublished(id: string): Promise<boolean> {
+  const { error } = await supabase
+    .from('generated_contents')
+    .update({ is_published: false, published_at: null, updated_at: new Date().toISOString() } as any)
+    .eq('id', id);
+  return !error;
+}
+
+// ── Slide dei caroselli ────────────────────────────────────────────────
+// I caroselli si salvano in generated_contents senza immagini: le slide
+// prodotte stanno in produced_carousels, con lo stesso titolo. Note revisione
+// v4 (27/11/2026): in Archivio le card dei caroselli erano solo testo.
+
+export interface CaroselloProdotto {
+  id: string;
+  title: string;
+  created_at: string;
+  storage_bucket: string | null;
+  slides: Array<{ path?: string | null; index?: number }> | null;
+}
+
+const chiaveTitolo = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('it');
+
+/** Per ogni carosello dell'archivio, il carosello prodotto con lo stesso titolo (il più recente). */
+export function abbinaCaroselli(rows: Pick<ArchiveRow, 'id' | 'title' | 'post_type'>[], prodotti: CaroselloProdotto[]): Record<string, CaroselloProdotto> {
+  const perTitolo = new Map<string, CaroselloProdotto>();
+  for (const p of [...prodotti].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))) {
+    const k = chiaveTitolo(p.title);
+    if (k && !perTitolo.has(k) && (p.slides || []).some((sl) => sl?.path)) perTitolo.set(k, p);
+  }
+  const out: Record<string, CaroselloProdotto> = {};
+  for (const r of rows) {
+    if (r.post_type !== 'carosello') continue;
+    const p = perTitolo.get(chiaveTitolo(r.title));
+    if (p) out[r.id] = p;
+  }
+  return out;
+}
+
+/** Percorsi delle slide in ordine, solo quelle riuscite. */
+export function percorsiSlide(p: CaroselloProdotto): string[] {
+  return [...(p.slides || [])]
+    .sort((a, b) => (a?.index ?? 0) - (b?.index ?? 0))
+    .map((sl) => sl?.path)
+    .filter((x): x is string => typeof x === 'string' && x.length > 0);
+}
+
+/** Miniature (prima slide, link firmato) per i caroselli dell'archivio che non hanno immagini salvate. */
+export async function miniatureCaroselli(rows: ArchiveRow[]): Promise<Record<string, { prodotto: CaroselloProdotto; miniatura: string }>> {
+  const senza = rows.filter((r) => r.post_type === 'carosello');
+  const titoli = [...new Set(senza.map((r) => r.title).filter(Boolean))].slice(0, 100);
+  if (titoli.length === 0) return {};
+  const { data, error } = await (supabase as any)
+    .from('produced_carousels')
+    .select('id, title, created_at, storage_bucket, slides')
+    .in('title', titoli)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error || !data) return {};
+  const abbinati = abbinaCaroselli(senza, data as CaroselloProdotto[]);
+  const perBucket = new Map<string, Array<{ id: string; path: string }>>();
+  for (const [id, p] of Object.entries(abbinati)) {
+    const primo = percorsiSlide(p)[0];
+    if (!primo) continue;
+    const b = p.storage_bucket || 'carousel-images';
+    perBucket.set(b, [...(perBucket.get(b) || []), { id, path: primo }]);
+  }
+  const out: Record<string, { prodotto: CaroselloProdotto; miniatura: string }> = {};
+  for (const [bucket, voci] of perBucket) {
+    try {
+      const urls = await signedUrls(bucket, voci.map((v) => v.path));
+      voci.forEach((v, i) => { if (urls[i]) out[v.id] = { prodotto: abbinati[v.id], miniatura: urls[i] }; });
+    } catch (e) {
+      console.warn('[archivio] miniature non firmate:', e);
+    }
+  }
+  return out;
+}
+
+/** Tutte le slide di un carosello prodotto, con link firmati (per «Apri»). */
+export async function slideDelCarosello(p: CaroselloProdotto): Promise<string[]> {
+  const percorsi = percorsiSlide(p);
+  if (percorsi.length === 0) return [];
+  try {
+    return (await signedUrls(p.storage_bucket || 'carousel-images', percorsi)).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Allinea l archivio con i post PROGRAMMATI che il sistema ha gia pubblicato.
  * Cosi anche le pubblicazioni automatiche finiscono in 'Pubblicato' con data e ora.
@@ -188,6 +280,23 @@ export interface ExtraRow {
   copione?: Copione;
 }
 
+/**
+ * Titolo di un lotto di storie: quelle da argomento si chiamavano col nome del
+ * cliente di prova («FisioAccordo — 5 storie») se il brand non era ancora
+ * caricato. Si usa il nome dello studio del lotto.
+ */
+export function titoloLotto(label: unknown, opz: { recensioni: boolean; quante: number; nomeStudio?: string | null }): string {
+  const nome = String(opz.nomeStudio || '').trim();
+  const l = String(label ?? '').trim();
+  if (!opz.recensioni && nome) {
+    if (!l) return `${nome} — ${opz.quante} storie`;
+    // Etichetta della pagina Storie: «<nome del cliente> — 5 storie».
+    const m = /^(.*?)\s*—\s*(.+)$/.exec(l);
+    if (m && m[1].trim() !== nome) return `${nome} — ${m[2].trim()}`;
+  }
+  return l || `${opz.quante} ${opz.recensioni ? 'recensioni' : 'storie'}`;
+}
+
 function testoStorie(stories: any[], recensioni: boolean): string {
   return (Array.isArray(stories) ? stories : [])
     .map((s) => {
@@ -208,18 +317,20 @@ export async function listStoryBatches(): Promise<ExtraRow[]> {
   if (!auth?.user) return [];
   const { data, error } = await db
     .from('generated_story_batches')
-    .select('id, source_type, source_meta, stories, story_count, created_at')
+    .select('id, brand_id, source_type, source_meta, stories, story_count, created_at')
     .eq('user_id', auth.user.id)
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) { console.warn('[archivio] storie non lette:', error.message); return []; }
+  const { data: studi } = await db.from('brands').select('id, nome_business').eq('user_id', auth.user.id);
+  const nomi = new Map(((studi || []) as Array<{ id: string; nome_business: string | null }>).map((b) => [b.id, b.nome_business]));
   return ((data || []) as any[]).map((b) => {
     const recensioni = b.source_type !== 'topic';
     const quante = b.story_count || (Array.isArray(b.stories) ? b.stories.length : 0);
     return {
       id: b.id,
       kind: recensioni ? 'recensioni' : 'storie',
-      title: (b.source_meta?.label as string) || `${quante} ${recensioni ? 'recensioni' : 'storie'}`,
+      title: titoloLotto(b.source_meta?.label, { recensioni, quante, nomeStudio: b.brand_id ? nomi.get(b.brand_id) : null }),
       created_at: b.created_at,
       text: testoStorie(b.stories, recensioni),
     } as ExtraRow;

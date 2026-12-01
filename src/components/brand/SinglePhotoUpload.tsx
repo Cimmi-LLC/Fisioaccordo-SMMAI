@@ -91,7 +91,7 @@ const SinglePhotoUpload: React.FC<Props> = ({
           <Loader2 className="h-5 w-5 animate-spin" style={{ color: 'var(--viola)' }} />
         </div>
       )}
-      <input ref={inputRef} type="file" accept="image/*" onChange={handleUpload} className="hidden" />
+      <input ref={inputRef} type="file" accept="image/*" onChange={handleUpload} className="hidden" aria-label="Carica un'immagine" />
     </div>
   );
 };

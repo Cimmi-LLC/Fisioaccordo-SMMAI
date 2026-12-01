@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import {
   Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue,
@@ -86,10 +86,11 @@ const ProfessionSelect: React.FC<Props> = ({ value, custom, signals, onChange, l
   };
 
   const builtIn = PROFESSIONS.filter((p) => p.id !== 'altro');
+  const idEtichetta = useId();
 
   return (
     <div>
-      <label className="block text-[10px] font-black uppercase mb-1.5" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
+      <label id={`${idEtichetta}`} className="block text-[10px] font-black uppercase mb-1.5" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
         {label}
       </label>
       <div className="flex flex-col gap-2">
@@ -104,7 +105,7 @@ const ProfessionSelect: React.FC<Props> = ({ value, custom, signals, onChange, l
             } else if (isProfessionId(v)) onChange(v, '');
           }}
         >
-          <SelectTrigger className="h-9 text-xs w-full" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}>
+          <SelectTrigger aria-labelledby={idEtichetta} className="h-9 text-xs w-full" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -148,6 +149,7 @@ const ProfessionSelect: React.FC<Props> = ({ value, custom, signals, onChange, l
               onChange={(e) => { setDraft(e.target.value); onChange('altro', e.target.value); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addAndSelect(draft || legacyCustom); } }}
               onBlur={() => { const t = draft || legacyCustom; if (cleanProfessionLabel(t).length >= 2) addAndSelect(t); }}
+              aria-label="La tua professione"
               placeholder="Es. Terapista occupazionale"
               maxLength={60}
               className="h-9 text-xs flex-1"

@@ -104,3 +104,28 @@ export function resolveAnchor(list: CourseLesson[], href: string): string | null
   }
   return null;
 }
+
+/**
+ * Numeri dei moduli in fila (1, 2, 3…) nell'ordine del corso. Il file
+ * d'origine ha dei salti (da 09 a 13, note revisione v4 del 27/11/2026): a
+ * chi studia si mostrano i numeri in fila, gli id restano quelli del file.
+ */
+export function numeriInFila(list: CourseLesson[]): Map<number, number> {
+  return new Map(groupModules(list).map((m, i) => [m.num, i + 1]));
+}
+
+/** Numero del modulo da mostrare, a due cifre («04»). */
+export function numeroModulo(moduleNum: number | null, mappa: Map<number, number>): string {
+  if (moduleNum == null) return '';
+  return String(mappa.get(moduleNum) ?? moduleNum).padStart(2, '0');
+}
+
+/** Numero della lezione da mostrare: «13.2» diventa «11.2» se il modulo 13 è l'undicesimo. */
+export function numeroLezione(lesson: Pick<CourseLesson, 'lesson_num' | 'module_num'>, mappa: Map<number, number>): string | null {
+  const n = lesson.lesson_num;
+  if (!n || lesson.module_num == null) return n;
+  const inFila = mappa.get(lesson.module_num);
+  if (inFila == null) return n;
+  const m = /^0*(\d+)([.\-·]\s*.*)$/.exec(n);
+  return m && Number(m[1]) === lesson.module_num ? `${inFila}${m[2]}` : n;
+}

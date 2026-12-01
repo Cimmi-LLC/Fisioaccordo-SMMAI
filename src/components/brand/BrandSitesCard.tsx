@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Globe, Plus, Star, RefreshCw, Trash2, ExternalLink, Loader2, Pencil, Check, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 import { listSites, addSite, setPrimary, removeSite, renameSite, type BrandSite } from '@/services/brandSites';
 import { normalizeWebsiteUrl } from '@/utils/url';
 
@@ -39,7 +40,7 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
     try {
       setSites(await listSites(brandId));
     } catch (e: any) {
-      toast({ title: 'Non riesco a caricare i siti', description: e?.message, variant: 'destructive' });
+      toast({ title: 'Non riesco a caricare i siti', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setLoading(false);
     }
@@ -50,7 +51,7 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
   const run = async (id: string, fn: () => Promise<void>) => {
     setBusyId(id);
     try { await fn(); } catch (e: any) {
-      toast({ title: 'Operazione non riuscita', description: e?.message || String(e), variant: 'destructive' });
+      toast({ title: 'Operazione non riuscita', description: messaggioErrore(e), variant: 'destructive' });
     } finally { setBusyId(null); }
   };
 
@@ -64,7 +65,7 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
       if (site.is_primary) onPrimaryChange(site.url);
       toast({ title: 'Sito collegato', description: site.is_primary ? 'È il sito principale del brand.' : 'Puoi analizzarlo o renderlo principale.' });
     } catch (e: any) {
-      toast({ title: 'Sito non aggiunto', description: e?.message || String(e), variant: 'destructive' });
+      toast({ title: 'Sito non aggiunto', description: messaggioErrore(e), variant: 'destructive' });
     } finally { setAdding(false); }
   };
 
@@ -93,10 +94,10 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
                 <div className="flex-1 min-w-0">
                   {editingId === s.id ? (
                     <div className="flex gap-1.5 mb-1">
-                      <Input value={editLabel} onChange={(e) => setEditLabel(e.target.value)} maxLength={60} placeholder="Es. Sede di Bologna" className="h-7 text-xs" />
-                      <button type="button" title="Salva nome" onClick={() => run(s.id, async () => { await renameSite(s.id, editLabel); setEditingId(null); await load(); })}
+                      <Input aria-label="Nome del sito" value={editLabel} onChange={(e) => setEditLabel(e.target.value)} maxLength={60} placeholder="Es. Sede di Bologna" className="h-7 text-xs" />
+                      <button type="button" title="Salva nome" aria-label="Salva il nome del sito" onClick={() => run(s.id, async () => { await renameSite(s.id, editLabel); setEditingId(null); await load(); })}
                         className="px-2 rounded-md" style={{ backgroundColor: 'var(--viola)', color: '#fff', border: 'none' }}><Check className="h-3.5 w-3.5" /></button>
-                      <button type="button" title="Annulla" onClick={() => setEditingId(null)}
+                      <button type="button" title="Annulla" aria-label="Annulla il nuovo nome" onClick={() => setEditingId(null)}
                         className="px-2 rounded-md" style={{ backgroundColor: 'transparent', color: 'var(--ink3)', border: '1px solid var(--line)' }}><X className="h-3.5 w-3.5" /></button>
                     </div>
                   ) : (
@@ -105,7 +106,7 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
                       {s.is_primary && (
                         <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--viola)', color: '#fff', letterSpacing: '0.5px' }}>Principale</span>
                       )}
-                      <button type="button" title="Rinomina" onClick={() => { setEditingId(s.id); setEditLabel(s.label); }}
+                      <button type="button" title="Rinomina" aria-label={`Rinomina ${s.label || 'il sito'}`} onClick={() => { setEditingId(s.id); setEditLabel(s.label); }}
                         style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--ink3)' }}><Pencil className="h-3 w-3" /></button>
                     </div>
                   )}
@@ -160,10 +161,10 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
       <div className="rounded-xl p-3 space-y-2" style={{ border: '1px dashed var(--line)' }}>
         <div className="text-[11px] font-bold" style={{ color: 'var(--ink2)' }}>Collega un altro sito</div>
         <div className="flex flex-col sm:flex-row gap-2">
-          <Input value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://www.tuostudio.it"
+          <Input aria-label="Indirizzo del sito da collegare" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://www.tuostudio.it"
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAdd(); } }}
             className="h-9 text-xs flex-1" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
-          <Input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Nome (facoltativo)" maxLength={60}
+          <Input aria-label="Nome del sito (facoltativo)" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Nome (facoltativo)" maxLength={60}
             className="h-9 text-xs sm:w-44" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
           <button type="button" onClick={handleAdd} disabled={adding || !newUrl.trim()}
             className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg text-[11px] font-bold disabled:opacity-40"

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
-import { groupModules, countDone, searchLessons, INTRO_ID, type CourseLesson } from '@/lib/course/courseNav';
+import { groupModules, countDone, searchLessons, numeriInFila, numeroModulo, numeroLezione, INTRO_ID, type CourseLesson } from '@/lib/course/courseNav';
 
 interface Props {
   lessons: CourseLesson[];
@@ -13,6 +13,8 @@ interface Props {
 
 const CourseIndex: React.FC<Props> = ({ lessons, done, currentId, query, onQuery, onOpen }) => {
   const modules = useMemo(() => groupModules(lessons), [lessons]);
+  // Numeri in fila (il file del corso salta da 09 a 13).
+  const inFila = useMemo(() => numeriInFila(lessons), [lessons]);
   const overall = countDone(lessons, done);
   const hits = useMemo(() => searchLessons(lessons, query), [lessons, query]);
   const hitMap = useMemo(() => new Map(hits.map((h) => [h.id, h.hits])), [hits]);
@@ -80,7 +82,7 @@ const CourseIndex: React.FC<Props> = ({ lessons, done, currentId, query, onQuery
               style={{ gridTemplateColumns: '16px 26px 1fr auto', color: 'var(--ink)' }}
             >
               {isOpen(m.num) ? <ChevronDown className="h-3.5 w-3.5 self-center" /> : <ChevronRight className="h-3.5 w-3.5 self-center" />}
-              <span className="text-xs font-mono" style={{ color: 'var(--rosa)' }}>{String(m.num).padStart(2, '0')}</span>
+              <span className="text-xs font-mono" style={{ color: 'var(--rosa)' }}>{numeroModulo(m.num, inFila)}</span>
               <span>{m.title}</span>
               <span className="text-[11px] font-mono font-normal" style={{ color: full ? '#1f7346' : 'var(--ink)', opacity: full ? 1 : 0.55 }}>
                 {c.done}/{c.total}
@@ -106,7 +108,7 @@ const CourseIndex: React.FC<Props> = ({ lessons, done, currentId, query, onQuery
                       }}
                     >
                       <span className="text-[11.5px] font-mono flex items-center gap-0.5" style={{ opacity: 0.6 }}>
-                        {isDone && <Check className="h-3 w-3" style={{ color: '#1f7346' }} />}{l.lesson_num}
+                        {isDone && <Check className="h-3 w-3" style={{ color: '#1f7346' }} aria-label="Studiata" />}{numeroLezione(l, inFila)}
                       </span>
                       <span style={{ opacity: isDone ? 0.6 : 1 }}>{l.title}</span>
                       {searching && <span className="text-[11px] font-mono" style={{ color: 'var(--rosa)' }}>{hitMap.get(l.id)}</span>}

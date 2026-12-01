@@ -4,6 +4,7 @@ import { Briefcase, Loader2, Save, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 import { useUserProfessions } from '@/hooks/useUserProfessions';
 import ProfessionSelect from '@/components/brand/ProfessionSelect';
 import { isProfessionId, type ProfessionId } from '@/lib/brand/profession';
@@ -70,7 +71,7 @@ const ProfessionCard: React.FC = () => {
       toast({ title: 'Professione salvata', description: 'Verificata nel database: i prossimi contenuti useranno questo linguaggio.' });
       reload();
     } catch (e: any) {
-      toast({ title: 'Errore nel salvataggio', description: e?.message || String(e), variant: 'destructive' });
+      toast({ title: 'Errore nel salvataggio', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setSaving(false);
     }

@@ -4,6 +4,7 @@ import { Palette } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 
 export const SLIDE_STYLES = [
   { value: 'foto', label: 'Fotografico', hint: 'Sfondo chiaro con fotografie realistiche di studio. Adatto ai contenuti educativi.' },
@@ -34,7 +35,7 @@ const SlideStyleCard: React.FC = () => {
     const { error } = await (supabase as any).from('brands').update({ slide_style: next }).eq('id', activeBrandId);
     setSaving(false);
     if (error) {
-      toast({ title: 'Errore nel salvataggio', description: error.message, variant: 'destructive' });
+      toast({ title: 'Errore nel salvataggio', description: messaggioErrore(error), variant: 'destructive' });
       return;
     }
     const scelto = SLIDE_STYLES.find((s) => s.value === next);
