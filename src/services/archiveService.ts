@@ -2,6 +2,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { copioneDaLeggere, type Copione } from '@/lib/brand/virali';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
 import { signedUrls } from '@/lib/storage';
+import { brandValido, filtroDelBrand } from '@/lib/brand/archivioBrand';
+import { brandDaSalvare, conBrand } from '@/services/brandArchivio';
 
 // Archivio contenuti: post e caroselli (generated_contents), più storie,
 // recensioni e copioni dei video virali letti dalle loro tabelle (in fondo).
@@ -18,6 +20,8 @@ export interface ArchiveInput {
   images?: string[];
   platform?: string;
   id?: string | null;
+  /** Brand del contenuto; se non si passa, il brand attivo del menu. */
+  brandId?: string | null;
 }
 
 export interface ArchiveRow {
@@ -45,20 +49,21 @@ export async function archiveContent(input: ArchiveInput): Promise<string | null
     const { data: auth } = await supabase.auth.getUser();
     const user = auth?.user;
     if (!user) return null;
-    const { data, error } = await supabase
+    const riga = {
+      user_id: user.id,
+      title: cleanTitle(input),
+      content_text: input.contentText || '',
+      topic: input.topic || null,
+      post_type: input.kind,
+      platform: input.platform || 'instagram',
+      images: (input.images || []) as any,
+      is_published: false,
+    };
+    const { data, error } = await conBrand(brandDaSalvare(input.brandId), (brand) => supabase
       .from('generated_contents')
-      .insert({
-        user_id: user.id,
-        title: cleanTitle(input),
-        content_text: input.contentText || '',
-        topic: input.topic || null,
-        post_type: input.kind,
-        platform: input.platform || 'instagram',
-        images: (input.images || []) as any,
-        is_published: false,
-      } as any)
+      .insert({ ...riga, ...(brand ? { brand_id: brand } : {}) } as any)
       .select('id')
-      .single();
+      .single());
     if (error) { console.warn('[archivio] salvataggio fallito:', error.message); return null; }
     const id = (data as any)?.id || null;
     if (id && typeof window !== 'undefined') localStorage.setItem(LS_LAST, id);
@@ -94,7 +99,7 @@ export async function markPublished(input: ArchiveInput): Promise<void> {
       await supabase.from('generated_contents').update(patch).eq('id', targetId);
       return;
     }
-    await supabase.from('generated_contents').insert({
+    const riga = {
       user_id: user.id,
       title: cleanTitle(input),
       content_text: input.contentText || '',
@@ -104,20 +109,27 @@ export async function markPublished(input: ArchiveInput): Promise<void> {
       images: (input.images || []) as any,
       is_published: true,
       published_at: now,
-    } as any);
+    };
+    await conBrand(brandDaSalvare(input.brandId), (brand) => supabase
+      .from('generated_contents')
+      .insert({ ...riga, ...(brand ? { brand_id: brand } : {}) } as any));
   } catch (e) {
     console.warn('[archivio] spostamento in pubblicati fallito:', e);
   }
 }
 
-/** Legge una delle due schede dell archivio. */
-export async function listArchive(published: boolean): Promise<ArchiveRow[]> {
-  const { data, error } = await supabase
-    .from('generated_contents')
-    .select('id,title,content_text,topic,post_type,images,is_published,published_at,created_at')
-    .eq('is_published', published)
-    .order(published ? 'published_at' : 'created_at', { ascending: false })
-    .limit(300);
+/** Legge una delle due schede dell archivio: contenuti del brand attivo più quelli senza brand. */
+export async function listArchive(published: boolean, brandId?: string | null): Promise<ArchiveRow[]> {
+  const { data, error } = await conBrand(brandId, (brand) => {
+    let q = supabase
+      .from('generated_contents')
+      .select('id,title,content_text,topic,post_type,images,is_published,published_at,created_at')
+      .eq('is_published', published);
+    if (brand) q = q.or(filtroDelBrand(brand));
+    return q
+      .order(published ? 'published_at' : 'created_at', { ascending: false })
+      .limit(300);
+  });
   if (error) { console.warn('[archivio] lettura fallita:', error.message); return []; }
   return ((data as any) || []) as ArchiveRow[];
 }
@@ -312,13 +324,16 @@ function testoStorie(stories: any[], recensioni: boolean): string {
 }
 
 /** Storie e recensioni salvate dalla pagina Storie (generated_story_batches). */
-export async function listStoryBatches(): Promise<ExtraRow[]> {
+export async function listStoryBatches(brandId?: string | null): Promise<ExtraRow[]> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth?.user) return [];
-  const { data, error } = await db
+  const brand = brandValido(brandId);
+  let q = db
     .from('generated_story_batches')
     .select('id, brand_id, source_type, source_meta, stories, story_count, created_at')
-    .eq('user_id', auth.user.id)
+    .eq('user_id', auth.user.id);
+  if (brand) q = q.or(filtroDelBrand(brand));
+  const { data, error } = await q
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) { console.warn('[archivio] storie non lette:', error.message); return []; }
@@ -338,13 +353,16 @@ export async function listStoryBatches(): Promise<ExtraRow[]> {
 }
 
 /** Copioni scritti da «Duplica questo video» (virali_copioni). */
-export async function listCopioni(): Promise<ExtraRow[]> {
+export async function listCopioni(brandId?: string | null): Promise<ExtraRow[]> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth?.user) return [];
-  const { data, error } = await db
+  const brand = brandValido(brandId);
+  let q = db
     .from('virali_copioni')
     .select('id, copione, creato_il')
-    .eq('user_id', auth.user.id)
+    .eq('user_id', auth.user.id);
+  if (brand) q = q.or(filtroDelBrand(brand));
+  const { data, error } = await q
     .order('creato_il', { ascending: false })
     .limit(100);
   if (error) { console.warn('[archivio] copioni non letti:', error.message); return []; }

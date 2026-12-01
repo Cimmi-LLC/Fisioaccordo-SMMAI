@@ -5,6 +5,7 @@ import type { ArchiveRow, ExtraRow, CaroselloProdotto } from '@/services/archive
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { useAzioneConAnnulla } from '@/hooks/useAzioneConAnnulla';
+import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import CopioneView from '@/components/virali/CopioneView';
 
@@ -61,6 +62,12 @@ function firstImage(images: any): string | null {
 
 const ArchivePage: React.FC = () => {
   const { toast } = useToast();
+  // Ogni brand ha il suo archivio (prova dal vivo del 01/12/2026: i reel del
+  // brand di prova comparivano qui sotto FisioAccordo).
+  const { activeBrandId, loading: brandInCaricamento } = useActiveBrand();
+  // Solo l'ultima lettura conta: cambiando scheda o brand in fretta, una
+  // risposta arrivata tardi non copre quella giusta.
+  const giro = useRef(0);
   const [scheda, setScheda] = useState<Scheda>('da-pubblicare');
   const published = scheda === 'pubblicato';
   const extra = scheda === 'storie' || scheda === 'copioni';
@@ -79,24 +86,33 @@ const ArchivePage: React.FC = () => {
   const [syncing, setSyncing] = useState(false);
 
   const load = useCallback(async (s: Scheda) => {
+    const mio = ++giro.current;
+    const ultimo = () => mio === giro.current;
     setLoading(true);
-    if (s === 'storie') setExtraRows(await listStoryBatches());
-    else if (s === 'copioni') setExtraRows(await listCopioni());
-    else {
-      const lista = (await listArchive(s === 'pubblicato')).filter((r) => !inEliminazione.current.has(r.id));
+    if (s === 'storie') {
+      const r = await listStoryBatches(activeBrandId);
+      if (ultimo()) setExtraRows(r);
+    } else if (s === 'copioni') {
+      const r = await listCopioni(activeBrandId);
+      if (ultimo()) setExtraRows(r);
+    } else {
+      const lista = (await listArchive(s === 'pubblicato', activeBrandId)).filter((r) => !inEliminazione.current.has(r.id));
+      if (!ultimo()) return;
       setRows(lista);
       // Le miniature arrivano dopo: la lista si vede subito.
-      miniatureCaroselli(lista).then(setMiniature).catch(() => setMiniature({}));
+      miniatureCaroselli(lista).then((m) => { if (ultimo()) setMiniature(m); }).catch(() => setMiniature({}));
     }
-    setLoading(false);
-  }, []);
+    if (ultimo()) setLoading(false);
+  }, [activeBrandId]);
 
   useEffect(() => {
+    // Si legge quando si sa qual è il brand attivo, non prima.
+    if (brandInCaricamento) return;
     let alive = true;
     if (scheda === 'storie' || scheda === 'copioni') load(scheda);
     else syncPublishedFromScheduler().finally(() => { if (alive) load(scheda); });
     return () => { alive = false; };
-  }, [scheda, load]);
+  }, [scheda, load, brandInCaricamento]);
 
   const handleSync = async () => {
     setSyncing(true);

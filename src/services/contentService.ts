@@ -1,5 +1,7 @@
 
 import { supabase } from '@/integrations/supabase/client';
+import { filtroDelBrand } from '@/lib/brand/archivioBrand';
+import { brandDaSalvare, conBrand } from '@/services/brandArchivio';
 
 export interface SaveContentParams {
   title: string;
@@ -11,6 +13,8 @@ export interface SaveContentParams {
   tone: string;
   length: string;
   images: string[];
+  /** Brand del contenuto; se non si passa, il brand attivo del menu. */
+  brandId?: string | null;
 }
 
 export interface GeneratedContent {
@@ -45,22 +49,23 @@ export class ContentService {
       }
 
       // Tabella diretta: la RLS lascia scrivere solo le proprie righe.
-      const { data, error } = await supabase
+      const riga = {
+        user_id: user.id,
+        title: params.title,
+        content_text: params.contentText,
+        topic: params.topic,
+        audience: params.audience || '',
+        platform: params.platform,
+        post_type: params.postType,
+        tone: params.tone,
+        length: params.length,
+        images: params.images,
+      };
+      const { data, error } = await conBrand(brandDaSalvare(params.brandId), (brand) => supabase
         .from('generated_contents')
-        .insert({
-          user_id: user.id,
-          title: params.title,
-          content_text: params.contentText,
-          topic: params.topic,
-          audience: params.audience || '',
-          platform: params.platform,
-          post_type: params.postType,
-          tone: params.tone,
-          length: params.length,
-          images: params.images,
-        })
+        .insert(brand ? { ...riga, brand_id: brand } : riga)
         .select()
-        .single();
+        .single());
 
       if (error) {
         console.error('❌ Errore salvataggio:', error);
@@ -75,7 +80,8 @@ export class ContentService {
     }
   }
 
-  async getUserContents(): Promise<{ data: any[] | null; error: any }> {
+  /** Contenuti salvati del brand passato (più quelli senza brand); senza brand, tutti. */
+  async getUserContents(brandId?: string | null): Promise<{ data: any[] | null; error: any }> {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       
@@ -83,11 +89,14 @@ export class ContentService {
         return { data: null, error: { message: 'Utente non autenticato' } };
       }
 
-      const { data, error } = await supabase
-        .from('generated_contents')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
+      const { data, error } = await conBrand(brandId, (brand) => {
+        let q = supabase
+          .from('generated_contents')
+          .select('*')
+          .eq('user_id', user.id);
+        if (brand) q = q.or(filtroDelBrand(brand));
+        return q.order('created_at', { ascending: false });
+      });
 
       return { data, error };
     } catch (error) {

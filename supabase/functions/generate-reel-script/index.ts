@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
+import { creaConBrand, filtroDelBrand } from "../_shared/brand/archivioBrand.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { resolveProfession, professionPromptBlock, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
@@ -46,6 +47,9 @@ function pezziDalBody(v: unknown): PezziScript[] {
     cta: str(x?.cta, 200),
   })).filter((x) => x.gancio || x.azione || x.cta);
 }
+
+// Archivio per brand: la colonna brand_id si prova una volta per istanza.
+const conBrand = creaConBrand();
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -154,15 +158,18 @@ REGOLA: Usa SEMPRE la persona ${isPlural ? "plurale" : "singolare"} in tutto lo 
 La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video resta sul tema chiesto e non devia verso la nicchia dello studio.`;
           }
 
-          // Gli ultimi script salvati in Archivio: non si ripetono ganci e chiusure.
+          // Gli ultimi script salvati in Archivio dello stesso brand (più i
+          // vecchi senza brand): non si ripetono ganci e chiusure.
           try {
-            const { data: righe } = await supabase
-              .from("generated_contents")
-              .select("title, content_text, created_at")
-              .eq("user_id", user.id)
-              .eq("post_type", "reel")
-              .order("created_at", { ascending: false })
-              .limit(12);
+            const { data: righe } = await conBrand(resolvedBrandId, (perBrand) => {
+              let q = supabase
+                .from("generated_contents")
+                .select("title, content_text, created_at")
+                .eq("user_id", user.id)
+                .eq("post_type", "reel");
+              if (perBrand) q = q.or(filtroDelBrand(perBrand));
+              return q.order("created_at", { ascending: false }).limit(12);
+            });
             ultimi = ultimiDaArchivio((righe || []) as any[]);
           } catch (e) { console.error("Ultimi reel non letti:", e); }
         }

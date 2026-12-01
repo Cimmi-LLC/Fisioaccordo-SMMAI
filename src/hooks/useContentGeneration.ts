@@ -142,6 +142,7 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       const salvataggi = await Promise.all(successful.map((raw) => {
         const carosello = caroselloDaRisposta(raw, formData.description);
         return contentService.saveContent({
+          brandId: activeBrandId,
           title: carosello.titolo_carosello,
           contentText: testoCarosello(carosello),
           topic: formData.description,
@@ -192,6 +193,7 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       loadingState.startLoading('Salvo il contenuto');
       
       const { error } = await contentService.saveContent({
+        brandId: activeBrandId,
         title: formData.description,
         contentText: generatedContent,
         topic: formData.description,

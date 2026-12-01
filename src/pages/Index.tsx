@@ -1,7 +1,8 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { contentService } from "@/services/contentService";
 import LazyImageEditor from "@/components/LazyImageEditor";
 import MainContent from "@/components/MainContent";
@@ -11,6 +12,11 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 const Index = () => {
   const { toast } = useToast();
   const { user } = useAuth();
+  // I post salvati sono quelli del brand attivo (più i vecchi senza brand).
+  const { activeBrandId, loading: brandInCaricamento } = useActiveBrand();
+  // A ogni rinnovo del login l'oggetto user cambia: conta solo l'id.
+  const userId = user?.id ?? null;
+  const giro = useRef(0);
 
   const [savedContents, setSavedContents] = useState<any[]>([]);
   const [loadingSavedContents, setLoadingSavedContents] = useState(false);
@@ -22,20 +28,21 @@ const Index = () => {
   // Il primo caricamento mostra lo scheletro; dopo una generazione la lista
   // si aggiorna in silenzio, senza far sparire quella che c'è.
   const loadSavedContents = useCallback(async (silenzioso = false) => {
+    const mio = ++giro.current;
     if (!silenzioso) setLoadingSavedContents(true);
     try {
-      const { data, error } = await contentService.getUserContents();
-      if (data && !error) setSavedContents(data);
+      const { data, error } = await contentService.getUserContents(activeBrandId);
+      if (mio === giro.current && data && !error) setSavedContents(data);
     } catch {
       toast({ title: "Avviso", description: "Errore nel caricamento dei contenuti salvati", variant: "destructive" });
     } finally {
-      setLoadingSavedContents(false);
+      if (mio === giro.current) setLoadingSavedContents(false);
     }
-  }, [toast]);
+  }, [toast, activeBrandId]);
 
   useEffect(() => {
-    if (user) loadSavedContents();
-  }, [user, loadSavedContents]);
+    if (userId && !brandInCaricamento) loadSavedContents();
+  }, [userId, brandInCaricamento, loadSavedContents]);
 
   const reloadSavedContents = useCallback(() => loadSavedContents(true), [loadSavedContents]);
 

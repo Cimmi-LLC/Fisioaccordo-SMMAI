@@ -143,6 +143,7 @@ export const useReelScript = () => {
       setFase('salvataggio');
       const salvati = await Promise.all(finiti.map((s) => archiveContent({
         kind: 'reel',
+        brandId: activeBrandId,
         title: s.titolo_reel || tema,
         topic: tema,
         contentText: testoReelPerArchivio(s),
