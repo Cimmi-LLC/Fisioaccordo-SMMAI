@@ -81,3 +81,7 @@ verify_jwt = false
 
 [functions.scrape-instagram]
 verify_jwt = false
+
+# Riscrittura con un clic delle frasi segnate dal semaforo (revisione v5).
+[functions.riscrivi-frase]
+verify_jwt = false

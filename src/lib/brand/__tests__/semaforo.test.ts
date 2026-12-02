@@ -66,8 +66,11 @@ describe('consigli assoluti e cautele', () => {
     expect(autotestSenzaCautela(conCautela(t))).toEqual([]);
   });
 
-  it('esercizio sul collo senza sintomi importanti: niente cautela obbligatoria', () => {
-    expect(autotestSenzaCautela('Prova questo domattina: gira piano la testa a destra e a sinistra.')).toEqual([]);
+  it('v5: anche un esercizio senza sintomi importanti vuole la cautela, qualunque sia il tono', () => {
+    const t = 'Prova questo domattina: gira piano la testa a destra e a sinistra.';
+    expect(autotestSenzaCautela(t)).toHaveLength(1);
+    expect(autotestSenzaCautela(conCautela(t))).toEqual([]);
+    expect(autotestSenzaCautela('Il collo rigido al mattino ha spesso a che fare con il cuscino.')).toEqual([]);
   });
 });
 
@@ -165,7 +168,10 @@ describe('già detto', () => {
 
 describe('tono di voce', () => {
   it('ogni tono ha regole diverse e un esempio', () => {
-    expect(regolaTono('tecnico')).toMatch(/suboccipitali/);
+    expect(regolaTono('tecnico', 0)).toMatch(/sovraspinato/);
+    expect(regolaTono('tecnico', 1)).toMatch(/multifidi/);
+    // L'esempio mostrato nel Kit non va mai al generatore (v5: copiato nei caroselli).
+    for (let g = 0; g < 6; g++) expect(regolaTono('tecnico', g)).not.toMatch(/suboccipitali/);
     expect(regolaTono('informale')).not.toBe(regolaTono('empatico'));
   });
 });

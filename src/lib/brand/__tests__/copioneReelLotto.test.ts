@@ -95,9 +95,13 @@ describe('controlli sul testo', () => {
     expect(c[0]).toEqual(s[0]);
     // Già con la cautela: non si tocca.
     expect(cautelaNellAzione(c)).toEqual(c);
-    // Niente sintomi importanti: non si tocca.
+    // v5: anche senza sintomi importanti un'azione per il paziente vuole la cautela
+    // (mancava nel reel col tono Tecnico, che aveva lo stesso esercizio dell'Empatico).
     const tranquillo = sez('Collo rigido la mattina?', 'Gira piano la testa a destra.', 'Scrivimi COLLO');
-    expect(cautelaNellAzione(tranquillo)).toEqual(tranquillo);
+    expect(cautelaNellAzione(tranquillo)[3].testo.endsWith(FRASE_CAUTELA)).toBe(true);
+    // Niente azione per il paziente: non si tocca.
+    const senzaAzione = sez('Collo rigido la mattina?', 'Spesso dipende dalle ore al computer.', 'Scrivimi COLLO');
+    expect(cautelaNellAzione(senzaAzione)).toEqual(senzaAzione);
   });
 
   it('la cautela nella caption va prima della CTA', () => {
