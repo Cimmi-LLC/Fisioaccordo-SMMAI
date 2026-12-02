@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from '@/hooks/use-toast';
 import { messaggioErrore } from '@/lib/errors';
 import { chiudiPendenti } from '@/lib/brand/carouselSlides';
@@ -228,7 +229,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       // Stato ottimistico: tutte le slide in "generazione".
       setSlides(inputs.map((inp) => ({ ...inp, path: null, imageUrl: null, error: null })));
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: {
           action: 'generate',
           brandId,
@@ -296,7 +297,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
         number: current.number,
         illustration: current.illustration,
       };
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: { action: 'regenerate', brandId, carouselId, slides: [input], colors },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);
@@ -326,7 +327,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
     const id = rowId || carouselId;
     if (!brandId || !id) return false;
     try {
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: { action: 'riprendi', brandId, carouselId: id },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);

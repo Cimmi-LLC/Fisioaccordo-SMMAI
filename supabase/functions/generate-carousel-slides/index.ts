@@ -28,6 +28,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, requireAuth, assertBrandOwnership, requireWithinRateLimit } from "../_shared/auth.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { sanitize } from "../_shared/brand/genesisPrompt.ts";
 import type { SlideRole } from "../_shared/brand/archetypes.ts";
@@ -144,6 +145,7 @@ async function problemaTestoRenderizzato(
   apiKey: string,
   bytes: Uint8Array,
   titoloAtteso: string,
+  scadenza?: number,
 ): Promise<string | null> {
   const atteso = normalizzaTesto(titoloAtteso);
   if (!atteso || atteso.length < 4) return null;
@@ -155,6 +157,9 @@ async function problemaTestoRenderizzato(
     const res = await callGeminiWithRetry({
       apiKey,
       model: VERIFY_MODEL,
+      // Lettura del testo: 30 s bastano; se il tempo finisce la slide passa.
+      tempoMassimoMs: 30_000,
+      scadenza,
       body: {
         contents: [{
           role: "user",
@@ -209,12 +214,16 @@ async function generateSlide(
   prompt: string,
   aspectRatio: string,
   models: string[],
+  scadenza?: number,
 ): Promise<Uint8Array | null> {
   for (const model of models) {
     try {
       const result = await callGeminiWithRetry({
         apiKey,
         model,
+        // Ogni tentativo al massimo 120 s (di serie) e mai oltre la scadenza
+        // della richiesta, se c'è (tenuta sotto sforzo, revisione v4 riga 1).
+        scadenza,
         body: {
           contents: [{
             role: "user",
@@ -233,6 +242,8 @@ async function generateSlide(
       const inline = parts?.find((p) => p.inlineData) as { inlineData?: { data?: string } } | undefined;
       const b64 = inline?.inlineData?.data;
       if (b64) return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      // Tempo finito: niente altri modelli, chi chiama risponde subito.
+      if (result?.tempo) return null;
     } catch (e) {
       console.warn(`Slide gen con ${model} fallita:`, (e as Error).message);
     }
@@ -396,6 +407,9 @@ async function disegnaSlideLayout(
 serve(async (req) => {
   const pre = handlePreflight(req);
   if (pre) return pre;
+  // Scadenza della rigenerazione sincrona di una slide, sotto i 150 s del
+  // gateway; le produzioni in background hanno solo il tetto per chiamata.
+  const scadenzaRichiesta = scadenzaDa();
 
   try {
     const auth = await requireAuth(req);
@@ -509,6 +523,7 @@ serve(async (req) => {
     const produceOne = async (
       rowId: string,
       slide: SlideInput,
+      scadenza?: number,
     ): Promise<SlideRecord> => {
       const variant = byRole.get(slide.role)!;
       let prompt = resolveSkeleton(variant.prompt_skeleton, slide, colors, kicker);
@@ -531,14 +546,15 @@ serve(async (req) => {
           ? prompt
           : prompt + "\nPREVIOUS ATTEMPT FAILED: " + problema +
             ". Render the headline exactly once, complete, with no overlapping text.";
-        bytes = await generateSlide(GEMINI_API_KEY, refCache.get(slide.role)!, promptTentativo, format, models);
+        bytes = await generateSlide(GEMINI_API_KEY, refCache.get(slide.role)!, promptTentativo, format, models, scadenza);
         if (!bytes) continue;
-        problema = await problemaTestoRenderizzato(GEMINI_API_KEY, bytes, slide.title || "");
+        problema = await problemaTestoRenderizzato(GEMINI_API_KEY, bytes, slide.title || "", scadenza);
         if (!problema) break;
         console.warn(`Slide ${slide.index}: ${problema} (tentativo ${tentativo + 1})`);
       }
       if (!bytes) {
-        return { ...slide, path: null, error: "nessuna immagine dal modello", status: "failed" };
+        const scaduto = scadenza !== undefined && tempoPerChiamata(scadenza) === null;
+        return { ...slide, path: null, error: scaduto ? MESSAGGIO_TEMPO_SCADUTO : "nessuna immagine dal modello", status: "failed" };
       }
       if (problema) {
         // Due tentativi col testo rotto: meglio un errore chiaro col Riprova
@@ -569,7 +585,7 @@ serve(async (req) => {
 
       const result = aLayout
         ? await disegnaSlideLayout(supabase, userId, brandId, rowId, slides[0], totaleRiga)
-        : await produceOne(rowId, slides[0]);
+        : await produceOne(rowId, slides[0], scadenzaRichiesta);
       await patchSlide(supabase, rowId, result);
       await logGeneration({
         userId, brandId, type: "carousel",
@@ -577,7 +593,11 @@ serve(async (req) => {
         title: "Rigenerazione slide " + (slides[0].index + 1),
         metadata: { phase: "regenerate-slide", carouselId: rowId, layout: aLayout, template: !templateCompleto ? "base" : templateVecchio && aLayout ? "vecchio_non_usato" : "scelto", estimated_cost_usd: result.path && !aLayout ? COST_NB2_IMAGE_1K : 0 },
       });
-      if (!result.path) return jsonResponse(req, { error: result.error || "generazione fallita" }, 502);
+      // Tempo scaduto: 200 con la frase in italiano, che il sito mostra così
+      // com'è (con un 5xx il sito vedrebbe solo «non-2xx»).
+      if (!result.path) {
+        return jsonResponse(req, { error: result.error || "generazione fallita" }, result.error === MESSAGGIO_TEMPO_SCADUTO ? 200 : 502);
+      }
       return jsonResponse(req, { bucket: OUTPUT_BUCKET, path: result.path, index: result.index });
     }
 

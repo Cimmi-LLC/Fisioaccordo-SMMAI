@@ -32,6 +32,9 @@ export async function scrapeInstagramPosts(
           resultsLimit: 12,
           searchType: "user",
         }),
+        // Apify chiude il suo lavoro a 60 s; la richiesta non resta aperta
+        // oltre 75 s (revisione v4, riga 1: durata massima).
+        signal: AbortSignal.timeout(75_000),
       }
     );
 
@@ -99,6 +102,7 @@ export async function scrapeInstagramProfile(
           resultsLimit: 1,
           searchType: "user",
         }),
+        signal: AbortSignal.timeout(40_000),
       }
     );
 

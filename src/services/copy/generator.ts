@@ -2,6 +2,7 @@
 import { CopyTemplate } from './types';
 import { analyzeCopy } from './analyzer';
 import { supabase } from "@/integrations/supabase/client";
+import { invocaFunzione } from '@/lib/invocaFunzione';
 
 export const generateImprovedCopy = async (originalText: string, selectedTemplates: string[]): Promise<string> => {
   console.log('🎯 PROFESSIONAL COPY GENERATION STARTED');
@@ -9,7 +10,7 @@ export const generateImprovedCopy = async (originalText: string, selectedTemplat
   try {
     if (originalText.length > 10) {
       // Use edge function for AI-powered copy improvement
-      const { data, error } = await supabase.functions.invoke('generate-content', {
+      const { data, error } = await invocaFunzione('generate-content', {
         body: {
           topic: `Migliora questo copy mantenendo il messaggio originale ma rendendolo più virale e coinvolgente: "${originalText}"`,
           audience: '',

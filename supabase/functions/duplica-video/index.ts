@@ -13,6 +13,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, TempoScaduto, eTempoScaduto, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
 import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
 import { FRASE_CAUTELA, REGOLA_SEMAFORO, avvisiSemaforo, conCautela, regolaData, regolaFattiStudio, regolaTono } from "../_shared/brand/semaforo.ts";
@@ -61,6 +62,8 @@ type Origine = {
 serve(async (req) => {
   const pre = handlePreflight(req);
   if (pre) return pre;
+  // Durata massima (revisione v4, riga 1): sotto i 150 s del gateway.
+  const scadenza = scadenzaDa();
 
   try {
     const auth = await requireAuth(req);
@@ -77,7 +80,7 @@ serve(async (req) => {
     const origine = await caricaOrigine(auth.authHeader, body);
     if (!origine) return jsonResponse(req, { error: "Video non trovato" }, 404);
 
-    const analisi = origine.analisi || (await analizza(admin, gemini, origine));
+    const analisi = origine.analisi || (await analizza(admin, gemini, origine, scadenza));
     // Note revisione v4: un video di ballo dava «Perché funziona» e nessun
     // copione, senza un messaggio. Se non si può rifare, lo si dice subito.
     const adatto = videoAdatto(analisi);
@@ -96,7 +99,7 @@ serve(async (req) => {
       const { data: brand } = await admin.from("brands").select("*").eq("id", brandId).maybeSingle();
       if (!brand) return jsonResponse(req, { error: "Brand non trovato" }, 404);
 
-      const copione = await scriviCopione(gemini, analisi, tipo, brand as BrandPerCopione & Grezzo, origine, argomento);
+      const copione = await scriviCopione(gemini, analisi, tipo, brand as BrandPerCopione & Grezzo, origine, argomento, scadenza);
       const { data: salvato, error } = await admin.from("virali_copioni").insert({
         user_id: auth.userId,
         brand_id: brandId,
@@ -111,6 +114,10 @@ serve(async (req) => {
 
     return jsonResponse(req, { error: "azione sconosciuta" }, 400);
   } catch (e) {
+    if (eTempoScaduto(e)) {
+      console.warn("duplica-video: tempo massimo superato");
+      return jsonResponse(req, { error: MESSAGGIO_TEMPO_SCADUTO, tempoScaduto: true });
+    }
     const msg = e instanceof Error ? e.message : "Errore sconosciuto";
     console.error("duplica-video:", msg);
     return jsonResponse(req, { error: msg }, 500);
@@ -164,11 +171,11 @@ async function caricaOrigine(authHeader: string, body: Grezzo): Promise<Origine 
 
 // ── Analisi del video ───────────────────────────────────────────────────
 
-async function analizza(admin: Admin, gemini: string, o: Origine): Promise<AnalisiVideo> {
+async function analizza(admin: Admin, gemini: string, o: Origine, scadenza?: number): Promise<AnalisiVideo> {
   let video = o.video_url ? await scarica(o.video_url) : null;
   if (!video) {
     // I link delle piattaforme scadono in pochi giorni: se ne chiede uno nuovo ad Apify.
-    const nuovo = await linkFresco(o);
+    const nuovo = await linkFresco(o, scadenza);
     if (nuovo) {
       await admin.from(o.tabella).update({ video_url: nuovo }).eq("id", o.id);
       video = await scarica(nuovo);
@@ -179,6 +186,7 @@ async function analizza(admin: Admin, gemini: string, o: Origine): Promise<Anali
   const res = await callGeminiWithRetry({
     apiKey: gemini,
     model: MODELLO,
+    scadenza,
     body: {
       system_instruction: { parts: [{ text: SISTEMA_ANALISI }] },
       contents: [{
@@ -191,6 +199,7 @@ async function analizza(admin: Admin, gemini: string, o: Origine): Promise<Anali
       generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
     },
   });
+  if (res.tempo) throw new TempoScaduto();
   if (!res.ok) throw new Error(`Gemini non ha guardato il video (${res.status})`);
   const analisi = leggiAnalisi(testoGemini(res.data));
   await admin.from(o.tabella).update({ analisi, analisi_il: new Date().toISOString() }).eq("id", o.id);
@@ -221,26 +230,36 @@ async function scarica(url: string): Promise<{ base64: string; mime: string } | 
   }
 }
 
-async function apifySync(attore: string, input: Grezzo): Promise<Grezzo[]> {
+async function apifySync(attore: string, input: Grezzo, scadenza?: number): Promise<Grezzo[]> {
   const token = Deno.env.get("APIFY_API_TOKEN");
   if (!token) return [];
-  const res = await fetch(`${APIFY}/acts/${attore}/run-sync-get-dataset-items?token=${token}&timeout=120`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) return [];
-  const items = await res.json();
-  return Array.isArray(items) ? items : [];
+  // Apify può tenere la chiamata aperta 120 s: mai oltre il tempo che resta,
+  // lasciando 40 s a Gemini per guardare il video.
+  const ms = tempoPerChiamata(scadenza === undefined ? undefined : scadenza - 40_000, 120_000);
+  if (ms === null) return [];
+  try {
+    const res = await fetch(`${APIFY}/acts/${attore}/run-sync-get-dataset-items?token=${token}&timeout=${Math.max(10, Math.floor(ms / 1000) - 5)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(ms),
+    });
+    if (!res.ok) return [];
+    const items = await res.json();
+    return Array.isArray(items) ? items : [];
+  } catch (e) {
+    console.warn("Apify non ha risposto in tempo:", e instanceof Error ? e.message : String(e));
+    return [];
+  }
 }
 
-async function linkFresco(o: Origine): Promise<string | null> {
+async function linkFresco(o: Origine, scadenza?: number): Promise<string | null> {
   if (o.piattaforma === "instagram") {
-    const [p] = await apifySync("apify~instagram-scraper", { directUrls: [o.url], resultsType: "posts", resultsLimit: 1, addParentData: false });
+    const [p] = await apifySync("apify~instagram-scraper", { directUrls: [o.url], resultsType: "posts", resultsLimit: 1, addParentData: false }, scadenza);
     return typeof p?.videoUrl === "string" ? p.videoUrl : null;
   }
   if (o.piattaforma === "tiktok") {
-    const [p] = await apifySync("clockworks~tiktok-scraper", { postURLs: [o.url], resultsPerPage: 1, shouldDownloadVideos: true, shouldDownloadCovers: false });
+    const [p] = await apifySync("clockworks~tiktok-scraper", { postURLs: [o.url], resultsPerPage: 1, shouldDownloadVideos: true, shouldDownloadCovers: false }, scadenza);
     const media = Array.isArray(p?.mediaUrls) ? (p.mediaUrls as unknown[]).find((u) => typeof u === "string") as string | undefined : undefined;
     if (!media) return null;
     // I file scaricati da Apify stanno nel suo archivio: si leggono col token.
@@ -250,7 +269,7 @@ async function linkFresco(o: Origine): Promise<string | null> {
       : media;
   }
   if (o.ad_id) {
-    const [a] = await apifySync("apify~facebook-ads-scraper", { startUrls: [{ url: urlInserzione(o.ad_id) }], resultsLimit: 1 });
+    const [a] = await apifySync("apify~facebook-ads-scraper", { startUrls: [{ url: urlInserzione(o.ad_id) }], resultsLimit: 1 }, scadenza);
     return a ? leggiInserzione(a, new Date())?.video_url || null : null;
   }
   return null;
@@ -258,7 +277,7 @@ async function linkFresco(o: Origine): Promise<string | null> {
 
 // ── Copione ─────────────────────────────────────────────────────────────
 
-async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "") {
+async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "", scadenza?: number) {
   const prof = resolveProfession(brand as ProfessionBrandLike);
   const sanitario = prof.id !== "altro";
   const g = brand as Grezzo;
@@ -284,12 +303,14 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     const res = await callGeminiWithRetry({
       apiKey: gemini,
       model: MODELLO,
+      scadenza,
       body: {
         system_instruction: { parts: [{ text: SISTEMA_COPIONE }] },
         contents: [{ role: "user", parts: [{ text: testo }] }],
         generationConfig: { temperature: 0.7, responseMimeType: "application/json" },
       },
     });
+    if (res.tempo) throw new TempoScaduto();
     if (!res.ok) throw new Error(`Gemini non ha scritto il copione (${res.status})`);
     return leggiCopione(testoGemini(res.data), tipo);
   };

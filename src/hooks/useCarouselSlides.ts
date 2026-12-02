@@ -1,6 +1,7 @@
 
 import { useState, useCallback } from 'react';
 import { supabase } from "@/integrations/supabase/client";
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from "@/hooks/use-toast";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
 
@@ -48,7 +49,7 @@ export const useCarouselSlides = (formData: FormData, user: any, basePhoto: stri
     setImageGenProgress({ current: 0, total: numSlides });
 
     try {
-      const { data, error } = await supabase.functions.invoke('generate-content', {
+      const { data, error } = await invocaFunzione('generate-content', {
         body: { topic, audience: '', platform: 'instagram', tone: 'professionale', postType, numSlides, brandId: activeBrandId }
       });
 
@@ -128,7 +129,7 @@ export const useCarouselSlides = (formData: FormData, user: any, basePhoto: stri
         });
       }, 2000);
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-images', {
+      const { data, error } = await invocaFunzione('generate-carousel-images', {
         body: { slides: slideData, style: 'modern, clean, professional', format: imageFormat, brandId: activeBrandId }
       });
 

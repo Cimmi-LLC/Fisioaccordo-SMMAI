@@ -5,6 +5,7 @@ import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
 import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE, esempiPerTema, filtraIdee, testoDelKit, type KitPerIdee, type VideoPerEsempio } from "../_shared/brand/ideeSicure.ts";
 import { eFuoriNicchia } from "../_shared/brand/virali.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, fetchEntro } from "../_shared/durata.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -117,7 +118,8 @@ Rispondi SOLO con JSON valido:
   ]
 }`;
 
-    const geminiResponse = await fetch(
+    // Durata massima (revisione v4, riga 1): una sola chiamata, al massimo 120 s.
+    const geminiResponse = await fetchEntro(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: "POST",
@@ -170,7 +172,7 @@ Rispondi SOLO con JSON valido:
     });
   } catch (e) {
     console.error("find-trends error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
+    return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : e instanceof Error ? e.message : "Unknown error" }), {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

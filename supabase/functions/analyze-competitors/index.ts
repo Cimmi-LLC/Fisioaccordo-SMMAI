@@ -3,6 +3,7 @@ import { scrapeInstagramPosts, scrapeInstagramProfile } from "./apify.ts";
 import { computeMetrics, InsufficientDataError } from "./metrics.ts";
 import { buildLegacyContext, LEGACY_SYSTEM_PROMPT, buildLegacyUserPrompt, filterMostUsedAgainstObserved, pulisciSuggeriti, type AnalysisOwner } from "./prompt.ts";
 import { callGemini } from "./llm.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, scadenzaDa } from "../_shared/durata.ts";
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { resolveProfession } from "../_shared/brand/profession.ts";
 import { frequenzaDaDate, numeriDaiPost, pulisciAnalisiCompetitor, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
@@ -18,6 +19,8 @@ const corsHeaders = {
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  // Durata massima (revisione v4, riga 1): sotto i 150 s del gateway.
+  const scadenza = scadenzaDa();
 
   try {
     // Rate limit: competitor analysis is very expensive (multiple Apify runs),
@@ -201,10 +204,10 @@ serve(async (req) => {
     // 4. Call Gemini
     let parsed;
     try {
-      parsed = await callGemini(GEMINI_API_KEY, LEGACY_SYSTEM_PROMPT, userPrompt);
+      parsed = await callGemini(GEMINI_API_KEY, LEGACY_SYSTEM_PROMPT, userPrompt, 0.7, scadenza);
     } catch (e) {
       console.error("Gemini call failed:", e);
-      return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Gemini error" }), {
+      return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : e instanceof Error ? e.message : "Gemini error" }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }

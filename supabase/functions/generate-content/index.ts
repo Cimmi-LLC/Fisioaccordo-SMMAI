@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { callGeminiWithRetry, type GeminiCallResult } from "../_shared/gemini.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
 import { resolveProfession, professionPromptBlock, professionKeywordExamples, delLuogo, nelMioLuogo, ilCliente } from "../_shared/brand/profession.ts";
 import {
   pubblicoDelBrand, formatoPerId, bloccoFormato, elencoFormati, regoleMetodo, SCHEMA_BRIEF,
@@ -175,6 +176,9 @@ serve(async (req) => {
   }
 
   const inizio = Date.now();
+  // Durata massima (revisione v4, riga 1): oltre, si risponde in italiano
+  // invece di farsi chiudere dal gateway a 150 s.
+  const scadenza = scadenzaDa(inizio);
   try {
     const {
       topic, numSlides, postType, brandId,
@@ -465,15 +469,17 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
     let modelloUsato = "";
     let ultimoErrore: GeminiCallResult | null = null;
     for (const model of MODELLI_STESURA) {
-      const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, body: corpoRichiesta(systemPrompt, userPrompt, model, 0.8) });
-      if (!res.ok) { ultimoErrore = res; continue; }
+      const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, scadenza, body: corpoRichiesta(systemPrompt, userPrompt, model, 0.8) });
+      if (!res.ok) { ultimoErrore = res; if (res.tempo) break; continue; }
       const j = leggiJson(testoRisposta(res));
       if (j && Array.isArray(j.slides) && j.slides.length > 0) { parsed = j; modelloUsato = model; break; }
     }
 
     if (!parsed) {
       const status = ultimoErrore?.status;
-      const userMsg = status === 503
+      const userMsg = ultimoErrore?.tempo
+        ? MESSAGGIO_TEMPO_SCADUTO
+        : status === 503
         ? "Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi."
         : status === 429
         ? "Quota Gemini superata. Riprova tra qualche minuto."
@@ -536,6 +542,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
         apiKey: GEMINI_API_KEY,
         model: MODELLO_GIUDICE,
         maxRetries: 2,
+        scadenza,
         body: { contents: [{ role: "user", parts: [{ text: promptGiudice(daVotare(c), metodo, topic, datiBrand) }] }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } },
       });
       return r.ok ? leggiGiudizio(testoRisposta(r)) : null;
@@ -558,7 +565,9 @@ ${problemi.map((p) => `- ${p}`).join("\n")}
 
 Riscrivi il JSON completo, stessa struttura.`;
       for (const model of modelli) {
-        const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, maxRetries: 2, body: corpoRichiesta(systemPrompt, richiesta, model, 0.7) });
+        // Se il tempo finisce si tiene la prima versione, già controllata.
+        const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, maxRetries: 2, scadenza, body: corpoRichiesta(systemPrompt, richiesta, model, 0.7) });
+        if (res.tempo) break;
         const j = res.ok ? leggiJson(testoRisposta(res)) : null;
         if (j && Array.isArray(j.slides) && j.slides.length > 0) {
           parsed = j;

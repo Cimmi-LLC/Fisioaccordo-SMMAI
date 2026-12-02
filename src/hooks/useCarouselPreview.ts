@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
@@ -71,7 +72,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
         const interval = setInterval(() => {
           setImageProgress(prev => ({ ...prev, current: Math.min(prev.current + 1, prev.total - 1) }));
         }, 2500);
-        const { data, error } = await supabase.functions.invoke('generate-carousel-images', {
+        const { data, error } = await invocaFunzione('generate-carousel-images', {
           body: { slides: slideInputs, format: renderConfig.format, userId: user.id, carouselId: Date.now().toString(), brandId: activeBrandId || undefined }
         });
         clearInterval(interval);
@@ -119,7 +120,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
         }));
       }, 2500);
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-images', {
+      const { data, error } = await invocaFunzione('generate-carousel-images', {
         body: {
           slides: slideInputs,
           format: renderConfig.format,
@@ -196,7 +197,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
         ...(slideAny.alternativeIds || []),
       ].filter((n: any) => typeof n === "number" && Number.isFinite(n));
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-images', {
+      const { data, error } = await invocaFunzione('generate-carousel-images', {
         body: {
           slides: carousel.slides.map((s, i) => ({
             tipo: s.tipo,
@@ -316,7 +317,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
     setRegeneratingSlide(index);
     try {
       const slide = carousel.slides[index];
-      const { data, error } = await supabase.functions.invoke('generate-content', {
+      const { data, error } = await invocaFunzione('generate-content', {
         body: {
           topic: `Riscrivi SOLO la slide ${slide.numero} (ruolo: ${slide.ruolo}) del carosello "${carousel.titolo_carosello}". Contesto: ${carousel.hook_principale}`,
           numSlides: '1',

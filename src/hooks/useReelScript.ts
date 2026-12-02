@@ -1,5 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
+import { nuovoGruppo } from '@/lib/codaGenerazioni';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { messaggioErrore } from '@/lib/errors';
@@ -46,10 +48,12 @@ export const useReelScript = () => {
     setDomandaTema(null);
     setProgress({ done: 0, total: count });
 
+    // Angoli e copioni sono una generazione sola nella coda della scheda.
+    const gruppoReel = nuovoGruppo('reel');
     const chiama = async (body: Record<string, unknown>) => {
-      const { data, error } = await supabase.functions.invoke('generate-reel-script', {
+      const { data, error } = await invocaFunzione('generate-reel-script', {
         body: { topic: tema, brandId: activeBrandId, durata, ...body },
-      });
+      }, { gruppo: gruppoReel, nome: 'Copione del reel' });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       return data;

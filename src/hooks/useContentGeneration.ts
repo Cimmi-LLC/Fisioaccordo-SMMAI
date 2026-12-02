@@ -6,6 +6,8 @@ import { useContentCache } from "@/contexts/ContentCacheContext";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { contentService } from "@/services/contentService";
 import { supabase } from "@/integrations/supabase/client";
+import { invocaFunzione } from '@/lib/invocaFunzione';
+import { nuovoGruppo } from '@/lib/codaGenerazioni';
 import { caroselloDaRisposta, conTempoMassimo, testoCarosello } from "@/lib/carouselText";
 import { messaggioErrore } from "@/lib/errors";
 import { stimaTempi } from "@/lib/brand/postCaroselli";
@@ -89,22 +91,22 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       // expand-topic: generate-content li segue invece di sceglierli lui.
       // temaRichiesto: quello che ha scritto lo studio, anche quando il topic
       // della variante è l'angolo trovato da expand-topic (avvisi, tema foto).
+      // Le varianti sono una generazione sola nella coda della scheda: partono
+      // insieme; un'altra generazione aspetta che finiscano. Il tempo massimo
+      // conta dal momento in cui ognuna parte (src/lib/invocaFunzione.ts).
+      const gruppoPost = nuovoGruppo('post');
       const promises = topicsForGeneration.map((specificTopic, i) =>
-        conTempoMassimo(
-          supabase.functions.invoke('generate-content', {
-            body: {
-              topic: specificTopic,
-              temaRichiesto: formData.description,
-              postType: formData.postType,
-              numSlides: formData.numSlides,
-              brandId: activeBrandId,
-              formato: ideas[i]?.formato,
-              angolo: ideas[i]?.focus,
-            }
-          }),
-          TESTO_MAX_MS,
-          TROPPO_LENTO,
-        )
+        invocaFunzione('generate-content', {
+          body: {
+            topic: specificTopic,
+            temaRichiesto: formData.description,
+            postType: formData.postType,
+            numSlides: formData.numSlides,
+            brandId: activeBrandId,
+            formato: ideas[i]?.formato,
+            angolo: ideas[i]?.focus,
+          }
+        }, { gruppo: gruppoPost, nome: 'Post', tempoMassimoMs: TESTO_MAX_MS, messaggioTempo: TROPPO_LENTO })
       );
 
       const settled = await Promise.allSettled(promises);
