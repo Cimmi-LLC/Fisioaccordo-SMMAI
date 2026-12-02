@@ -76,3 +76,54 @@ describe('kitPulito', () => {
     expect(vuote.profilo.cta_suggerite).toEqual(CTA_DI_RISERVA);
   });
 });
+
+// Revisione v5 (02/12/2026): la proposta tagliava senza ricucire, e due voci
+// passavano senza giallo.
+describe('kitPulito, revisione v5', () => {
+  const mission = 'Offrire una fisioterapia altamente specializzata e aggiornata, mirata alla risoluzione definitiva della cervicalgia, le vertigini e problematiche correlate, migliorando la qualità della vita dei pazienti.';
+
+  it('la proposta veloce di un testo non lascia pezzi di elenco dopo il taglio', () => {
+    const p = propostaSenzaPromessa(mission, 'mission');
+    expect(p).toBe('Offrire una fisioterapia altamente specializzata e aggiornata.');
+    expect(p).not.toMatch(/le vertigini e problematiche correlate/);
+  });
+
+  it('dopo due punti la frase che segue resta, se è pulita', () => {
+    expect(propostaSenzaPromessa('Il tuo dolore sparirà per sempre: lavoriamo con esercizi e terapia manuale.', 'descrizione'))
+      .toBe('Lavoriamo con esercizi e terapia manuale.');
+  });
+
+  it('segna i vanti che il paziente non può verificare', () => {
+    expect(motiviPromessa('Elevato numero di recensioni positive', 'vantaggi_competitivi').join(' ')).toMatch(/vanto/);
+    expect(motiviPromessa('Pazienti sempre soddisfatti', 'vantaggi_competitivi').length).toBeGreaterThan(0);
+    expect(motiviPromessa('Il miglior centro della zona', 'descrizione').length).toBeGreaterThan(0);
+    // Un fatto con numero e fonte va bene; «miglioramento» non è «il migliore».
+    expect(motiviPromessa('120 recensioni su Google', 'vantaggi_competitivi')).toEqual([]);
+    expect(motiviPromessa('Esercizi per il miglioramento della postura', 'temi_chiave')).toEqual([]);
+    expect(propostaSenzaPromessa('Elevato numero di recensioni positive', 'vantaggi_competitivi')).toBe('');
+  });
+
+  it('segna l\'efficacia promessa e ricuce il tema invece di tagliarlo', () => {
+    const tema = 'Terapia manuale: come funziona e perché è efficace per il tuo benessere';
+    expect(motiviPromessa(tema, 'temi_chiave').join(' ')).toMatch(/efficacia/);
+    expect(propostaSenzaPromessa(tema, 'temi_chiave')).toBe('Terapia manuale: come funziona e quando si usa');
+  });
+
+  it('il Kit del test v5 ha le tre voci gialle e la pulizia le sistema', () => {
+    const kit = {
+      mission,
+      vantaggi_competitivi: ['Specializzazione in cervicale e vertigini', 'Elevato numero di recensioni positive'],
+      temi_chiave: ['Terapia manuale: come funziona e perché è efficace per il tuo benessere', 'Postura al lavoro'],
+    };
+    const voci = frasiDaRiscrivere(kit, { sanitario: true }).map((v) => `${v.campo}|${v.frase}`);
+    expect(voci).toEqual([
+      `mission|${mission}`,
+      'vantaggi_competitivi|Elevato numero di recensioni positive',
+      'temi_chiave|Terapia manuale: come funziona e perché è efficace per il tuo benessere',
+    ]);
+    const { profilo } = kitSenzaPromesse(kit, { sanitario: true });
+    expect(profilo.mission).toBe('Offrire una fisioterapia altamente specializzata e aggiornata.');
+    expect(profilo.vantaggi_competitivi).toEqual(['Specializzazione in cervicale e vertigini']);
+    expect(profilo.temi_chiave).toEqual(['Terapia manuale: come funziona e quando si usa', 'Postura al lavoro']);
+  });
+});

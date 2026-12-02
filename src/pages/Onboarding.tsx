@@ -208,7 +208,7 @@ const Onboarding = () => {
     try {
       new URL(trimmedUrl.startsWith('http') ? trimmedUrl : 'https://' + trimmedUrl);
     } catch {
-      toast({ title: 'URL non valido', description: 'Inserisci un URL valido (es. https://www.tuostudio.it)', variant: 'destructive' });
+      toast({ title: 'Indirizzo non valido', description: 'Scrivi l\'indirizzo completo del sito, per esempio https://www.tuostudio.it', variant: 'destructive' });
       return;
     }
 
@@ -225,12 +225,13 @@ const Onboarding = () => {
         const errorMessages: Record<string, string> = {
           unreachable: 'Non riusciamo a raggiungere questo sito. Controlla l\'indirizzo.',
           timeout: 'Il sito non ha risposto in tempo. Riprova.',
-          empty: 'Il sito contiene pochissimo testo.',
-          invalid_url: 'L\'URL inserito non è valido.',
+          empty: 'Il sito ha pochissimo testo da leggere: compila i campi a mano o prova con il profilo Instagram.',
+          invalid_url: 'L\'indirizzo del sito non è valido: controllalo e riprova.',
+          url_required: 'Scrivi l\'indirizzo del sito e riprova.',
         };
         toast({
           title: 'Problema con il sito',
-          description: errorMessages[scrapeData?.error] || 'Errore nello scraping. Puoi compilare manualmente.',
+          description: errorMessages[scrapeData?.error] || 'Non riesco a leggere il sito adesso. Riprova tra poco o compila manualmente.',
           variant: 'destructive',
         });
         setStep(0);
@@ -260,9 +261,9 @@ const Onboarding = () => {
       if (scrapeErr || !scrapeData?.success) {
         const errorMessages: Record<string, string> = {
           not_found: `Non trovo il profilo @${handle}. Controlla che sia scritto preciso, con punti e trattini bassi.`,
-          private: `Il profilo @${handle} e privato: rendilo pubblico o compila a mano.`,
+          private: `Il profilo @${handle} è privato: rendilo pubblico o compila a mano.`,
           rate_limited: 'Troppe letture in poco tempo. Riprova tra un\'ora o compila a mano.',
-          invalid_handle: 'Il nome del profilo non e valido.',
+          invalid_handle: 'Il nome del profilo non è valido: scrivilo come compare su Instagram, senza spazi.',
         };
         toast({
           title: 'Problema con Instagram',
@@ -899,7 +900,7 @@ const Onboarding = () => {
                 label="Call to action suggerite"
                 tags={brand.cta_suggerite}
                 onChange={c => setBrand({ ...brand, cta_suggerite: c })}
-                placeholder="Es. Prenota una visita gratuita"
+                placeholder="Es. Prenota una valutazione"
               />
             </div>
 

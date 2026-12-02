@@ -198,7 +198,7 @@ export function useGenesis(brandId: string | null) {
       for (const id of candidateIds) {
         await approveTemplate(supabase as any, id);
       }
-      toast({ title: 'Template approvato', description: 'Il tuo template e pronto per generare caroselli.' });
+      toast({ title: 'Template approvato', description: 'Il tuo template è pronto per generare caroselli.' });
       return true;
     } catch (e) {
       toast({ title: 'Approvazione non riuscita', description: messaggioErrore(e), variant: 'destructive' });

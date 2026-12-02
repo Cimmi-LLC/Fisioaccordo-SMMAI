@@ -42,7 +42,7 @@ const UploadStep: React.FC<UploadStepProps> = ({ busy, progress, existingLogoUrl
         </h2>
         <p className="text-[13px]" style={{ color: 'var(--ink3)' }}>
           {existingLogoUrl
-            ? `Uso il logo gia salvato nel tuo brand. I post esistenti aiutano l'AI a capire il tuo stile (fino a ${MAX_POSTS}).`
+            ? `Uso il logo già salvato nel tuo brand. I post esistenti aiutano l'AI a capire il tuo stile (fino a ${MAX_POSTS}).`
             : `Per progettare il template serve il logo. I post esistenti aiutano l'AI a capire il tuo stile (fino a ${MAX_POSTS}). Non hai il logo adesso? Salta e lo aggiungi dopo.`}
         </p>
       </div>
@@ -150,8 +150,8 @@ const UploadStep: React.FC<UploadStepProps> = ({ busy, progress, existingLogoUrl
           className="rounded-xl p-3 text-[11px]"
           style={{ backgroundColor: 'rgba(245,158,11,0.08)', color: 'var(--ink2)' }}
         >
-          Senza post l'AI progettera il template partendo da logo, colori e descrizione del tuo brand.
-          Funziona, ma con 2 o 3 post il risultato somiglia molto di piu al tuo stile reale.
+          Senza post l'AI progetterà il template partendo da logo, colori e descrizione del tuo brand.
+          Funziona, ma con 2 o 3 post il risultato somiglia molto di più al tuo stile reale.
         </div>
       )}
 

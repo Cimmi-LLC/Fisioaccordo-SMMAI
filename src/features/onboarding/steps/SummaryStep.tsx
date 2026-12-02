@@ -44,7 +44,7 @@ const SummaryStep: React.FC<SummaryStepProps> = ({ busy, genome, candidates, sel
           Il tuo sistema visivo
         </h2>
         <p className="text-[13px]" style={{ color: 'var(--ink3)' }}>
-          Questo template diventera la base di TUTTI i tuoi caroselli. Una volta confermato e definitivo.
+          Questo template diventerà la base di TUTTI i tuoi caroselli. Una volta confermato è definitivo.
         </p>
       </div>
 

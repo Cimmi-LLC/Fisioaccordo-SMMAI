@@ -9,6 +9,16 @@
 //   prima di arrivare al Kit;
 // - nel Kit già salvato si segnano in giallo con la proposta pronta.
 //
+// Revisione v5 (02/12/2026): «la proposta taglia la frase e non la ricuce»
+// (Mission proposta «Offrire una fisioterapia altamente specializzata e
+// aggiornata, le vertigini e problematiche correlate, migliorando…») e non
+// erano segnalati il vantaggio «Elevato numero di recensioni positive» e il
+// tema «Terapia manuale: come funziona e perché è efficace per il tuo
+// benessere». Ora: i vanti che il paziente non può verificare e l'efficacia
+// promessa sono gialli; la proposta veloce di un testo tiene solo pezzi interi
+// (mai il resto di un elenco dopo il pezzo tolto); nel Kit la frase intera la
+// riscrive il modello e si rilegge qui prima di mostrarla (kitRiscrittura.ts).
+//
 // File PURO, specchiato in supabase/functions/_shared/brand/kitPulito.ts.
 
 import { claimSanitari } from './metodoCopy.ts';
@@ -37,11 +47,36 @@ export const TEMA_AL_POSTO_DEGLI_ESITI = 'Cosa succede durante la prima visita';
 // Temi che portano a raccontare esiti dei pazienti: in un post diventano promesse.
 const TEMI_ESITI = /\bstori[ae]\s+di\s+successo\b|\bcas[oi]\s+di\s+successo\b|\bprima\s+e\s+dopo\b|\bprima\s*\/\s*dopo\b|\bbefore\s*(?:and|&|\/)?\s*after\b|\btestimonianz\p{L}*|\brisultati\s+(?:dei|delle|ottenuti|raggiunti)\b|\bpazienti\s+guarit\p{L}*|\btrasformazion\p{L}*\s+dei\s+pazienti\b/iu;
 
+// Vanti che il paziente non può verificare: recensioni «positive» senza un
+// numero e una fonte, pazienti soddisfatti, «il migliore», «leader».
+const VANTI = /\belevat\p{L}*\s+numero\s+di\s+(?:recensioni|pazienti|clienti)(?:\s+(?:positiv|eccellent|ottim|soddisfatt)\p{L}*)?|\b(?:tantissim\p{L}*|moltissim\p{L}*|numeros\p{L}*|centinaia\s+di|migliaia\s+di)\s+(?:recensioni|pazienti|clienti)|\brecensioni\s+(?:tutte\s+|molto\s+)?(?:positiv\p{L}*|eccellent\p{L}*|ottim\p{L}*|entusiast\p{L}*|a\s+(?:5|cinque)\s+stelle)|\b(?:pazienti|clienti)\s+(?:sempre\s+|tutti\s+)?(?:soddisfatt|felic|content|entusiast)\p{L}*|\b(?:il|lo|la|i|gli|le)\s+miglior[ei]?(?![\p{L}])|\bnumero\s+(?:uno|1)(?![\p{L}\p{N}])|\bleader(?![\p{L}])|\beccellenza(?![\p{L}])/iu;
+
+// Efficacia promessa: «perché è efficace», «un trattamento efficace».
+const EFFICACIA = /\befficac\p{L}*|\bfunzion(?:a|ano)\s+davvero(?![\p{L}])/iu;
+
+// Riscritture fisse che salvano la frase intera invece di tagliarla:
+// «come funziona e perché è efficace per il tuo benessere» → «come funziona e
+// quando si usa».
+const RICUCITURE: [RegExp, string][] = [
+  [/\bperch[ée]\s+(?:è|e'|sono)\s+(?:così\s+|davvero\s+|molto\s+|tanto\s+)?efficac\p{L}*(?:\s+(?:per|nel|nella|nei|nelle|contro|sul|sulla|sui)\s+[^,.;:!?]*)?/iu, 'quando si usa'],
+];
+
+/** La frase con le riscritture fisse (vuota se nessuna si applica). */
+function ricucita(frase: string): string {
+  let r = frase;
+  for (const [re, con] of RICUCITURE) r = r.replace(re, con);
+  return r === frase ? '' : r.replace(/[ \t]{2,}/g, ' ').trim();
+}
+
 /** Perché la frase va riscritta; vuoto se va bene. */
 export function motiviPromessa(frase: string, campo?: CampoKit): string[] {
   const t = String(frase || '');
   const motivi = claimSanitari(t).map((c) => `${c.cosa} («${c.frase}»)`);
   if (promozioniSanitarie(t).length > 0) motivi.push('messaggio promozionale (prezzo, sconto, gratis o scadenza)');
+  const vanto = t.match(VANTI);
+  if (vanto) motivi.push(`vanto che il paziente non può verificare («${vanto[0].trim()}»): se è vero, scrivi il numero e dove si legge`);
+  const efficacia = t.match(EFFICACIA);
+  if (efficacia) motivi.push(`efficacia promessa («${efficacia[0].trim()}»)`);
   if (campo === 'temi_chiave') {
     const m = t.match(TEMI_ESITI);
     if (m) motivi.push(`porta a raccontare esiti dei pazienti («${m[0].trim()}»)`);
@@ -64,21 +99,45 @@ const CODA = /\s+(?=(?:per|con|così\s+da|in\s+modo\s+da|grazie\s+a|fino\s+a|che
 /**
  * La frase senza la parte che promette, se ne resta abbastanza; stringa vuota
  * se non si salva niente (la proposta è togliere la voce).
+ *
+ * Nei testi (descrizione, mission, identità) si tengono solo pezzi interi: dopo
+ * un pezzo tolto, i pezzi attaccati con la virgola sono il resto dello stesso
+ * elenco e cadono anche loro, altrimenti la frase resta zoppa (revisione v5).
  */
 export function propostaSenzaPromessa(frase: string, campo: CampoKit, opz: { persona?: string } = {}): string {
   const t = String(frase || '').trim();
   if (!t) return '';
   if (campo === 'temi_chiave' && TEMI_ESITI.test(t)) return TEMA_AL_POSTO_DEGLI_ESITI;
-  const fine = /[.!?]$/.test(t) && CAMPI_TESTO.includes(campo) ? t.slice(-1) : '';
-  const corpo = fine ? t.slice(0, -1) : t;
-  const pezzi = corpo.split(/\s*[:;–—]\s*|\s+-\s+|,\s+/u).map((s) => s.trim()).filter(Boolean);
-  const tenuti: string[] = [];
-  for (const p of pezzi) {
-    if (motiviPromessa(p, campo).length === 0) { tenuti.push(p); continue; }
-    const testa = p.split(CODA)[0].trim();
-    if (testa !== p && contaParole(testa) >= 2 && motiviPromessa(testa, campo).length === 0) tenuti.push(testa);
+  const intera = ricucita(t);
+  if (intera && motiviPromessa(intera, campo).length === 0) {
+    const r = maiuscola(intera);
+    return campo === 'cta_suggerite' && opz.persona === 'io' ? alSingolare(r) : r;
   }
-  let r = tenuti.join(', ').trim();
+  const testo = CAMPI_TESTO.includes(campo);
+  const fine = /[.!?]$/.test(t) && testo ? t.slice(-1) : '';
+  const corpo = fine ? t.slice(0, -1) : t;
+  // [pezzo, separatore, pezzo, separatore, …]
+  const parti = corpo.split(/(\s*[:;–—]\s*|\s+-\s+|,\s+)/u);
+  let r = '';
+  let restoDiElenco = false;
+  for (let i = 0; i < parti.length; i += 2) {
+    const p = (parti[i] || '').trim();
+    const sep = i > 0 ? parti[i - 1] : '';
+    const virgola = sep.trim() === ',';
+    if (!virgola) restoDiElenco = false;
+    if (!p) continue;
+    if (testo && restoDiElenco && virgola) continue;
+    let tenuto = '';
+    if (motiviPromessa(p, campo).length === 0) tenuto = p;
+    else {
+      const testa = p.split(CODA)[0].trim();
+      if (testa !== p && contaParole(testa) >= 2 && motiviPromessa(testa, campo).length === 0) tenuto = testa;
+      restoDiElenco = true;
+    }
+    if (!tenuto) continue;
+    r += r ? (testo ? sep : ', ') + tenuto : tenuto;
+  }
+  r = r.trim();
   if (r && motiviPromessa(r, campo).length > 0) r = '';
   if (!r && campo === 'cta_suggerite') r = CTA_DI_RISERVA[0];
   if (!r) return '';

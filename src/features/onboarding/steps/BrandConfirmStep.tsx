@@ -34,7 +34,7 @@ const BrandConfirmStep: React.FC<BrandConfirmStepProps> = ({
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-xl font-black mb-1" style={{ color: 'var(--ink)' }}>
-          Conferma l'identita del brand
+          Conferma l'identità del brand
         </h2>
         <p className="text-[13px]" style={{ color: 'var(--ink3)' }}>
           Palette estratta dai tuoi materiali. Correggi quello che vuoi.
@@ -84,8 +84,8 @@ const BrandConfirmStep: React.FC<BrandConfirmStepProps> = ({
             <div className="flex items-start gap-2 p-3 rounded-xl mb-3" style={{ backgroundColor: 'rgba(245,158,11,0.08)' }}>
               <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" style={{ color: '#b45309' }} />
               <p className="text-[11px]" style={{ color: 'var(--ink2)' }}>
-                L'AI ha poche informazioni sul tuo stile: il risultato sara piu generico.
-                Puoi comunque continuare, o tornare indietro e caricare piu post.
+                L'AI ha poche informazioni sul tuo stile: il risultato sarà più generico.
+                Puoi comunque continuare, o tornare indietro e caricare più post.
               </p>
             </div>
           )}

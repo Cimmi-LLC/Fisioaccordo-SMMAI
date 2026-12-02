@@ -95,7 +95,7 @@ const ImageModelCard: React.FC = () => {
             <li>5 storie con immagine: <strong>{costoStimato(value, 5).testo}</strong></li>
           </ul>
           <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)' }}>
-            Il saldo dei crediti e il consumo di ogni generazione non sono ancora visibili qui: arriveranno con il conteggio dei crediti.
+            Il saldo dei crediti arriverà con il conteggio dei crediti: per ora qui vedi il costo stimato di ogni generazione.
           </p>
         </div>
         <div className="space-y-2" role="radiogroup" aria-label="Generatore di immagini">
