@@ -1,15 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
-import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, RefreshCw, Upload } from 'lucide-react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import PublishVideoDialog from '@/components/social/PublishVideoDialog';
 import ReelScriptPreview from '@/components/reel/ReelScriptPreview';
+import { righeDelloScript } from '@/components/reel/semaforoReel';
+import { useControlloSemaforo } from '@/components/semaforo/Semaforo';
 import { useReelScript, type FaseReel } from '@/hooks/useReelScript';
-import { stimaTempoLotto } from '@/lib/brand/copioneReel';
+import { scriptDaTesto, stimaTempoLotto, testoDelloScript } from '@/lib/brand/copioneReel';
+import type { RigaSemaforo } from '@/lib/brand/semaforo';
 import type { ReelScript } from '@/types/reel';
 
 const QTY_OPTIONS = [1, 2, 5, 10] as const;
@@ -24,8 +27,8 @@ function testoFase(fase: FaseReel, done: number, total: number): string {
 
 /** Caption dello script + hashtag, con gli a capo veri (l'AI a volte scrive «\\n»). */
 function captionDaScript(s: ReelScript): string {
-  const testo = s.caption_instagram.split('\\n').join('\n').trim();
-  const hashtag = s.hashtag_suggeriti.map((h) => '#' + h.replace('#', '')).join(' ');
+  const testo = String(s.caption_instagram || '').split('\\n').join('\n').trim();
+  const hashtag = (s.hashtag_suggeriti || []).map((h) => '#' + h.replace('#', '')).join(' ');
   return hashtag ? `${testo}\n\n${hashtag}` : testo;
 }
 
@@ -37,11 +40,33 @@ const ReelPage = () => {
   const [durata, setDurata] = useState<30 | 45 | 60>(45);
   const [activeIndex, setActiveIndex] = useState(0);
   const {
-    scripts, generating, progress, fase, avvisi, domandaTema, confermaTema, annullaTema,
-    generateScripts, copyScript, copyCaption,
+    scripts, generating, progress, fase, avvisi, errore, tema, ultimi, activeBrand, activeBrandId, aggiornaScript,
+    domandaTema, confermaTema, annullaTema, generateScripts, copyScript, copyCaption,
   } = useReelScript();
   const [publishOpen, setPublishOpen] = useState(false);
   const activeScript = scripts[activeIndex];
+  const { controlla, dialogo } = useControlloSemaforo();
+
+  // Il semaforo dello script mostrato, ricalcolato a ogni correzione.
+  const righeDi = useCallback((i: number): RigaSemaforo[] => {
+    const s = scripts[i];
+    return s ? righeDelloScript(s, activeBrand, { tema, ultimi }) : [];
+  }, [scripts, activeBrand, tema, ultimi]);
+  const righeAttive = useMemo(() => righeDi(activeIndex), [righeDi, activeIndex]);
+
+  // Una frase usata o riscritta dal semaforo torna al suo posto nello script.
+  const cambiaTesto = useCallback((nuovo: string) => {
+    const s = scripts[activeIndex];
+    const corretto = s ? scriptDaTesto(s, nuovo) : null;
+    if (corretto) aggiornaScript(activeIndex, corretto);
+  }, [scripts, activeIndex, aggiornaScript]);
+
+  // Copia e Pubblica passano dal semaforo: tutto verde parte subito, con del
+  // giallo si apre il riepilogo con «Rivedi» e «Procedi lo stesso».
+  const apriPubblica = () => {
+    if (!activeScript) { setPublishOpen(true); return; }
+    controlla('pubblicare', () => righeDi(activeIndex), () => setPublishOpen(true));
+  };
 
   const handleGenerate = () => {
     if (topic.trim()) generateScripts(topic.trim(), qty, durata);
@@ -80,7 +105,7 @@ const ReelPage = () => {
         </h1>
         {/* Il video registrato dal copione va su Instagram, YouTube Shorts e TikTok da qui */}
         <button
-          onClick={() => setPublishOpen(true)}
+          onClick={apriPubblica}
           className="flex items-center gap-2 text-[11px] font-black uppercase px-4 py-2.5 rounded-xl"
           style={{ border: '1px solid var(--rosa)', color: 'var(--rosa)', backgroundColor: 'transparent', letterSpacing: '0.5px' }}
         >
@@ -179,10 +204,12 @@ const ReelPage = () => {
                   );
                 })}
               </div>
-              {/* Sempre presente, con l'altezza di due righe: scegliendo 2 script la pagina non salta più. */}
-              <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)', minHeight: 34 }} aria-live="polite">
+              {/* Sempre presente e con l'altezza fissa di tre righe: scegliendo 2
+                  script il testo andava a capo una volta in più e spostava il
+                  tasto Genera (revisione v4, «salti di pagina»). */}
+              <p className="text-[11px] mt-1.5 overflow-hidden" style={{ color: 'var(--ink3)', lineHeight: '16px', height: 48 }} aria-live="polite">
                 {qty > 1
-                  ? `Prima scelgo ${qty} angoli diversi (gancio, gesto da provare e chiusura), poi scrivo uno script per angolo. Tempo: ${stimaTempoLotto(qty)}.`
+                  ? `Prima scelgo ${qty} angoli diversi, poi scrivo uno script per angolo. Tempo: ${stimaTempoLotto(qty)}.`
                   : `Uno script con gancio a domanda. Tempo: ${stimaTempoLotto(1)}.`}
               </p>
             </div>
@@ -308,11 +335,34 @@ const ReelPage = () => {
                 script={scripts[activeIndex]}
                 generating={false}
                 onRegenerate={handleGenerate}
-                onCopyScript={() => copyScript(activeIndex)}
-                onCopyCaption={() => copyCaption(activeIndex)}
-                onPublish={() => setPublishOpen(true)}
+                onCopyScript={() => controlla('copiare', () => righeDi(activeIndex), () => copyScript(activeIndex))}
+                onCopyCaption={() => controlla('copiare', () => righeDi(activeIndex), () => copyCaption(activeIndex))}
+                onPublish={apriPubblica}
+                semaforo={{ righe: righeAttive, testo: activeScript ? testoDelloScript(activeScript) : '', onCambiaTesto: cambiaTesto, brandId: activeBrandId }}
               />
             </>
+          ) : errore ? (
+            // L'errore resta qui finché non si riprova: prima stava solo in un
+            // toast di pochi secondi e la pagina tornava vuota (revisione v5).
+            <Card className="panel-card">
+              <CardContent style={{ padding: '24px' }}>
+                <div role="alert" className="py-8 text-center">
+                  <AlertTriangle className="h-8 w-8 mx-auto mb-3" style={{ color: '#B45309' }} aria-hidden="true" />
+                  <p className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>Lo script non è uscito</p>
+                  <p className="text-[12px] mt-1" style={{ color: 'var(--ink2)' }}>{errore}</p>
+                  {topic.trim() && (
+                    <button
+                      type="button"
+                      onClick={handleGenerate}
+                      className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-bold px-4 py-2 rounded-lg"
+                      style={{ border: '1px solid var(--rosa)', color: 'var(--rosa)', background: 'transparent', cursor: 'pointer' }}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Riprova
+                    </button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
           ) : (
             <Card className="panel-card">
               <CardContent style={{ padding: '24px' }}>
@@ -327,13 +377,15 @@ const ReelPage = () => {
           )}
         </div>
       </div>
+      {dialogo}
       <AlertDialog open={!!domandaTema} onOpenChange={(o) => { if (!o) annullaTema(); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Il tema c'entra col tuo lavoro?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {domandaTema?.motivo === 'altra_professione' ? 'Il tema è di un\'altra professione' : 'Il tema c\'entra col tuo lavoro?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {domandaTema?.messaggio || 'Questo tema non sembra legato al tuo lavoro: vuoi generarlo lo stesso?'}
-              {domandaTema?.topic ? ` Tema: «${domandaTema.topic}».` : ''}
+              {domandaTema?.messaggio || `«${domandaTema?.topic || ''}» non sembra legato al tuo lavoro: vuoi generarlo lo stesso?`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

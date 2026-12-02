@@ -133,13 +133,17 @@ describe('hashtag di nicchia', () => {
       ['#peggiorano', '#perfetta', '#salute', '#benessere', '#postura', '#cervicale', '#malditesta', '#terapiamanuale', '#fisioterapia'],
       { kit, tema: 'Perché i mal di testa peggiorano la mattina', coseDaNonDire: ['postura'], sanitario: true },
     );
-    expect(hashtag).toEqual(['cervicale', 'malditesta', 'terapiamanuale', 'fisioterapia']);
+    // I quattro buoni restano nell'ordine; v5: sotto i cinque si riempie dal Kit.
+    expect(hashtag.slice(0, 4)).toEqual(['cervicale', 'malditesta', 'terapiamanuale', 'fisioterapia']);
+    expect(hashtag).toHaveLength(5);
     expect(tolti).toEqual(expect.arrayContaining(['peggiorano', 'perfetta', 'salute', 'benessere', 'postura']));
   });
 
-  it('#salute resta se il Kit la nomina', () => {
-    const { hashtag } = hashtagDiNicchia(['#salute', '#cervicale', '#fisioterapia'], { kit: [...kit, 'Salute della donna'], tema: 'collo' });
-    expect(hashtag).toContain('salute');
+  it('revisione v5: #salute esce anche se il Kit la nomina, il composto del Kit resta', () => {
+    const { hashtag, tolti } = hashtagDiNicchia(['#salute', '#salutedelladonna', '#cervicale', '#fisioterapia'], { kit: [...kit, 'Salute della donna'], tema: 'collo' });
+    expect(hashtag).not.toContain('salute');
+    expect(hashtag).toContain('salutedelladonna');
+    expect(tolti).toContain('salute');
   });
 
   it('con meno di tre hashtag si riempie dall\'elenco di nicchia', () => {
