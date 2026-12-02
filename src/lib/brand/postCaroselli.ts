@@ -9,7 +9,8 @@
 // File PURO, specchiato byte per byte in
 // supabase/functions/_shared/brand/postCaroselli.ts (vedi mirrorSync.test).
 
-import { alSingolare, type ContenutoPrecedente } from './semaforo.ts';
+import { claimSanitari } from './metodoCopy.ts';
+import { alSingolare, applicaVoce, calendarioPerPrompt, formuleDaVenditore, giorniSbagliati, promozioniSanitarie, toccaFarmaci, FRASE_MEDICO_FARMACI, type ContenutoPrecedente } from './semaforo.ts';
 
 function senzaAccenti(s: string): string {
   return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it');
@@ -36,18 +37,28 @@ export function eAvvisoDiServizio(tema: string): boolean {
   return DATE.test(t) && /\b(?:studio|ambulatorio|centro|prenot\p{L}*|apert\p{L}*)\b/iu.test(t);
 }
 
-/** Blocco per il prompt quando il tema è un avviso di servizio. */
-export function regolaAvvisoServizio(): string {
+/**
+ * Blocco per il prompt quando il tema è un avviso di servizio. Con `oggi` si
+ * aggiunge il calendario: il giorno della settimana si prende da lì o non si
+ * scrive (revisione v5, 02/12/2026: «martedì 7 gennaio», che nel 2027 è
+ * giovedì, e una data di riapertura che nessuno aveva dato).
+ */
+export function regolaAvvisoServizio(oggi?: Date): string {
   return `=== QUESTO È UN AVVISO DI SERVIZIO, NON UN POST DI CONTENUTO ===
 Chi pubblica deve informare i suoi pazienti. Scrivi solo:
 1. cosa succede, con le date ESATTE come sono scritte nella richiesta (giorni e mesi uguali, l'anno solo se è quello giusto);
 2. cosa cambia per chi legge (visite, sedute, prenotazioni);
 3. come contattare lo studio o prenotare, con le azioni approvate dal brand e i fatti dello studio.
+- Le date vanno SULL'IMMAGINE: nella copertina il titolo dice l'avviso e il sottotitolo le date («Dal 24 dicembre al 6 gennaio»). Non lasciarle solo nella caption.
+- Nessuna data che la richiesta non dà: niente data di riapertura, di ritorno o di ripresa se la richiesta non la scrive.
+- Il giorno della settimana (lunedì, martedì…) scrivilo solo se lo prendi dal calendario qui sotto; nel dubbio non scriverlo.
+- Un fatto dello studio vale solo per la cosa a cui si riferisce: la durata della prima visita non è la durata di ogni appuntamento, l'orario del sabato non è quello di tutti i giorni.
 - Rispondi a tutte le domande della richiesta (es. «come prenotare»).
 - Niente contrarian take, niente consigli di salute, niente vendita.
 - Niente urgenza o scarsità che il brand non ha scritto («non farti trovare impreparato», «posti limitati», «agenda già piena», «affrettati»).
 - Niente fatti sull'agenda (posti liberi, liste d'attesa, giorni già pieni) che non stanno nei fatti dello studio.
-- Tono sereno e cortese, frasi brevi. Nel brief scrivi "formato": "avviso".`;
+- Tono sereno e cortese, frasi brevi. Nel brief scrivi "formato": "avviso".${oggi ? `
+Calendario (giorno della settimana giusto): ${calendarioPerPrompt(oggi, 75)}` : ''}`;
 }
 
 // ── Parola chiave della CTA ─────────────────────────────────────────
@@ -449,16 +460,237 @@ export function copertinaTroppoLunga(titolo: unknown): boolean {
 // ── Tempi ───────────────────────────────────────────────────────────
 
 /**
- * Tempi stimati sul numero di post e di slide scelti (misure del 27/11/2026:
- * il testo di 4 post arriva fra 60 e 127 secondi, le slide 40-60 secondi
- * l'una, una dopo l'altra; i caroselli di varianti diverse vanno insieme).
+ * Tempi stimati sul numero di post e di slide scelti. Testo: misure del
+ * 27/11/2026 (4 post fra 60 e 127 secondi). Slide: misure di produced_carousels
+ * dall'01/12/2026, quando le disegna il server: 5 slide in 8-27 secondi, 10
+ * slide in 33, 1 slide in 2-7 (revisione v4: «tempi reali»). I 150 secondi
+ * del 27/11 erano il giorno del database fermo, non il tempo normale.
  */
 export function stimaTempi(post: number, slide: number): { testo: [number, number]; slide: [number, number]; frase: string } {
   const n = Math.max(1, Math.min(4, Math.round(post) || 1));
   const s = Math.max(1, Math.min(10, Math.round(slide) || 1));
   const testoS: [number, number] = [30 + 10 * (n - 1), 90 + 12 * (n - 1)];
-  const slideS: [number, number] = [40 * s, 60 * s];
-  const sec = (x: number) => (x < 90 ? `${x} secondi` : `${Math.round(x / 60)} minut${Math.round(x / 60) === 1 ? 'o' : 'i'}`);
-  const frase = `Il testo arriva in ${sec(testoS[0])}-${sec(testoS[1])}; poi le slide grafiche, circa ${sec(slideS[0])}-${sec(slideS[1])}${n > 1 ? ' per ogni post (i post vanno avanti insieme)' : ''}. Le slide le prepara il server: puoi anche chiudere la pagina e ritrovarle in «Caroselli prodotti».`;
+  const slideS: [number, number] = [Math.max(5, 2 * s), 10 + 4 * s];
+  const frase = `Il testo arriva in ${intervalloTempo(testoS)}; poi le slide grafiche, circa ${intervalloTempo(slideS)}${n > 1 ? ' per ogni post (i post vanno avanti insieme)' : ''}. Le slide le prepara il server: puoi anche chiudere la pagina e ritrovarle in «Caroselli prodotti».`;
   return { testo: testoS, slide: slideS, frase };
+}
+
+/** «10-30 secondi», «30 secondi-2 minuti», «2-3 minuti». */
+export function intervalloTempo([a, b]: [number, number]): string {
+  const min = (x: number) => Math.max(1, Math.round(x / 60));
+  if (b < 90) return `${a}-${b} secondi`;
+  if (a < 90) return `${a} secondi-${min(b)} ${min(b) === 1 ? 'minuto' : 'minuti'}`;
+  return min(a) === min(b) ? `circa ${min(a)} ${min(a) === 1 ? 'minuto' : 'minuti'}` : `${min(a)}-${min(b)} minuti`;
+}
+
+
+// ── Revisione v5 (02/12/2026), sezione «Post e caroselli» ───────────
+//
+// Regole decise in codice dopo la stesura, così le cose segnate non escono
+// mai: date dell'avviso sull'immagine, giorno della settimana giusto,
+// copertina senza promesse («Risolvi il dolore al collo o lo nascondi?»),
+// formule da venditore, frase fissa sui farmaci, foto di copertina che non si
+// ripete, testo salvato in Archivio dal server.
+
+const MESI_AVVISO = '(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)';
+const GIORNI_AVVISO = '(?:luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)';
+const DAL = String.raw`(?:dal(?:l['’]|\s+)|da\s+)`;
+const AL = String.raw`(?:al(?:l['’]|\s+)|fino\s+al(?:l['’]|\s+)|a\s+)`;
+const GIORNO = String.raw`(?:${GIORNI_AVVISO}\s+)?\d{1,2}`;
+
+/**
+ * Le date della richiesta come vanno sull'immagine dell'avviso: «Lo studio
+ * resta chiuso dal 24 dicembre al 6 gennaio» → «dal 24 dicembre al 6
+ * gennaio». Stringa vuota se la richiesta non ha date.
+ */
+export function dateDellAvviso(richiesta: string): string {
+  const t = String(richiesta || '').replace(/\s+/g, ' ');
+  const intervallo = new RegExp(String.raw`(?:^|[^\p{L}])(${DAL}${GIORNO}(?:\s+${MESI_AVVISO})?(?:\s+\d{4})?\s+${AL}${GIORNO}\s+${MESI_AVVISO}(?:\s+\d{4})?)`, 'iu');
+  const m = intervallo.exec(t);
+  if (m) return m[1].trim();
+  const singole = t.match(new RegExp(String.raw`(?:(?:il|dal(?:l['’]|\s+)?|fino\s+al(?:l['’]|\s+)?|a\s+partire\s+dal(?:l['’]|\s+)?)\s*)?${GIORNO}(?:\s*(?:,|e)\s*\d{1,2})*\s+${MESI_AVVISO}(?:\s+\d{4})?`, 'giu')) || [];
+  return singole.map((x) => x.trim()).join(', ');
+}
+
+function numeriEMesi(s: string): string[] {
+  return (senzaAccenti(s).match(new RegExp(String.raw`\d{1,2}|${MESI_AVVISO}`, 'g')) || []).map((x) => x.replace(/^0+(?=\d)/, ''));
+}
+
+/** Vero se nel testo ci sono tutti i giorni e i mesi delle date. */
+function haLeDate(testo: string, date: string): boolean {
+  const qui = new Set(numeriEMesi(testo));
+  const servono = numeriEMesi(date);
+  return servono.length > 0 && servono.every((x) => qui.has(x));
+}
+
+function maiuscola(s: string): string {
+  const t = String(s || '').trim();
+  return t ? t.charAt(0).toLocaleUpperCase('it') + t.slice(1) : t;
+}
+
+/**
+ * Avviso di servizio: le date della richiesta sull'immagine (revisione v5:
+ * «sull'immagine ci sono solo titolo e sottotitolo: le date di chiusura stanno
+ * nella caption»). Se titolo e sottotitolo della prima slide non le hanno, il
+ * sottotitolo diventa le date. Restituisce una copia.
+ */
+export function conDateSullImmagine<T extends { slides?: SlideCopia[] }>(c: T, richiesta: string): T {
+  const date = dateDellAvviso(richiesta);
+  if (!date || !Array.isArray(c.slides) || c.slides.length === 0) return c;
+  const s0 = c.slides[0];
+  const sullImmagine = [s0.hook, s0.titolo, s0.sottotitolo].map((x) => (typeof x === 'string' ? x : '')).join(' ');
+  if (haLeDate(sullImmagine, date)) return c;
+  return { ...c, slides: [{ ...s0, sottotitolo: maiuscola(date) }, ...c.slides.slice(1)] };
+}
+
+/**
+ * Giorni della settimana corretti col calendario: «martedì 7 gennaio» (nel
+ * 2027 è giovedì) diventa «giovedì 7 gennaio». Il resto del testo resta.
+ */
+export function conGiorniGiusti(testo: string, oggi: Date = new Date()): string {
+  let t = String(testo || '');
+  for (let giro = 0; giro < 5; giro += 1) {
+    const voce = giorniSbagliati(t, oggi)[0];
+    if (!voce || voce.sostituzione === undefined) break;
+    const nuovo = applicaVoce(t, voce);
+    if (nuovo === t) break;
+    t = nuovo;
+  }
+  return t;
+}
+
+// Formule da venditore che si possono sciogliere senza rompere la frase
+// (revisione v5: «Il segreto è il movimento graduato», «recupero vero»).
+// Le altre le segna il semaforo e le corregge la riscrittura.
+const FORMULE_SCIOLTE: Array<[RegExp, string]> = [
+  [/\b([Ii])l\s+segreto\s+è\s+/gu, '$1l punto è '],
+  [/\b([Ii])l\s+segreto\s+per\s+/gu, '$1l modo per '],
+  [/\brecupero\s+vero\b/giu, 'recupero'],
+  [/\bsoluzione\s+(?:definitiva|perfetta|vera)\b/giu, 'soluzione'],
+  [/\bmetodo\s+(?:rivoluzionari[oa]|infallibile)\b/giu, 'metodo'],
+];
+
+/** Toglie le formule da venditore più comuni, lasciando la frase intera. */
+export function senzaFormule(testo: string): string {
+  let t = String(testo || '');
+  for (const [re, con] of FORMULE_SCIOLTE) t = t.replace(re, con);
+  return t;
+}
+
+function promette(t: string, sanitario: boolean): boolean {
+  if (!t.trim()) return false;
+  if (sanitario && (claimSanitari(t).length > 0 || promozioniSanitarie(t).length > 0)) return true;
+  return formuleDaVenditore(t).length > 0;
+}
+
+/**
+ * La copertina non promette (revisione v5: «Risolvi il dolore al collo o lo
+ * nascondi?», la frase che un Ordine legge per prima). Se la copertina scelta
+ * ha una promessa, una promozione o una formula da venditore, si prende la
+ * prima copertina alternativa del brief che non ne ha e sta nella misura; se
+ * non ce n'è, il titolo del carosello pulito. Restituisce la copia e, se ha
+ * cambiato, la copertina tolta.
+ */
+export function copertinaSenzaPromesse<T extends { slides?: SlideCopia[]; titolo_carosello?: unknown; hook_principale?: unknown; brief?: unknown }>(
+  c: T,
+  sanitario: boolean,
+): { copia: T; tolta: string | null } {
+  if (!Array.isArray(c.slides) || c.slides.length === 0) return { copia: c, tolta: null };
+  const s0 = c.slides[0];
+  const campo: 'hook' | 'titolo' = typeof s0.hook === 'string' && s0.hook.trim() ? 'hook' : 'titolo';
+  const attuale = typeof s0[campo] === 'string' ? String(s0[campo]) : '';
+  if (!promette(attuale, sanitario)) return { copia: c, tolta: null };
+  const brief = (c.brief && typeof c.brief === 'object' ? c.brief : {}) as { copertine_alternative?: unknown };
+  const alternative = (Array.isArray(brief.copertine_alternative) ? brief.copertine_alternative : []).map((x) => (typeof x === 'string' ? x.trim() : ''));
+  const candidati = [...alternative, typeof c.titolo_carosello === 'string' ? c.titolo_carosello.trim() : ''];
+  const nuova = candidati.find((x) => x && !promette(x, sanitario) && !copertinaTroppoLunga(x));
+  if (!nuova) return { copia: c, tolta: null };
+  const slides = [{ ...s0, [campo]: nuova }, ...c.slides.slice(1)];
+  const hook = typeof c.hook_principale === 'string' && c.hook_principale.trim() === attuale.trim() ? nuova : c.hook_principale;
+  return { copia: { ...c, slides, hook_principale: hook }, tolta: attuale };
+}
+
+/**
+ * Regola per il prompt quando il tema tocca farmaci, presidi o prescrizioni
+ * (revisione v5, bloccante: «Dolore acuto al collo: farmaci o valutazione
+ * fisioterapica?»). Vuota se il tema non li tocca.
+ */
+export function regolaFarmaci(...testi: Array<string | null | undefined>): string {
+  if (!testi.some((t) => toccaFarmaci(String(t || '')))) return '';
+  return `=== FARMACI, PRESIDI E PRESCRIZIONI ===
+- Mai mettere a confronto farmaco e fisioterapia («farmaci o fisioterapia?», «la pillola nasconde il dolore», «invece degli antinfiammatori»): chi legge può avere quella terapia prescritta dal medico.
+- Spiega cosa fa il tuo lavoro, senza dire niente contro farmaci, collari, plantari o terapie prescritte; le terapie le decide il medico.
+- Nella caption c'è sempre questa frase, uguale: «${FRASE_MEDICO_FARMACI}»
+- Nessuna promessa in copertina («Risolvi…», «Elimina…», «Dimentica…»).`;
+}
+
+/** La caption con la frase fissa sul medico, se il contenuto tocca farmaci o presidi e non ce l'ha già. */
+export function captionConFraseMedico(caption: string, testoIntero: string): string {
+  const c = String(caption || '').trim();
+  if (!toccaFarmaci(testoIntero) || senzaAccenti(c).includes(senzaAccenti(FRASE_MEDICO_FARMACI))) return c;
+  if (!c) return FRASE_MEDICO_FARMACI;
+  // Prima della chiusura (l'ultimo paragrafo è la CTA).
+  const paragrafi = c.split(/\n{2,}/);
+  if (paragrafi.length > 1) return [...paragrafi.slice(0, -1), FRASE_MEDICO_FARMACI, paragrafi[paragrafi.length - 1]].join('\n\n');
+  return `${c}\n\n${FRASE_MEDICO_FARMACI}`;
+}
+
+// ── Foto di copertina che non si ripete ─────────────────────────────
+
+/** Chiave stabile di una foto del brand (percorso nello storage o indirizzo). */
+export function chiaveFoto(f: { path?: unknown; url?: unknown } | null | undefined): string | null {
+  if (!f) return null;
+  const k = typeof f.path === 'string' && f.path ? f.path : typeof f.url === 'string' && f.url ? f.url : '';
+  return k ? k.slice(0, 300) : null;
+}
+
+/**
+ * Le foto di copertina e chiusura fra quelle in tema (revisione v5: la stessa
+ * foto in copertina su tre caroselli su tre). La copertina non riusa la foto
+ * di copertina degli ultimi due contenuti; se in tema c'è una foto sola, la
+ * copertina va senza foto. La chiusura prende un'altra foto in tema, mai la
+ * stessa della copertina.
+ */
+export function fotoCopertinaEChiusura<T extends { path?: unknown; url?: unknown }>(
+  inTema: T[],
+  copertineRecenti: Array<string | null | undefined>,
+): { copertina: T | null; chiusura: T | null } {
+  const lista = Array.isArray(inTema) ? inTema : [];
+  const recenti = new Set(copertineRecenti.slice(0, 2).filter((x): x is string => !!x));
+  const copertina = lista.length >= 2 ? lista.find((f) => !recenti.has(chiaveFoto(f) || '')) ?? null : null;
+  const chiusura = lista.length >= 2 ? lista.find((f) => f !== copertina) ?? null : null;
+  return { copertina, chiusura };
+}
+
+// ── Testo salvato in Archivio ───────────────────────────────────────
+
+type CopiaDaSalvare = {
+  titolo_carosello?: unknown;
+  slides?: SlideCopia[];
+  caption_instagram?: unknown;
+  hashtag_suggeriti?: unknown;
+};
+
+/**
+ * Lo stesso testo che la pagina salva nei contenuti (testoCarosello in
+ * src/lib/carouselText.ts): titolo, «Slide N» con le sue righe, «Caption».
+ * Serve al server per salvare in Archivio anche i post finiti a pagina chiusa
+ * (revisione v5), e a «Crea le slide» per rileggerlo.
+ */
+export function testoDaArchiviare(c: CopiaDaSalvare): string {
+  const parti: string[] = [];
+  const titolo = testo(c.titolo_carosello);
+  if (titolo) parti.push(titolo);
+  (Array.isArray(c.slides) ? c.slides : []).forEach((s, i) => {
+    const righe = [...new Set([s.hook, s.titolo, s.sottotitolo, s.testo, s.testo_cta, s.bottone_cta].map(testo).filter(Boolean))];
+    if (righe.length) parti.push(`Slide ${Number(s.numero) || i + 1}\n${righe.join('\n')}`);
+  });
+  const corpo = String(typeof c.caption_instagram === 'string' ? c.caption_instagram : '').split('\n');
+  let fine = corpo.length;
+  while (fine > 0 && (!corpo[fine - 1].trim() || corpo[fine - 1].trim().split(/\s+/).every((p) => /^#[\p{L}0-9_]+$/u.test(p)))) fine--;
+  const captionPulita = corpo.slice(0, fine).join('\n').trimEnd();
+  const hashtag = [...new Set((Array.isArray(c.hashtag_suggeriti) ? c.hashtag_suggeriti : []).map((h) => String(h ?? '').trim().replace(/^#/, '')).filter(Boolean).map((h) => '#' + h))];
+  const caption = hashtag.length ? [captionPulita, hashtag.join(' ')].filter(Boolean).join('\n\n') : captionPulita;
+  if (caption) parti.push(`Caption\n${caption}`);
+  return parti.join('\n\n');
 }

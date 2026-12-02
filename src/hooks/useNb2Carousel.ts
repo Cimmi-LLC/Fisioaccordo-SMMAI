@@ -33,9 +33,13 @@ export interface Nb2Slide {
   /** Signed URL per il rendering. */
   imageUrl: string | null;
   error: string | null;
+  /** La foto usata dal server (per la riga Foto del semaforo, revisione v5). */
+  foto?: { chiave: string; tags?: string[]; larghezza?: number | null; altezza?: number | null } | null;
+  /** Solo copertina: le foto di copertina degli ultimi due caroselli. */
+  fotoRecenti?: string[];
 }
 
-type SlideRow = Omit<Nb2Slide, 'imageUrl'> & { status?: string };
+type SlideRow = Omit<Nb2Slide, 'imageUrl' | 'fotoRecenti'> & { status?: string; foto_recenti?: string[] };
 
 type ProducedRow = {
   id: string;
@@ -112,6 +116,8 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       path: s.path,
       imageUrl: s.path ? (urlCache.current.get(s.path) || null) : null,
       error: s.error ?? null,
+      foto: s.foto && typeof s.foto.chiave === 'string' ? s.foto : null,
+      fotoRecenti: Array.isArray(s.foto_recenti) ? s.foto_recenti.filter((x): x is string => typeof x === 'string') : [],
     }));
     // Riga chiusa: una slide senza immagine e senza errore non arriverà più
     // (caroselli «ready» con slide perse, fino al 09/11/2026). Niente

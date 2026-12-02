@@ -6,6 +6,28 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import SkeletonLoader from "./ui/skeleton-loader";
 import CreaSlideButton from "./carousel/CreaSlideButton";
+import { SemaforoPannello, useControlloSemaforo } from "./semaforo/Semaforo";
+import { semaforoDelBrand } from "@/lib/semaforoBrand";
+import { useActiveBrand } from "@/hooks/useActiveBrand";
+
+// Etichette leggibili (revisione v5: nei contenuti salvati comparivano
+// «instagram» e «post-singolo» come stanno nei dati).
+const ETICHETTE: Record<string, string> = {
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  linkedin: 'LinkedIn',
+  tiktok: 'TikTok',
+  carosello: 'Carosello',
+  'post-singolo': 'Post singolo',
+  post: 'Post',
+  reel: 'Reel',
+  storia: 'Storia',
+};
+export function etichetta(valore: unknown): string {
+  const v = String(valore ?? '').trim();
+  if (!v) return '';
+  return ETICHETTE[v.toLowerCase()] || v.charAt(0).toUpperCase() + v.slice(1).replace(/-/g, ' ');
+}
 
 interface SavedContent {
   id: string;
@@ -28,6 +50,9 @@ const TITOLO = "I tuoi contenuti salvati";
 const SavedContents: React.FC<SavedContentsProps> = ({ savedContents, isLoading = false, onDelete }) => {
   const { toast } = useToast();
   const [aperto, setAperto] = useState<string | null>(null);
+  // Revisione v4: il semaforo prima di Copia, anche nei contenuti salvati.
+  const { activeBrand } = useActiveBrand();
+  const { controlla, dialogo } = useControlloSemaforo();
 
   if (isLoading) {
     return (
@@ -111,13 +136,16 @@ const SavedContents: React.FC<SavedContentsProps> = ({ savedContents, isLoading 
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 mb-3">
-                  <Badge variant="outline" className="text-xs">{content.platform}</Badge>
-                  <Badge variant="outline" className="text-xs">{content.post_type}</Badge>
+                  {etichetta(content.platform) && <Badge variant="outline" className="text-xs">{etichetta(content.platform)}</Badge>}
+                  {etichetta(content.post_type) && <Badge variant="outline" className="text-xs">{etichetta(content.post_type)}</Badge>}
                 </div>
 
                 <p className={`text-muted-foreground text-sm mb-4 leading-relaxed whitespace-pre-line break-words ${isAperto ? '' : 'line-clamp-3'}`}>
                   {testo}
                 </p>
+                {isAperto && (
+                  <SemaforoPannello righe={semaforoDelBrand(testo, activeBrand)} testo={testo} brandId={(activeBrand as { id?: string } | null)?.id ?? null} compatto className="mb-3" />
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
                   <div className="flex items-center text-xs text-muted-foreground">
@@ -131,7 +159,7 @@ const SavedContents: React.FC<SavedContentsProps> = ({ savedContents, isLoading 
                       {isAperto ? 'Chiudi' : 'Leggi tutto'}
                     </Button>
                     <CreaSlideButton titolo={content.title} testo={testo} />
-                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:text-primary" onClick={() => copia(testo)}>
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:text-primary" onClick={() => controlla('copiare', () => semaforoDelBrand(testo, activeBrand), () => { void copia(testo); })}>
                       <Copy className="h-3 w-3 mr-1" />
                       Copia
                     </Button>
@@ -141,6 +169,7 @@ const SavedContents: React.FC<SavedContentsProps> = ({ savedContents, isLoading 
             );
           })}
         </div>
+        {dialogo}
       </CardContent>
     </Card>
   );

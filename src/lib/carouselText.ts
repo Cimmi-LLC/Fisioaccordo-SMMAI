@@ -6,6 +6,8 @@
 
 import type { CarouselData, CarouselSlideData } from '@/types/carousel';
 import { captionConHashtag } from './caption';
+import { resolveProfession } from './brand/profession';
+import { testoDelKit } from './brand/ideeSicure';
 
 /** Righe di una slide, senza campi vuoti né ripetuti. */
 export function righeSlide(s: CarouselSlideData): string[] {
@@ -137,4 +139,54 @@ export function daRiprendere(
   if (r.status !== 'producing') return true;
   const t = Date.parse(r.updated_at || '');
   return Number.isFinite(t) && adesso - t > PRODUZIONE_FERMA_MS;
+}
+
+// ── Semaforo nella pagina Post (revisione v4 e v5, 02/12/2026) ──────
+
+const RIGHE_SEMAFORO = ['Promesse e promozioni: ', 'Fatti: ', 'Cautele: ', 'Foto: ', 'Già detto: '];
+
+/**
+ * Le note «Da rivedere» del server che il semaforo della pagina non mostra
+ * già (persona, hashtag tolti, copertina cambiata, messaggio promozionale):
+ * le righe del semaforo si ricalcolano sul testo attuale, quelle del server
+ * resterebbero anche dopo la correzione.
+ */
+export function avvisiFuoriSemaforo(voci: unknown): string[] {
+  return (Array.isArray(voci) ? voci : [])
+    .filter((v): v is string => typeof v === 'string' && !!v.trim())
+    .filter((v) => !RIGHE_SEMAFORO.some((r) => v.startsWith(r)));
+}
+
+/**
+ * Il semaforo lavora sul testo unito (titoli, testi delle slide e caption):
+ * quando corregge una frase, la modifica va riportata nella parte giusta.
+ * Restituisce le parti nuove, o null se la modifica tocca più parti.
+ */
+export function riportaModifica(parti: string[], nuovo: string, sep = '\n\n'): string[] | null {
+  const vecchio = parti.join(sep);
+  if (nuovo === vecchio) return parti;
+  let p = 0;
+  while (p < vecchio.length && p < nuovo.length && vecchio[p] === nuovo[p]) p++;
+  let s = 0;
+  while (s < vecchio.length - p && s < nuovo.length - p && vecchio[vecchio.length - 1 - s] === nuovo[nuovo.length - 1 - s]) s++;
+  const fineVecchio = vecchio.length - s;
+  let inizio = 0;
+  for (let i = 0; i < parti.length; i++) {
+    const fine = inizio + parti[i].length;
+    if (p >= inizio && fineVecchio <= fine) {
+      const parte = parti[i].slice(0, p - inizio) + nuovo.slice(p, nuovo.length - s) + parti[i].slice(fineVecchio - inizio);
+      return parti.map((x, j) => (j === i ? parte : x));
+    }
+    inizio = fine + sep.length;
+  }
+  return null;
+}
+
+/**
+ * Il testo del Kit per il controllo di pertinenza prima di generare
+ * (temaDaConfermare): la professione e quello che lo studio fa e tratta.
+ * Lo stesso che usa il server (generate-content).
+ */
+export function kitPerPertinenza(brand: unknown): string {
+  return `${resolveProfession(brand as never).label}\n${testoDelKit(brand as never)}`;
 }

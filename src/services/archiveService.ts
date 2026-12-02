@@ -152,6 +152,9 @@ export async function markUnpublished(id: string): Promise<boolean> {
 // I caroselli si salvano in generated_contents senza immagini: le slide
 // prodotte stanno in produced_carousels, con lo stesso titolo. Note revisione
 // v4 (27/11/2026): in Archivio le card dei caroselli erano solo testo.
+// Revisione v5 (02/12/2026): i post salvati dal server portano l'id del
+// carosello prodotto (`images: [{ carousel_id }]`): si abbina prima per id,
+// poi per titolo; vale anche per il post singolo, che ha la sua slide.
 
 export interface CaroselloProdotto {
   id: string;
@@ -163,17 +166,42 @@ export interface CaroselloProdotto {
 
 const chiaveTitolo = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('it');
 
-/** Per ogni carosello dell'archivio, il carosello prodotto con lo stesso titolo (il più recente). */
-export function abbinaCaroselli(rows: Pick<ArchiveRow, 'id' | 'title' | 'post_type'>[], prodotti: CaroselloProdotto[]): Record<string, CaroselloProdotto> {
+/** Tipi di contenuto che hanno slide prodotte. */
+export const CON_SLIDE = new Set(['carosello', 'post-singolo', 'post']);
+
+/** L'id del carosello prodotto salvato nella riga (`images: [{ carousel_id }]`), se c'è. */
+export function idCaroselloDi(images: unknown): string | null {
+  if (!Array.isArray(images)) return null;
+  for (const x of images) {
+    const id = x && typeof x === 'object' ? (x as { carousel_id?: unknown }).carousel_id : null;
+    if (typeof id === 'string' && id) return id;
+  }
+  return null;
+}
+
+/** Vero se nelle immagini della riga ci sono link veri (non solo l'id del carosello). */
+export function haImmagini(images: unknown): boolean {
+  return Array.isArray(images) && images.some((x) => typeof x === 'string' && x.length > 0);
+}
+
+/**
+ * Per ogni carosello o post dell'archivio, il carosello prodotto: quello con
+ * l'id salvato nella riga, altrimenti quello con lo stesso titolo (il più recente).
+ */
+export function abbinaCaroselli(rows: Array<Pick<ArchiveRow, 'id' | 'title' | 'post_type'> & { images?: unknown }>, prodotti: CaroselloProdotto[]): Record<string, CaroselloProdotto> {
   const perTitolo = new Map<string, CaroselloProdotto>();
+  const perId = new Map<string, CaroselloProdotto>();
   for (const p of [...prodotti].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))) {
+    if (!(p.slides || []).some((sl) => sl?.path)) continue;
+    perId.set(p.id, p);
     const k = chiaveTitolo(p.title);
-    if (k && !perTitolo.has(k) && (p.slides || []).some((sl) => sl?.path)) perTitolo.set(k, p);
+    if (k && !perTitolo.has(k)) perTitolo.set(k, p);
   }
   const out: Record<string, CaroselloProdotto> = {};
   for (const r of rows) {
-    if (r.post_type !== 'carosello') continue;
-    const p = perTitolo.get(chiaveTitolo(r.title));
+    if (!CON_SLIDE.has(String(r.post_type))) continue;
+    const id = idCaroselloDi(r.images);
+    const p = (id && perId.get(id)) || perTitolo.get(chiaveTitolo(r.title));
     if (p) out[r.id] = p;
   }
   return out;
@@ -189,16 +217,17 @@ export function percorsiSlide(p: CaroselloProdotto): string[] {
 
 /** Miniature (prima slide, link firmato) per i caroselli dell'archivio che non hanno immagini salvate. */
 export async function miniatureCaroselli(rows: ArchiveRow[]): Promise<Record<string, { prodotto: CaroselloProdotto; miniatura: string }>> {
-  const senza = rows.filter((r) => r.post_type === 'carosello');
+  const senza = rows.filter((r) => CON_SLIDE.has(String(r.post_type)) && !haImmagini(r.images));
   const titoli = [...new Set(senza.map((r) => r.title).filter(Boolean))].slice(0, 100);
-  if (titoli.length === 0) return {};
-  const { data, error } = await (supabase as any)
-    .from('produced_carousels')
-    .select('id, title, created_at, storage_bucket, slides')
-    .in('title', titoli)
-    .order('created_at', { ascending: false })
-    .limit(200);
-  if (error || !data) return {};
+  const ids = [...new Set(senza.map((r) => idCaroselloDi(r.images)).filter((x): x is string => !!x))].slice(0, 100);
+  if (titoli.length === 0 && ids.length === 0) return {};
+  const campi = 'id, title, created_at, storage_bucket, slides';
+  const [perTitolo, perId] = await Promise.all([
+    titoli.length ? (supabase as any).from('produced_carousels').select(campi).in('title', titoli).order('created_at', { ascending: false }).limit(200) : { data: [] },
+    ids.length ? (supabase as any).from('produced_carousels').select(campi).in('id', ids).limit(100) : { data: [] },
+  ]);
+  const data = [...(perTitolo?.data || []), ...(perId?.data || [])];
+  if (data.length === 0) return {};
   const abbinati = abbinaCaroselli(senza, data as CaroselloProdotto[]);
   const perBucket = new Map<string, Array<{ id: string; path: string }>>();
   for (const [id, p] of Object.entries(abbinati)) {
@@ -217,6 +246,20 @@ export async function miniatureCaroselli(rows: ArchiveRow[]): Promise<Record<str
     }
   }
   return out;
+}
+
+/**
+ * Il carosello prodotto di una riga, letto al momento (per «Apri» quando le
+ * miniature non sono ancora arrivate o il carosello è nato dopo).
+ */
+export async function caroselloDellaRiga(r: Pick<ArchiveRow, 'id' | 'title' | 'post_type'> & { images?: unknown }): Promise<CaroselloProdotto | null> {
+  if (!CON_SLIDE.has(String(r.post_type))) return null;
+  const id = idCaroselloDi(r.images);
+  const campi = 'id, title, created_at, storage_bucket, slides';
+  const { data } = id
+    ? await (supabase as any).from('produced_carousels').select(campi).eq('id', id).limit(1)
+    : await (supabase as any).from('produced_carousels').select(campi).eq('title', r.title).order('created_at', { ascending: false }).limit(5);
+  return abbinaCaroselli([r], (data || []) as CaroselloProdotto[])[r.id] ?? null;
 }
 
 /** Tutte le slide di un carosello prodotto, con link firmati (per «Apri»). */
@@ -272,9 +315,9 @@ export async function syncPublishedFromScheduler(): Promise<number> {
 // ── Storie, recensioni e copioni dei video virali ───────────────────────
 // Non stanno in generated_contents ma nelle loro tabelle, già salvati per
 // intero: l'archivio li legge e basta (niente «pubblicato», si copiano).
-// Gli script dei reel invece non si salvano da nessuna parte (in
-// generation_history resta solo un'anteprima di 200 caratteri), quindi
-// in archivio non ci sono.
+// Gli script dei reel invece stanno in generated_contents (post_type «reel»,
+// li salva useReelScript con archiveContent appena sono scritti): l'archivio
+// li legge con post e caroselli.
 
 // Tabelle non ancora nei tipi generati: si passa da `any`.
 const db = supabase as any;

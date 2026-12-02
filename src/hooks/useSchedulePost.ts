@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 
 export interface MetaConnection {
   id: string;
@@ -67,7 +68,7 @@ export const useSchedulePost = () => {
         },
       });
       if (error || data?.error) {
-        throw new Error(data?.error || error?.message || 'Errore programmazione');
+        throw new Error(data?.error || error?.message || 'Programmazione non riuscita.');
       }
       toast({
         title: 'Post programmato!',
@@ -75,8 +76,8 @@ export const useSchedulePost = () => {
       });
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Errore';
-      toast({ title: 'Errore programmazione', description: msg, variant: 'destructive' });
+      // Revisione v5: niente messaggi in inglese o tecnici nella pagina.
+      toast({ title: 'Il post non è stato programmato', description: messaggioErrore(err, 'Non sono riuscito a programmarlo. Riprova tra poco.'), variant: 'destructive' });
       return false;
     } finally {
       setScheduling(false);

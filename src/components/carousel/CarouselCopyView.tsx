@@ -3,11 +3,18 @@ import { Copy } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { CarouselData } from '@/types/carousel';
 import { captionCarosello, righeSlide, testoCarosello } from '@/lib/carouselText';
+import { useControlloSemaforo } from '@/components/semaforo/Semaforo';
+import type { RigaSemaforo } from '@/lib/brand/semaforo';
 
-/** I testi del carosello slide per slide, con la caption e «Copia». */
-const CarouselCopyView: React.FC<{ carousel: CarouselData }> = ({ carousel }) => {
+/**
+ * I testi del carosello slide per slide, con la caption e «Copia». Con
+ * `righeSemaforo` le due «Copia» passano prima dal semaforo (revisione v4).
+ */
+const CarouselCopyView: React.FC<{ carousel: CarouselData; righeSemaforo?: () => RigaSemaforo[] }> = ({ carousel, righeSemaforo }) => {
   const { toast } = useToast();
+  const { controlla, dialogo } = useControlloSemaforo();
   const caption = captionCarosello(carousel);
+  const conControllo = (fn: () => void) => (righeSemaforo ? controlla('copiare', righeSemaforo, fn) : fn());
 
   const copia = async (testo: string, cosa: string) => {
     try {
@@ -40,7 +47,7 @@ const CarouselCopyView: React.FC<{ carousel: CarouselData }> = ({ carousel }) =>
           <div className="flex items-center justify-between mb-1">
             <p className="text-[10px] font-black uppercase" style={{ color: 'var(--ink3)', letterSpacing: '0.5px' }}>Caption</p>
             <button
-              onClick={() => copia(caption, 'Caption')}
+              onClick={() => conControllo(() => { void copia(caption, 'Caption'); })}
               className="flex items-center gap-1 text-[11px] font-bold"
               style={{ color: 'var(--rosa)', background: 'none', border: 'none', cursor: 'pointer' }}
             >
@@ -51,12 +58,13 @@ const CarouselCopyView: React.FC<{ carousel: CarouselData }> = ({ carousel }) =>
         </div>
       )}
       <button
-        onClick={() => copia(testoCarosello(carousel), 'Testo')}
+        onClick={() => conControllo(() => { void copia(testoCarosello(carousel), 'Testo'); })}
         className="w-full flex items-center justify-center gap-2 text-[12px] font-black uppercase px-6 py-3 rounded-xl"
         style={{ backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '1px solid var(--line)', cursor: 'pointer', letterSpacing: '0.5px' }}
       >
         <Copy className="h-3.5 w-3.5" /> Copia tutto il testo
       </button>
+      {dialogo}
     </div>
   );
 };

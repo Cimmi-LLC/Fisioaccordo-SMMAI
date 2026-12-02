@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Archive, BookImage, CheckCircle2, Clock, Copy, Eye, Trash2, Loader2, RefreshCw, Undo2, Video } from 'lucide-react';
-import { listArchive, deleteArchived, markPublished, markUnpublished, syncPublishedFromScheduler, listStoryBatches, listCopioni, miniatureCaroselli, slideDelCarosello } from '@/services/archiveService';
+import { Archive, BookImage, CheckCircle2, Clock, Copy, Download, Eye, Trash2, Loader2, RefreshCw, Undo2, Video } from 'lucide-react';
+import { listArchive, deleteArchived, markPublished, markUnpublished, syncPublishedFromScheduler, listStoryBatches, listCopioni, miniatureCaroselli, slideDelCarosello, caroselloDellaRiga } from '@/services/archiveService';
+import { SemaforoPannello, useControlloSemaforo } from '@/components/semaforo/Semaforo';
+import { semaforoDelBrand } from '@/lib/semaforoBrand';
 import type { ArchiveRow, ExtraRow, CaroselloProdotto } from '@/services/archiveService';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
@@ -22,6 +24,7 @@ const EXTRA_LABEL: Record<ExtraRow['kind'], string> = {
 const KIND_LABEL: Record<string, string> = {
   post: 'Post',
   carosello: 'Carosello',
+  'post-singolo': 'Post singolo',
   storia: 'Storia',
   reel: 'Reel',
 };
@@ -51,6 +54,11 @@ function formatDate(iso: string | null): string {
   }
 }
 
+/** Nome di file pulito dal titolo: «Collo rigido al mattino» → «collo-rigido-al-mattino». */
+function nomeFile(titolo: string): string {
+  return (titolo || 'contenuto').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'contenuto';
+}
+
 function firstImage(images: any): string | null {
   if (!Array.isArray(images)) return null;
   for (const item of images) {
@@ -64,7 +72,10 @@ const ArchivePage: React.FC = () => {
   const { toast } = useToast();
   // Ogni brand ha il suo archivio (prova dal vivo del 01/12/2026: i reel del
   // brand di prova comparivano qui sotto FisioAccordo).
-  const { activeBrandId, loading: brandInCaricamento } = useActiveBrand();
+  const { activeBrandId, activeBrand, loading: brandInCaricamento } = useActiveBrand();
+  // Revisione v4: il semaforo prima di Copia e Scarica, anche qui.
+  const { controlla, dialogo } = useControlloSemaforo();
+  const righeDi = (testo: string, recensioni = false) => () => semaforoDelBrand(testo, activeBrand, recensioni ? { recensioni: true } : {});
   // Solo l'ultima lettura conta: cambiando scheda o brand in fretta, una
   // risposta arrivata tardi non copre quella giusta.
   const giro = useRef(0);
@@ -77,6 +88,9 @@ const ArchivePage: React.FC = () => {
   // Post e caroselli: «Apri» mostra testo intero e slide.
   const [apertoContenuto, setApertoContenuto] = useState<ArchiveRow | null>(null);
   const [slideAperte, setSlideAperte] = useState<string[]>([]);
+  const [slideInArrivo, setSlideInArrivo] = useState(false);
+  const [scaricando, setScaricando] = useState(false);
+  const apertoOra = useRef<string | null>(null);
   // Prima slide dei caroselli (le immagini stanno in produced_carousels).
   const [miniature, setMiniature] = useState<Record<string, { prodotto: CaroselloProdotto; miniatura: string }>>({});
   const conAnnulla = useAzioneConAnnulla();
@@ -172,24 +186,63 @@ const ArchivePage: React.FC = () => {
     });
   };
 
+  // «Apri» mostra le slide (revisione v5: prima comparivano solo se le
+  // miniature erano già arrivate; ora, se mancano, si cerca il carosello).
   const apriContenuto = async (row: ArchiveRow) => {
+    apertoOra.current = row.id;
     setApertoContenuto(row);
     setSlideAperte([]);
     const salvate = (Array.isArray(row.images) ? row.images : [])
       .map((x: any) => (typeof x === 'string' ? x : x?.url))
       .filter((x: unknown): x is string => typeof x === 'string' && x.length > 8);
     if (salvate.length) { setSlideAperte(salvate); return; }
-    const m = miniature[row.id];
-    if (m) setSlideAperte(await slideDelCarosello(m.prodotto));
+    setSlideInArrivo(true);
+    try {
+      const prodotto = miniature[row.id]?.prodotto ?? await caroselloDellaRiga(row);
+      const urls = prodotto ? await slideDelCarosello(prodotto) : [];
+      if (apertoOra.current === row.id) setSlideAperte(urls);
+    } catch {
+      /* senza slide si legge il testo */
+    } finally {
+      if (apertoOra.current === row.id) setSlideInArrivo(false);
+    }
   };
 
-  const handleCopy = async (row: { content_text?: string; text?: string }) => {
+  /** Scarica le slide una per una, coi nomi del contenuto. */
+  const scaricaSlide = async (urls: string[], titolo: string) => {
+    setScaricando(true);
+    let fallite = 0;
+    for (const [i, u] of urls.entries()) {
+      try {
+        const r = await fetch(u);
+        if (!r.ok) throw new Error(String(r.status));
+        const href = URL.createObjectURL(await r.blob());
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = `${nomeFile(titolo)}-slide-${i + 1}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(href), 10_000);
+      } catch {
+        fallite++;
+      }
+    }
+    setScaricando(false);
+    toast(fallite
+      ? { title: fallite === urls.length ? 'Slide non scaricate' : `${urls.length - fallite} slide su ${urls.length} scaricate`, description: 'Riprova tra poco: il link delle slide dura un\'ora.', variant: 'destructive' }
+      : { title: urls.length === 1 ? 'Slide scaricata' : `${urls.length} slide scaricate` });
+  };
+
+  const copiaTesto = async (testo: string) => {
     try {
-      await navigator.clipboard.writeText(row.content_text ?? row.text ?? '');
+      await navigator.clipboard.writeText(testo);
       toast({ title: 'Testo copiato' });
     } catch {
-      toast({ title: 'Copia non riuscita', variant: 'destructive' });
+      toast({ title: 'Copia non riuscita', description: 'Seleziona il testo e copialo a mano.', variant: 'destructive' });
     }
+  };
+  const handleCopy = (row: { content_text?: string; text?: string; kind?: string }) => {
+    const testo = row.content_text ?? row.text ?? '';
+    controlla('copiare', righeDi(testo, row.kind === 'recensioni'), () => { void copiaTesto(testo); });
   };
 
   const TABS: Array<{ key: Scheda; label: string; icon: typeof Clock }> = [
@@ -411,21 +464,50 @@ const ArchivePage: React.FC = () => {
         </div>
       )}
 
-      <Dialog open={!!apertoContenuto} onOpenChange={(o) => { if (!o) { setApertoContenuto(null); setSlideAperte([]); } }}>
+      <Dialog open={!!apertoContenuto} onOpenChange={(o) => { if (!o) { apertoOra.current = null; setApertoContenuto(null); setSlideAperte([]); setSlideInArrivo(false); } }}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{apertoContenuto?.title}</DialogTitle>
           </DialogHeader>
-          {slideAperte.length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 8 }}>
-              {slideAperte.map((u, i) => (
-                <a key={u} href={u} target="_blank" rel="noopener noreferrer" aria-label={`Slide ${i + 1} a grandezza piena`}>
-                  <img src={u} alt={`Slide ${i + 1}`} style={{ width: '100%', borderRadius: 8, border: '1px solid var(--line)', display: 'block' }} />
-                </a>
-              ))}
+          {slideInArrivo && slideAperte.length === 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--ink3)' }}>
+              <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} /> Carico le slide…
             </div>
           )}
+          {slideAperte.length > 0 && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 8 }}>
+                {slideAperte.map((u, i) => (
+                  <a key={u} href={u} target="_blank" rel="noopener noreferrer" aria-label={`Slide ${i + 1} a grandezza piena`}>
+                    <img src={u} alt={`Slide ${i + 1}`} style={{ width: '100%', borderRadius: 8, border: '1px solid var(--line)', display: 'block' }} />
+                  </a>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => apertoContenuto && controlla('scaricare', righeDi(apertoContenuto.content_text || ''), () => { void scaricaSlide(slideAperte, apertoContenuto.title); })}
+                disabled={scaricando}
+                style={{ ...smallBtn, alignSelf: 'flex-start', padding: '9px 14px', fontSize: 12, color: 'var(--ink)', cursor: scaricando ? 'wait' : 'pointer' }}
+              >
+                {scaricando ? <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} /> : <Download style={{ width: 14, height: 14 }} />}
+                {slideAperte.length === 1 ? 'Scarica la slide' : `Scarica le ${slideAperte.length} slide`}
+              </button>
+            </>
+          )}
+          {!slideInArrivo && slideAperte.length === 0 && apertoContenuto && apertoContenuto.post_type !== 'reel' && (
+            <p style={{ fontSize: 12, color: 'var(--ink3)', margin: 0 }}>
+              Questo contenuto non ha slide pronte: le crei dalla pagina Post, in «Caroselli prodotti», o con «Crea le slide» nei contenuti salvati.
+            </p>
+          )}
           <div style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{apertoContenuto?.content_text}</div>
+          {apertoContenuto && (
+            <SemaforoPannello righe={righeDi(apertoContenuto.content_text || '')()} testo={apertoContenuto.content_text || ''} brandId={activeBrandId} compatto />
+          )}
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" onClick={() => apertoContenuto && handleCopy(apertoContenuto)} style={smallBtn}>
+              <Copy style={{ width: 13, height: 13 }} /> Copia il testo
+            </button>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -437,8 +519,12 @@ const ArchivePage: React.FC = () => {
           {aperto?.copione
             ? <CopioneView copione={aperto.copione} />
             : <div style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{aperto?.text}</div>}
+          {aperto && (
+            <SemaforoPannello righe={righeDi(aperto.text, aperto.kind === 'recensioni')()} testo={aperto.text} brandId={activeBrandId} compatto />
+          )}
         </DialogContent>
       </Dialog>
+      {dialogo}
     </div>
   );
 };

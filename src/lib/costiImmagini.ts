@@ -3,6 +3,8 @@
 // consuma una generazione). Il saldo dei crediti NON esiste ancora nei dati:
 // qui c'è solo il costo stimato, da mostrare prima di generare.
 
+import { genomaDelPilota } from '@/lib/brand/layouts';
+
 /** 1 credito = 0,10 euro per il cliente finale. */
 export const EURO_PER_CREDITO = 0.10;
 
@@ -40,4 +42,39 @@ export function costoStimato(motore: unknown, immagini: number): CostoStimato {
     ? 'Gratis'
     : `${n} ${n === 1 ? 'immagine' : 'immagini'} × ${inEuro(unitario)} = ${inEuro(euro)}`;
   return { immagini: n, crediti, euro, testo };
+}
+
+/** «6 crediti» (vuoto se è gratis). */
+export function testoCrediti(c: Pick<CostoStimato, 'crediti'>): string {
+  return c.crediti > 0 ? `${c.crediti} ${c.crediti === 1 ? 'credito' : 'crediti'}` : '';
+}
+
+/**
+ * Revisione v4: «costo in crediti prima di generare». Il costo si calcola; il
+ * saldo dei crediti nei dati non c'è ancora, e la pagina lo dice invece di
+ * inventarlo.
+ */
+export const SALDO_NON_DISPONIBILE = 'Il saldo dei crediti non è ancora disponibile.';
+
+/** Le immagini di una generazione di post: un'immagine per slide, per ogni post. */
+export function immaginiDeiPost(post: number, slidePerPost: number): number {
+  return Math.max(0, Math.round(Number(post) || 0)) * Math.max(1, Math.round(Number(slidePerPost) || 1));
+}
+
+/**
+ * Quante di queste immagini si pagano davvero. Dal 10/11/2026 le slide le
+ * disegna il server con il testo esatto e le foto dello studio (nessuna
+ * immagine generata, costo zero); il modello delle immagini lavora ancora
+ * solo per il brand del pilota (produceConNb2 in brand/layouts). Senza questo
+ * controllo la pagina Post mostrava «6 immagini × 0,10 €» a chi non paga nulla.
+ */
+export function immaginiAPagamento(brand: { genome?: unknown } | null | undefined, immagini: number): number {
+  return genomaDelPilota(brand?.genome) ? Math.max(0, Math.round(Number(immagini) || 0)) : 0;
+}
+
+/** Riga sotto «Genera»: costo, crediti e saldo che non c'è ancora. */
+export function rigaCostoPost(costo: Pick<CostoStimato, 'crediti'>): string {
+  return costo.crediti > 0
+    ? ` (${testoCrediti(costo)}). ${SALDO_NON_DISPONIBILE}`
+    : ': le slide le disegna lo strumento con le foto dello studio, senza immagini generate.';
 }
