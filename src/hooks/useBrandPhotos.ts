@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { signedUrl } from '@/lib/storage';
-import { daGuardare } from '@/lib/brand/fotoBrand';
+import { daGuardare, tagConFuocoAMano } from '@/lib/brand/fotoBrand';
 import { messaggioErrore } from '@/lib/errors';
 
 export interface BrandPhoto {
@@ -212,7 +212,8 @@ export const useBrandPhotos = (brandId: string | null) => {
         .select()
         .single();
       if (error) throw error;
-      setPhotos(prev => prev.map(p => (p.id === photo.id ? (data as BrandPhoto) : p)));
+      // La riga del database ha url '' (si firma alla lettura): l'indirizzo firmato resta quello di prima.
+      setPhotos(prev => prev.map(p => (p.id === photo.id ? { ...(data as BrandPhoto), url: p.url } : p)));
     } catch (e: any) {
       console.error('[useBrandPhotos] updateMeta failed:', e);
       toast({ title: 'Didascalia non salvata', description: messaggioErrore(e), variant: 'destructive' });
@@ -221,5 +222,26 @@ export const useBrandPhotos = (brandId: string | null) => {
     }
   }, [toast]);
 
-  return { photos, loading, busy, reload: load, addFromFile, remove, updateMeta };
+  /**
+   * Punto focale scelto a mano (revisione v4: «ritaglio sul volto che funzioni
+   * sempre»). Sta nei tag di servizio della foto e vince su quello calcolato
+   * al caricamento.
+   */
+  const setFuoco = useCallback(async (photo: BrandPhoto, punto: { x: number; y: number }) => {
+    const tags = tagConFuocoAMano(photo.tags, punto);
+    try {
+      // brand_photos non è nei tipi generati.
+      const tabella = (supabase as unknown as { from: (t: string) => { update: (v: unknown) => { eq: (k: string, v: string) => PromiseLike<{ error: unknown }> } } }).from('brand_photos');
+      const { error } = await tabella.update({ tags }).eq('id', photo.id);
+      if (error) throw error;
+      setPhotos(prev => prev.map(p => (p.id === photo.id ? { ...p, tags } : p)));
+      return true;
+    } catch (e: any) {
+      console.error('[useBrandPhotos] setFuoco failed:', e);
+      toast({ title: 'Punto focale non salvato', description: messaggioErrore(e), variant: 'destructive' });
+      return false;
+    }
+  }, [toast]);
+
+  return { photos, loading, busy, reload: load, addFromFile, remove, updateMeta, setFuoco };
 };
