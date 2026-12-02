@@ -2,6 +2,23 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { messaggioErroreAnalisi } from '@/lib/analisiPost';
+import { messaggioErrore } from '@/lib/errors';
+
+/**
+ * Il corpo della risposta di una funzione andata in errore: supabase-js mette
+ * solo «Edge Function returned a non-2xx status code» nel messaggio, il motivo
+ * vero (in italiano) sta nel corpo.
+ */
+async function corpoErrore(error: unknown): Promise<{ corpo: unknown; stato: number | null }> {
+  const ctx = (error as { context?: Response } | null)?.context;
+  if (!ctx || typeof (ctx as Response).clone !== 'function') return { corpo: null, stato: null };
+  try {
+    return { corpo: await ctx.clone().json(), stato: ctx.status ?? null };
+  } catch {
+    return { corpo: null, stato: ctx.status ?? null };
+  }
+}
 
 export interface ViralAnalysisResult {
   id: string;
@@ -20,6 +37,9 @@ export const useViralAnalysis = () => {
   const [analyses, setAnalyses] = useState<ViralAnalysisResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  // L'errore resta a schermo finché non si riprova o lo si chiude (v5: il
+  // messaggio spariva dopo pochi secondi).
+  const [errore, setErrore] = useState<string | null>(null);
 
   const fetchAnalyses = useCallback(async () => {
     if (!user) return;
@@ -44,13 +64,17 @@ export const useViralAnalysis = () => {
   const analyzePost = useCallback(async (input: { url?: string; text?: string; video_path?: string; video_mime_type?: string; platform: string; postType: string }) => {
     if (!user) return null;
     setAnalyzing(true);
+    setErrore(null);
     try {
       const { data, error } = await supabase.functions.invoke('analyze-viral-post', { body: input });
-      if (error) throw error;
-      if (data?.requires_text) {
-        throw new Error("Instagram/TikTok bloccano la lettura automatica. Incolla la caption del post nel campo di testo per analizzarlo.");
+      if (error) {
+        const { corpo, stato } = await corpoErrore(error);
+        throw new Error(messaggioErroreAnalisi(corpo, stato));
       }
-      if (data?.error) throw new Error(data.error);
+      if (data?.requires_text) {
+        throw new Error("Instagram e TikTok non si lasciano leggere in automatico. Carica il file del video del reel.");
+      }
+      if (data?.error) throw new Error(messaggioErroreAnalisi(data, null));
 
       const { data: saved, error: saveErr } = await supabase.from('viral_analysis').insert({
         user_id: user.id,
@@ -65,6 +89,9 @@ export const useViralAnalysis = () => {
           visual_analysis: data.visual_analysis,
           audio_analysis: data.audio_analysis,
           takeaways: data.takeaways,
+          punteggio_voci: data.punteggio_voci,
+          cosa_migliorare: data.cosa_migliorare,
+          argomento: data.argomento,
         },
         analysis_text: data.analysis || ''
       } as any).select().single();
@@ -74,10 +101,16 @@ export const useViralAnalysis = () => {
         (data as any)._rowId = (saved as any).id;
       }
 
-      toast({ title: '🔍 Analisi completata!', description: `Punteggio del post: ${data.score}/100` });
+      if (saveErr) {
+        toast({ title: 'Analisi pronta, ma non salvata nello storico', description: 'La vedi qui sotto: copiala se ti serve. Riprova più tardi per salvarla.' });
+      } else {
+        toast({ title: 'Analisi completata', description: `Punteggio del reel: ${data.score}/100` });
+      }
       return data;
     } catch (err: any) {
-      toast({ title: '❌ Errore analisi', description: err.message, variant: 'destructive' });
+      const msg = err instanceof Error && err.message ? err.message : messaggioErroreAnalisi(null, null);
+      setErrore(msg);
+      toast({ title: 'Analisi non riuscita', description: msg, variant: 'destructive' });
       return null;
     } finally {
       setAnalyzing(false);
@@ -88,7 +121,7 @@ export const useViralAnalysis = () => {
   const deleteAnalysis = useCallback(async (id: string): Promise<boolean> => {
     const { error } = await supabase.from('viral_analysis').delete().eq('id', id);
     if (error) {
-      toast({ title: 'Non riesco a eliminarla', description: error.message, variant: 'destructive' });
+      toast({ title: 'Non riesco a eliminarla', description: messaggioErrore(error), variant: 'destructive' });
       return false;
     }
     setAnalyses(prev => prev.filter(a => a.id !== id));
@@ -109,7 +142,7 @@ export const useViralAnalysis = () => {
       .select()
       .single();
     if (error || !data) {
-      toast({ title: 'Modifica non salvata', description: error?.message || 'Riprova.', variant: 'destructive' });
+      toast({ title: 'Modifica non salvata', description: error ? messaggioErrore(error) : 'Riprova.', variant: 'destructive' });
       return null;
     }
     setAnalyses(prev => prev.map(a => (a.id === id ? (data as any) : a)));
@@ -117,5 +150,5 @@ export const useViralAnalysis = () => {
     return data as ViralAnalysisResult;
   }, [analyses, toast]);
 
-  return { analyses, loading, analyzing, analyzePost, deleteAnalysis, updateAnalysis, refetch: fetchAnalyses };
+  return { analyses, loading, analyzing, errore, setErrore, analyzePost, deleteAnalysis, updateAnalysis, refetch: fetchAnalyses };
 };
