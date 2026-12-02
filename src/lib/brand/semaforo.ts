@@ -297,15 +297,25 @@ const SINTOMI_IMPORTANTI = /\bvertigin\p{L}*|\bcapogir\p{L}*|\bsbandament\p{L}*|
 const PROVA = /\bautotest\p{L}*|\bmini\s+esercizi\p{L}*|\bprova\s+(?:questo|questa|a|così|adesso|ora|subito)\b|\bfai\s+(?:questa\s+prova|questo\s+esercizio|così|\d+)|\b(?:gira|ruota|piega|inclina|abbassa|solleva|spingi|appoggia|allunga|stendi|stringi)\s+(?:piano\s+|lentamente\s+|delicatamente\s+)?(?:la|il|le|i|lo|gli|l'|tutto|tutta)\b|\bporta\s+l'orecchio|\b(?:mantieni|tieni)\s+(?:la\s+posizione|per|così)\b|\bripeti\b|\b(?:inspira|espira|respira\s+(?:profondamente|lentamente|col))\b|\bsiediti\b|\bsdraiati\b|\bmettiti\s+(?:in\s+piedi|seduto|sdraiat\p{L}*|supin\p{L}*)|\b\d+\s+(?:volte|ripetizioni|serie)\b|\bper\s+\d+\s+(?:secondi|respiri)\b/iu;
 const CAUTELA_PRESENTE = /\bmedic[oi]\b|\bfatti\s+vedere|\bfatti\s+visitare|\bvisita\s+(?:medica|specialistica)|\bprima\s+(?:di\s+tutto\s+)?(?:senti|chiedi|parla)|\bse\s+il\s+(?:sintomo|dolore)\s+è\s+nuovo|\bpronto\s+soccorso\b|\bil\s+tuo\s+(?:medico|curante)\b/iu;
 
+// «Ti gira la testa», «quando gira il collo», «non piega il ginocchio»: lo
+// stesso verbo descrive un sintomo, non chiede un gesto (segnalato dal ramo
+// Reel il 02/12/2026). Se prima del verbo c'è un pronome o «che/quando/chi/non»
+// la frase racconta, non propone: si neutralizza prima del controllo.
+const GESTO_DESCRITTO = /(^|[^\p{L}])(?:mi|ti|gli|le|ci|vi|si|che|quando|chi|non)\s+(?:si\s+)?(?:gira|ruota|piega|inclina|abbassa|solleva|spinge|appoggia|allunga|stende|stringe)(?![\p{L}])/giu;
+function senzaGestiDescritti(testo: string): string {
+  return String(testo || '').replace(GESTO_DESCRITTO, '$1…');
+}
+const proponeAzione = (testo: string) => PROVA.test(senzaGestiDescritti(testo));
+
 /** Vero se il testo propone al paziente un esercizio, un autotest o un gesto da fare. */
 export function haAzionePerIlPaziente(testo: string): boolean {
-  return PROVA.test(String(testo || ''));
+  return proponeAzione(String(testo || ''));
 }
 
 export function autotestSenzaCautela(testo: string): Voce[] {
   const t = String(testo || '');
-  if (!PROVA.test(t) || CAUTELA_PRESENTE.test(t)) return [];
-  const frase = frasiDi(t).find((f) => PROVA.test(f)) || '';
+  if (!proponeAzione(t) || CAUTELA_PRESENTE.test(t)) return [];
+  const frase = frasiDi(t).find((f) => proponeAzione(f)) || '';
   const sintomi = SINTOMI_IMPORTANTI.test(t);
   return [{
     tipo: 'cautela',
@@ -970,6 +980,17 @@ const ALTRE_PROFESSIONI: { campo: string; tema: RegExp; proprio: RegExp }[] = [
   },
 ];
 
+// «Mal di schiena: cosa fare senza farmaci» parla del lavoro del
+// fisioterapista, non dei farmaci: la parola dopo «senza» non conta per la
+// pertinenza (segnalato dal ramo Reel il 02/12/2026).
+function senzaNegati(tema: string): string {
+  return String(tema || '').replace(/(^|[^\p{L}])senza\s+(?:\p{L}+\s+){0,1}(?:farmac|antidolorific|antinfiammator|pillol|cortison|miorilassant|diet[ae]|integrator|psicolog)\p{L}*/giu, '$1');
+}
+const altraProfessione = (tema: string, kit: string) => {
+  const t = senzaNegati(tema);
+  return ALTRE_PROFESSIONI.find((x) => x.tema.test(t) && !x.proprio.test(String(kit || '')));
+};
+
 export interface TemaDaConfermare {
   motivo: 'fuori_mestiere' | 'altra_professione';
   messaggio: string;
@@ -988,7 +1009,7 @@ export function temaDaConfermare(tema: string, kit: string): TemaDaConfermare | 
   if (temaFuoriMestiere(t, kit)) {
     return { motivo: 'fuori_mestiere', messaggio: `«${t}» non sembra legato al tuo lavoro: vuoi generarlo lo stesso?` };
   }
-  const p = ALTRE_PROFESSIONI.find((x) => x.tema.test(t) && !x.proprio.test(String(kit || '')));
+  const p = altraProfessione(t, kit);
   if (p) {
     return {
       motivo: 'altra_professione',
@@ -1001,7 +1022,7 @@ export function temaDaConfermare(tema: string, kit: string): TemaDaConfermare | 
 /** Regola per i prompt quando il terapista ha confermato un tema di un'altra professione. */
 export function regolaAltraProfessione(tema: string, kit: string): string {
   const t = String(tema || '');
-  const p = ALTRE_PROFESSIONI.find((x) => x.tema.test(t) && !x.proprio.test(String(kit || '')));
+  const p = altraProfessione(t, kit);
   if (!p) return '';
   return `=== TEMA DI UN'ALTRA PROFESSIONE (${p.campo}) ===
 - Resta sul tuo campo: parla solo di quello che il tuo lavoro può fare (movimento, postura, carichi, abitudini).

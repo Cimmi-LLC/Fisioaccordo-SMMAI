@@ -212,3 +212,16 @@ describe('cautela: solo le azioni sul corpo', () => {
     expect(autotestSenzaCautela('Appoggia la schiena al muro e ripeti 5 volte.')).toHaveLength(1);
   });
 });
+
+describe('falsi allarmi segnalati dal ramo Reel (02/12)', () => {
+  it('«Ti gira la testa» descrive un sintomo, non chiede un gesto', () => {
+    expect(autotestSenzaCautela('Ti gira la testa appena sveglio? Succede a molte persone.')).toEqual([]);
+    expect(autotestSenzaCautela('Quando gira il collo senti tirare? Ne parliamo in studio.')).toEqual([]);
+    // l'imperativo vero resta un'azione
+    expect(autotestSenzaCautela('Gira la testa piano verso destra e torna al centro.')).toHaveLength(1);
+  });
+  it('«senza farmaci» non chiede conferma come tema dei farmaci', () => {
+    expect(temaDaConfermare('Mal di schiena: cosa fare senza farmaci', 'fisioterapia schiena collo')).toBeNull();
+    expect(temaDaConfermare('Quale antinfiammatorio prendere per il mal di schiena', 'fisioterapia schiena collo')?.motivo).toBe('altra_professione');
+  });
+});
