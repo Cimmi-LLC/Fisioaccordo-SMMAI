@@ -13,6 +13,7 @@ const MIRRORED = ['archetypes.ts', 'genome.ts', 'genesisPrompt.ts', 'artDirector
 MIRRORED.push('coloriSito.ts');
 MIRRORED.push('analisiCompetitor.ts');
 MIRRORED.push('recensioni.ts');
+MIRRORED.push('scoperte.ts');
 MIRRORED.push('semaforo.ts');
 MIRRORED.push('fotoStorie.ts');
 MIRRORED.push('kitPulito.ts');
