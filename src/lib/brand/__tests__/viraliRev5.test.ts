@@ -125,7 +125,10 @@ describe('v5 · copione: esercizio rimasto da un\'altra parte del corpo', () => 
     const righe = conVociInPiu(semaforo(testoPerSemaforo(c), { sanitario: true }), [...extra, ...extra]);
     const cautele = righe.find((r) => r.id === 'cautele')!;
     expect(cautele.verde).toBe(false);
-    expect(cautele.voci.filter((v) => v.frase === frasi[1])).toHaveLength(1);
+    // Una volta sola la voce del copione (zona sbagliata); la stessa frase ha
+    // anche la voce comune «manca la frase di cautela», che è un'altra cosa.
+    expect(cautele.voci.filter((v) => v.frase === frasi[1] && v.perche.includes('zona lombare'))).toHaveLength(1);
+    expect(cautele.voci.some((v) => v.frase === frasi[0])).toBe(false);
   });
 });
 
