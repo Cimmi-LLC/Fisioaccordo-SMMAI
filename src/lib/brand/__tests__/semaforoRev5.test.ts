@@ -198,3 +198,10 @@ describe('semaforo · le cinque righe e la foto', () => {
     expect(vociFoto({ id: 'f3', tags: ['collo'], larghezza: 1350, altezza: 1080 }, { tema: 'vertigini e collo', ultimeFotoCover: ['f1', 'f2'], copertina: true })).toEqual([]);
   });
 });
+
+describe('niente falsi allarmi sulle idee', () => {
+  it('«dormire molto meglio» in un\'idea non è l\'esito di un paziente', () => {
+    expect(esitiInRecensione('Dormire molto meglio con il cuscino giusto')).toEqual([]);
+    expect(esitiInRecensione('Adesso sto molto meglio, grazie')).toHaveLength(1);
+  });
+});
