@@ -25,6 +25,7 @@ import BrandPhotoGallery from '@/components/brand/BrandPhotoGallery';
 import FotoPrimaSwitch from '@/components/brand/FotoPrimaSwitch';
 import MetodoContenutiCard from '@/components/brand/MetodoContenutiCard';
 import FrasiDaRiscrivere from '@/components/brand/FrasiDaRiscrivere';
+import NomeStudioField from '@/components/brand/NomeStudioField';
 import CaricamentoBloccato from '@/components/CaricamentoBloccato';
 import { useTempoScaduto } from '@/hooks/useTempoScaduto';
 import { frasiDaRiscrivere, applicaRiscrittura, type FraseDaRiscrivere, type CampoKit } from '@/lib/brand/kitPulito';
@@ -371,10 +372,14 @@ const BrandPage = () => {
     .filter((v) => !ignorate.has(`${v.campo}|${v.frase}`));
   const gialleDi = (...campi: CampoKit[]) => vociGialle.filter((v) => campi.includes(v.campo));
   const frasiGialle = (campo: CampoKit) => gialleDi(campo).map((v) => v.frase);
-  const applicaVoce = (v: FraseDaRiscrivere) => {
-    update(v.campo, applicaRiscrittura((brand as unknown as Record<string, unknown>)[v.campo], v));
-    toast({ title: v.proposta ? 'Proposta portata nel modulo' : 'Tolta dal modulo', description: 'Premi «Salva modifiche» per tenerla.' });
+  // `nuova` è la frase intera riscritta e riletta (revisione v5); senza, vale
+  // la proposta veloce della voce.
+  const applicaVoce = (v: FraseDaRiscrivere, nuova?: string) => {
+    const testo = nuova ?? v.proposta;
+    update(v.campo, applicaRiscrittura((brand as unknown as Record<string, unknown>)[v.campo], v, testo));
+    toast({ title: testo ? 'Proposta portata nel modulo' : 'Tolta dal modulo', description: 'Premi «Salva modifiche» per tenerla.' });
   };
+  const testiDelKit = { descrizione: brand.descrizione, mission: brand.mission, identita_core: brand.identita_core };
   const ignoraVoce = (v: FraseDaRiscrivere) => setIgnorate((prev) => new Set(prev).add(`${v.campo}|${v.frase}`));
   // Persona «Io» con CTA scritte al plurale («Chiamaci», «il nostro trattamento»).
   const ctaAlPlurale = brand.persona_scrittura === 'io' ? brand.cta_suggerite.filter((c) => eAlPlurale(c)) : [];
@@ -387,7 +392,7 @@ const BrandPage = () => {
   ];
 
   return (
-    <div className="max-w-4xl mx-auto p-6">
+    <div className="max-w-4xl mx-auto p-4 sm:p-6">
       {/* Tab bar */}
       <div className="flex gap-0 mb-8" role="tablist" aria-label="Sezioni del brand" style={{ borderBottom: '1.5px solid var(--line)' }}>
         {tabs.map(t => (
@@ -437,20 +442,21 @@ const BrandPage = () => {
             </p>
           </div>
 
-          <FrasiDaRiscrivere voci={gialleDi('descrizione', 'mission', 'identita_core', 'vantaggi_competitivi')} onApplica={applicaVoce} onIgnora={ignoraVoce} />
+          <FrasiDaRiscrivere voci={gialleDi('descrizione', 'mission', 'identita_core', 'vantaggi_competitivi')} onApplica={applicaVoce} onIgnora={ignoraVoce} brandId={brand.id} testi={testiDelKit} />
 
           {/* Panoramica */}
-          <div className="rounded-2xl p-6 space-y-5" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)' }}>
+          <div className="rounded-2xl p-4 sm:p-6 space-y-5" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)' }}>
             <h2 className="text-lg font-black" style={{ color: 'var(--ink)' }}>Panoramica del Brand</h2>
 
-            <div className="flex gap-6">
-              <div className="flex-shrink-0">
+            {/* A 390 px il logo va sopra e il nome ha tutta la larghezza (revisione v5). */}
+            <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
+              <div className="flex-shrink-0 self-start">
                 <SinglePhotoUpload url={brand.logo_url} onChange={v => update('logo_url', v)} autoCleanBackground />
                 <p className="text-[10px] text-center mt-1" style={{ color: 'var(--ink3)' }}>Logo</p>
               </div>
-              <div className="flex-1 space-y-4">
+              <div className="flex-1 min-w-0 space-y-4">
                 <EditableField label="Nome Business" htmlFor={`${idCampo}-nome`}>
-                  <Input id={`${idCampo}-nome`} value={brand.nome_business} onChange={e => update('nome_business', e.target.value)} className="text-sm font-semibold" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
+                  <NomeStudioField id={`${idCampo}-nome`} value={brand.nome_business} onChange={v => update('nome_business', v)} />
                 </EditableField>
 
                 <ProfessionSelect
@@ -753,7 +759,7 @@ const BrandPage = () => {
               <Pencil className="h-3.5 w-3.5" style={{ color: 'var(--ink3)' }} aria-hidden="true" />
             </div>
 
-            <FrasiDaRiscrivere voci={gialleDi('cta_suggerite', 'temi_chiave')} onApplica={applicaVoce} onIgnora={ignoraVoce} />
+            <FrasiDaRiscrivere voci={gialleDi('cta_suggerite', 'temi_chiave')} onApplica={applicaVoce} onIgnora={ignoraVoce} brandId={brand.id} />
 
             <EditableField label="Temi Chiave" htmlFor={`${idCampo}-temi`} avviso={gialleDi('temi_chiave').length > 0}>
               <TagInput id={`${idCampo}-temi`} nome="Temi chiave" gialle={frasiGialle('temi_chiave')} tags={brand.temi_chiave} onChange={v => update('temi_chiave', v)} placeholder="Aggiungi tema" />
@@ -804,6 +810,10 @@ const BrandPage = () => {
               <div className="text-[12px]" style={{ color: 'var(--ink)' }}>
                 <span className="font-semibold">Esempio: </span><em>«{tono.esempio}»</em>
               </div>
+              {/* Revisione v5 (02/12/2026): l'esempio finiva pari pari nei contenuti. */}
+              <p className="text-[11px]" style={{ color: 'var(--ink3)' }} data-testid="esempio-tono-nota">
+                Questa frase serve solo a farti vedere lo stile. Il generatore non la riceve: gli arrivano altri esempi, solo come stile e con il divieto di copiarne le parole. Se una frase d'esempio compare uguale in un testo, il semaforo la segnala.
+              </p>
             </div>
           </div>
 

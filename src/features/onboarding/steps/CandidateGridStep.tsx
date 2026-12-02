@@ -163,7 +163,7 @@ const CandidateGridStep: React.FC<CandidateGridStepProps> = ({
         <p className="text-[13px]" style={{ color: 'var(--ink3)' }}>
           {aLayout
             ? 'Tre layout, ognuno con copertina, contenuto e chiusura. I testi sono un esempio: nei caroselli cambiano ogni volta.'
-            : 'Tre varianti per ogni ruolo. Seleziona quella che ti rappresenta di piu.'}
+            : 'Tre varianti per ogni ruolo. Seleziona quella che ti rappresenta di più.'}
           {generating && ' Le immagini appaiono man mano che vengono generate.'}
         </p>
         {stalledCount > 0 && !generating && (
@@ -255,8 +255,8 @@ const CandidateGridStep: React.FC<CandidateGridStepProps> = ({
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
               placeholder={aLayout
-                ? 'Es: testi piu diretti, parla ai titolari degli studi, cita la prova gratuita…'
-                : 'Es: piu minimale, meno decorazioni, sfondo sempre chiaro…'}
+                ? 'Es: testi più diretti, parla ai titolari degli studi, cita la prova gratuita…'
+                : 'Es: più minimale, meno decorazioni, sfondo sempre chiaro…'}
               rows={2}
               className="w-full text-[13px] p-3 rounded-xl"
               style={{ border: '1px solid var(--line)', backgroundColor: 'var(--surface)', resize: 'vertical' }}

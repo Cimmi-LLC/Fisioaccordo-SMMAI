@@ -187,7 +187,7 @@ const TemplateGenesisWizard: React.FC = () => {
           {/* Stato failed dalla edge fn */}
           {genesisStatus === 'failed' && step === 2 && (
             <p className="text-[12px] text-center mt-4" style={{ color: '#ef4444' }}>
-              La generazione e fallita. Riprova con "Rigenera tutto" o torna piu tardi.
+              La generazione non è riuscita. Riprova con «Rigenera tutto» o torna più tardi.
             </p>
           )}
         </div>
