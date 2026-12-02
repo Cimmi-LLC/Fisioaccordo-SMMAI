@@ -12,6 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { SocialService } from '@/services/socialService';
 import { dayLabel, localToday, resolveWindow, shiftDays, type RangeId } from '@/lib/performance/periodo';
 
+import { messaggioErrore } from '@/lib/errors';
 const RANGES: { id: RangeId; label: string }[] = [
   { id: 7, label: '7 giorni' },
   { id: 28, label: '28 giorni' },
@@ -174,7 +175,7 @@ const PerformanceDashboard: React.FC = () => {
           title: 'Sincronizzazione completata',
           description: r.processed === 0
             ? `Nessun account ${channelMeta.label} collegato per questo cliente.`
-            : `${r.processed} account · ${r.totalPostsSynced} video aggiornati. Refresh tra 2-3 secondi.`,
+            : `${r.processed} account · ${r.totalPostsSynced} video aggiornati. La pagina si aggiorna da sola tra 2-3 secondi.`,
         });
         if (r.processed > 0) setTimeout(() => window.location.reload(), 2500);
         return;
@@ -187,12 +188,12 @@ const PerformanceDashboard: React.FC = () => {
       const d = data as any;
       toast({
         title: 'Sincronizzazione completata',
-        description: `${d?.processed ?? 0} account · ${d?.totalPostsSynced ?? 0} post aggiornati. Refresh tra 2-3 secondi.`,
+        description: `${d?.processed ?? 0} account · ${d?.totalPostsSynced ?? 0} post aggiornati. La pagina si aggiorna da sola tra 2-3 secondi.`,
       });
       // small delay so post_metrics is consistent, then refresh
       setTimeout(() => window.location.reload(), 2500);
     } catch (e: any) {
-      toast({ title: 'Errore sincronizzazione', description: e?.message || 'unknown', variant: 'destructive' });
+      toast({ title: 'Sincronizzazione non riuscita', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setSyncing(false);
     }

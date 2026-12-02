@@ -4,6 +4,7 @@ import { SocialService, type SocialConnectionData } from '@/services/socialServi
 import { PLATFORM_LABEL, type SocialPlatform } from '@/lib/social/socialCore';
 import { useToast } from '@/hooks/use-toast';
 
+import { messaggioErrore } from '@/lib/errors';
 export const PLATFORM_ICON: Record<SocialPlatform, LucideIcon> = { tiktok: Music2, youtube: Youtube };
 export const PLATFORM_COLOR: Record<SocialPlatform, string> = { tiktok: '#111111', youtube: '#FF0000' };
 
@@ -39,7 +40,7 @@ const BrandSocialConnect: React.FC<Props> = ({ platform, brandId, brandName, con
     try {
       await SocialService.connect(platform, brandId);
     } catch (e) {
-      toast({ title: `${label} non collegato`, description: e instanceof Error ? e.message : 'Errore', variant: 'destructive' });
+      toast({ title: `${label} non collegato`, description: messaggioErrore(e, 'Il collegamento non è riuscito. Riprova tra poco.'), variant: 'destructive' });
       setBusy(false);
     }
   };

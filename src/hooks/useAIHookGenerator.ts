@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 
+import { messaggioErrore } from '@/lib/errors';
 export interface AIHook {
   text: string;
   style: string;
@@ -54,13 +55,13 @@ export const useAIHookGenerator = () => {
         } else if (data.error.includes('Payment required')) {
           toast({
             title: "Crediti esauriti",
-            description: "Aggiungi crediti al tuo workspace Lovable",
+            description: "Il servizio di scrittura ha finito i crediti: avvisa l'assistenza.",
             variant: "destructive"
           });
         } else {
           toast({
-            title: "Errore",
-            description: data.error,
+            title: "Hook non generati",
+            description: messaggioErrore(data.error),
             variant: "destructive"
           });
         }
@@ -69,8 +70,8 @@ export const useAIHookGenerator = () => {
         if (data.fallback_hooks) {
           setGeneratedHooks(data.fallback_hooks);
           toast({
-            title: "Hook di fallback caricati",
-            description: "Usa questi hook mentre risolviamo il problema",
+            title: "Ti mostro degli hook di riserva",
+            description: "Usali intanto: il servizio di scrittura non ha risposto, riprova tra poco.",
           });
         }
         return;

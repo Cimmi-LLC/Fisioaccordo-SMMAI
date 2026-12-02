@@ -28,6 +28,7 @@ import PublishVideoDialog from '@/components/social/PublishVideoDialog';
 import { PLATFORM_ICON } from '@/components/BrandSocialConnect';
 import { eliminaFileSeLiberi } from '@/services/reelService';
 
+import { messaggioErrore } from '@/lib/errors';
 interface PostRow {
   id: string;
   content: string;
@@ -78,8 +79,8 @@ const CalendarPage: React.FC = () => {
       setPosts((data as PostRow[]) || []);
     } catch (err) {
       toast({
-        title: 'Errore caricamento',
-        description: err instanceof Error ? err.message : 'Errore',
+        title: 'Calendario non caricato',
+        description: messaggioErrore(err, 'Non sono riuscito a caricare il calendario. Ricarica la pagina.'),
         variant: 'destructive',
       });
     } finally {
@@ -110,8 +111,8 @@ const CalendarPage: React.FC = () => {
       toast({ title: post?.status === 'failed' ? 'Tolto dal calendario' : 'Programmazione annullata' });
     } catch (err) {
       toast({
-        title: 'Errore eliminazione',
-        description: err instanceof Error ? err.message : 'Errore',
+        title: 'Eliminazione non riuscita',
+        description: messaggioErrore(err, 'Non sono riuscito a eliminare il contenuto. Riprova tra poco.'),
         variant: 'destructive',
       });
     } finally {

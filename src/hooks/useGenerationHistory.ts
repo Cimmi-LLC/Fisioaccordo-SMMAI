@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import type { HistoryEntry, GenerationType } from '@/types/history';
 
+import { messaggioErrore } from '@/lib/errors';
 export interface HistoryFilters {
   type?: GenerationType | 'all';
   brandId?: string | 'all';
@@ -31,8 +32,8 @@ export const useGenerationHistory = () => {
       setEntries((data as HistoryEntry[]) || []);
     } catch (err) {
       toast({
-        title: 'Errore storico',
-        description: err instanceof Error ? err.message : 'Errore',
+        title: 'Storico non caricato',
+        description: messaggioErrore(err, 'Non sono riuscito a caricare lo storico. Ricarica la pagina.'),
         variant: 'destructive',
       });
     } finally {
@@ -50,8 +51,8 @@ export const useGenerationHistory = () => {
       toast({ title: 'Voce eliminata' });
     } catch (err) {
       toast({
-        title: 'Errore',
-        description: err instanceof Error ? err.message : 'Errore',
+        title: 'Operazione non riuscita',
+        description: messaggioErrore(err),
         variant: 'destructive',
       });
     }

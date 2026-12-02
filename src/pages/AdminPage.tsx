@@ -6,6 +6,7 @@ import { normalizeWebsiteUrl } from '@/utils/url';
 import { Card, CardContent } from '@/components/ui/card';
 import { Loader2, Users, BarChart3, AlertCircle, Image as ImageIcon, FileText, Calendar } from 'lucide-react';
 
+import { messaggioErrore } from '@/lib/errors';
 interface UserRow {
   user_id: string;
   email?: string;
@@ -96,7 +97,7 @@ const AdminPage = () => {
   const deleteTracked = async (id: string) => {
     if (!confirm('Eliminare questo handle dal tracking?')) return;
     const { error } = await (supabase as any).from('tracked_handles').delete().eq('id', id);
-    if (error) return alert('Errore: ' + error.message);
+    if (error) return alert(messaggioErrore(error, 'Non sono riuscito a togliere il profilo. Riprova tra poco.'));
     setTracked((p) => p.filter((t) => t.id !== id));
   };
 

@@ -10,6 +10,7 @@ import { withAuthRetry, isServerError, SERVER_BUSY_MESSAGE } from "@/lib/authRet
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import logo from "@/assets/logo-fisioaccordo.png";
 
+import { messaggioErrore } from '@/lib/errors';
 const ResetPassword = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -76,7 +77,7 @@ const ResetPassword = () => {
     try {
       const { error } = await withAuthRetry(() => supabase.auth.updateUser({ password }));
       if (error) {
-        toast({ title: "Errore", description: isServerError(error) ? SERVER_BUSY_MESSAGE : error.message, variant: "destructive" });
+        toast({ title: "Errore", description: isServerError(error) ? SERVER_BUSY_MESSAGE : messaggioErrore(error), variant: "destructive" });
       } else {
         toast({ title: "✅ Password aggiornata!", description: "Ora puoi accedere con la nuova password" });
         navigate('/auth');

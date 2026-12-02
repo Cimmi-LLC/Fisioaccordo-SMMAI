@@ -11,6 +11,7 @@ import logo from "@/assets/logo-fisioaccordo.png";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { withAuthRetry, isServerError, SERVER_BUSY_MESSAGE } from "@/lib/authRetry";
 
+import { messaggioErrore } from '@/lib/errors';
 const Auth = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -87,7 +88,7 @@ const Auth = () => {
           toast({ title: "Registrazione non completata", description: SERVER_BUSY_MESSAGE, variant: "destructive" });
           return;
         }
-        toast({ title: "Errore di registrazione", description: error.message, variant: "destructive" });
+        toast({ title: "Registrazione non riuscita", description: messaggioErrore(error), variant: "destructive" });
       } else if (data.user && data.user.identities && data.user.identities.length === 0) {
         // Supabase returns a fake user with no identities when email already exists
         toast({ title: "Email già registrata", description: "Hai già un account! Ti portiamo al Login." });
@@ -135,7 +136,7 @@ const Auth = () => {
     try {
       const { error } = await withAuthRetry(() => supabase.auth.resend({ type: 'signup', email: formData.email }));
       if (error) {
-        toast({ title: "Errore", description: isServerError(error) ? SERVER_BUSY_MESSAGE : error.message, variant: "destructive" });
+        toast({ title: "Errore", description: isServerError(error) ? SERVER_BUSY_MESSAGE : messaggioErrore(error), variant: "destructive" });
       } else {
         toast({ title: "Email inviata!", description: "Controlla la tua casella di posta e la cartella spam." });
         setEmailNotConfirmed(false);
@@ -524,7 +525,7 @@ const Auth = () => {
                     redirectTo: `${window.location.origin}/reset-password`
                   }));
                   if (error) {
-                    toast({ title: "Email non inviata", description: isServerError(error) ? SERVER_BUSY_MESSAGE : error.message, variant: "destructive" });
+                    toast({ title: "Email non inviata", description: isServerError(error) ? SERVER_BUSY_MESSAGE : messaggioErrore(error), variant: "destructive" });
                   } else {
                     setForgotSentTo(forgotEmail.trim());
                   }
