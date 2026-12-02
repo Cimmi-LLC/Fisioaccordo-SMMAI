@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { captionConHashtag } from '@/lib/caption';
 import type { CarouselData, CarouselSlideData, SlideRenderConfig } from '@/types/carousel';
 
+import { messaggioErrore } from '@/lib/errors';
 export const useCarouselPreview = (initialData: CarouselData | null) => {
   const { user } = useAuth();
   const { activeBrand, activeBrandId } = useActiveBrand();
@@ -86,13 +87,13 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
           });
           const successCount = data.images.filter((im: { url: string | null }) => im.url).length;
           setImageProgress({ current: contentCount, total: contentCount });
-          if (successCount > 0) toast({ title: `${successCount} immagini generate!` });
+          if (successCount > 0) toast({ title: successCount === 1 ? '1 immagine pronta' : `${successCount} immagini pronte` });
         }
         if (error || data?.error) {
           toast({ title: 'Errore immagini', description: 'Puoi rigenerarle singolarmente.', variant: 'destructive' });
         }
       } catch (err) {
-        toast({ title: 'Errore', description: String(err), variant: 'destructive' });
+        toast({ title: 'Immagini non pronte', description: messaggioErrore(err, 'Le immagini non sono arrivate. Riprova tra poco.'), variant: 'destructive' });
       } finally {
         setGeneratingImages(false);
       }
@@ -168,9 +169,9 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
         setImageProgress({ current: carousel.slides.length, total: carousel.slides.length });
 
         if (successCount === carousel.slides.length) {
-          toast({ title: 'Immagini generate!', description: `${successCount} immagini create con Freepik` });
+          toast({ title: 'Immagini pronte', description: successCount === 1 ? '1 immagine creata' : `${successCount} immagini create` });
         } else if (successCount > 0) {
-          toast({ title: `${successCount}/${carousel.slides.length} immagini generate`, description: 'Rigenera le mancanti cliccando sulla slide' });
+          toast({ title: `${successCount} immagini su ${carousel.slides.length} pronte`, description: 'Per quelle che mancano, clicca sulla slide e rigenera.' });
         }
       }
     } catch (err) {
@@ -245,7 +246,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
         toast({ title: 'Immagine rigenerata!' });
       }
     } catch (err) {
-      toast({ title: 'Errore', description: String(err), variant: 'destructive' });
+      toast({ title: 'Immagini non pronte', description: messaggioErrore(err, 'Le immagini non sono arrivate. Riprova tra poco.'), variant: 'destructive' });
     } finally {
       setRegeneratingImage(null);
     }
@@ -290,7 +291,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
     } catch (e) {
       toast({
         title: 'Errore cambio immagine',
-        description: e instanceof Error ? e.message : 'Riprova',
+        description: messaggioErrore(e, 'Riprova tra poco.'),
         variant: 'destructive',
       });
     } finally {
@@ -343,7 +344,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
         toast({ title: 'Slide rigenerata!' });
       }
     } catch (err) {
-      toast({ title: 'Errore', description: String(err), variant: 'destructive' });
+      toast({ title: 'Immagini non pronte', description: messaggioErrore(err, 'Le immagini non sono arrivate. Riprova tra poco.'), variant: 'destructive' });
     } finally {
       setRegeneratingSlide(null);
     }

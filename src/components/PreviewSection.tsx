@@ -12,6 +12,7 @@ import type { ImageGenProgress } from "@/hooks/useCarouselSlides";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 
+import { messaggioErrore } from '@/lib/errors';
 interface CarouselSlide {
   type: string;
   content: string;
@@ -80,7 +81,7 @@ const PreviewSection: React.FC<PreviewSectionProps> = ({
         body: { imageUrl: sourceUrl, slideIndex: i },
       });
       if (error || data?.error || !data?.path) {
-        throw new Error(data?.error || error?.message || `Errore upload slide ${i + 1}`);
+        throw new Error(data?.error || error?.message || `Non sono riuscito a caricare la slide ${i + 1}: riprova.`);
       }
       paths.push(data.path as string);
       if (data.bucket) bucket = data.bucket as string;
@@ -104,7 +105,7 @@ const PreviewSection: React.FC<PreviewSectionProps> = ({
         },
       });
       if (error || data?.error || !data?.url) {
-        throw new Error(data?.error || error?.message || 'Errore sconosciuto');
+        throw new Error(data?.error || error?.message || 'Qualcosa non è andato: riprova tra poco.');
       }
       const newUrl = data.url as string;
       const updated = [...carouselSlides];
@@ -123,8 +124,8 @@ const PreviewSection: React.FC<PreviewSectionProps> = ({
       toast({ title: 'Immagine cambiata' });
     } catch (e) {
       toast({
-        title: 'Errore cambio immagine',
-        description: e instanceof Error ? e.message : 'Riprova',
+        title: 'Immagine non cambiata',
+        description: messaggioErrore(e, 'Riprova tra poco.'),
         variant: 'destructive',
       });
     } finally {

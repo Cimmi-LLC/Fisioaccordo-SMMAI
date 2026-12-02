@@ -158,7 +158,7 @@ export const useCarouselSlides = (formData: FormData, user: any, basePhoto: stri
         if (successCount === 0) {
           toast({ title: "Immagini non generate", description: "Riprova tra qualche secondo", variant: "destructive" });
         } else if (successCount < totalCount) {
-          toast({ title: `${successCount}/${totalCount} immagini generate`, description: "Alcune immagini non sono state create. Usa 'Rigenera Immagini' per riprovare." });
+          toast({ title: `${successCount} immagini su ${totalCount} pronte`, description: "Alcune immagini non sono arrivate: usa «Rigenera immagini» per riprovare." });
         }
       }
     } catch (err) {
