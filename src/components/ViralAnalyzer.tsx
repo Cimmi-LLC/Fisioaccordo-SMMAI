@@ -2,23 +2,45 @@ import React, { useState, useRef, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Eye, Loader2, Video, X, Upload, Zap, Image as ImageIcon, Volume2, Lightbulb, ArrowLeft, Pencil, Trash2, Save } from 'lucide-react';
+import { Eye, Loader2, Video, X, Upload, ArrowLeft, Pencil, Trash2, Save, AlertTriangle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Textarea } from '@/components/ui/textarea';
 import { useViralAnalysis } from '@/hooks/useViralAnalysis';
-import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
+import RisultatoAnalisi from '@/components/RisultatoAnalisi';
 import { messaggioErrore } from '@/lib/errors';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
+import { ETICHETTE, MAX_VIDEO_MB, controllaFile, inItaliano, linkScriptDaAnalisi, tipoDelFile } from '@/lib/analisiPost';
+import { ErroreVideo, comprimiVideo, ispezionaVideo, puoComprimere } from '@/lib/comprimiVideo';
 
-const MAX_VIDEO_MB = 20;
+/** Un errore che resta a schermo (v5: il messaggio spariva dopo pochi secondi). */
+interface ErroreAVista { titolo: string; messaggio: string }
+
+/** Il risultato salvato nello storico, nella forma che mostra la pagina. */
+function risultatoDaRiga(a: any): any {
+  const eng = a?.engagement_data || {};
+  return {
+    score: eng.score,
+    analysis: eng.analysis || a?.analysis_text,
+    patterns: a?.patterns,
+    visual_analysis: eng.visual_analysis,
+    audio_analysis: eng.audio_analysis,
+    takeaways: eng.takeaways || [],
+    punteggio_voci: eng.punteggio_voci,
+    cosa_migliorare: eng.cosa_migliorare,
+    argomento: eng.argomento,
+  };
+}
 
 const ViralAnalyzer: React.FC = () => {
-  const { analyses, analyzing, analyzePost, deleteAnalysis, updateAnalysis } = useViralAnalysis();
-  const { toast } = useToast();
+  const { analyses, analyzing, errore: erroreAnalisi, setErrore: setErroreAnalisi, analyzePost, deleteAnalysis, updateAnalysis } = useViralAnalysis();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [daComprimere, setDaComprimere] = useState(false);
+  const [compressione, setCompressione] = useState<number | null>(null);
+  const [erroreFile, setErroreFile] = useState<ErroreAVista | null>(null);
   const [uploading, setUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [result, setResult] = useState<any>(null);
@@ -49,23 +71,49 @@ const ViralAnalyzer: React.FC = () => {
   };
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const acceptFile = useCallback((f: File | undefined | null) => {
+  const acceptFile = useCallback(async (f: File | undefined | null) => {
     if (!f) return;
-    if (!f.type.startsWith('video/')) {
-      toast({ title: 'Formato non valido', description: 'Carica un video (MP4, MOV, WebM)', variant: 'destructive' });
+    setErroreFile(null);
+    setErroreAnalisi(null);
+    const esito = controllaFile(f.name, f.type, f.size);
+    if ('titolo' in esito) {
+      setErroreFile({ titolo: esito.titolo, messaggio: esito.messaggio });
       return;
     }
-    if (f.size > MAX_VIDEO_MB * 1024 * 1024) {
-      toast({
-        title: 'Video troppo grande',
-        description: `Max ${MAX_VIDEO_MB} MB. Comprimi il video o usa un reel più corto.`,
-        variant: 'destructive',
+    // Si apre il file prima di caricarlo: una traccia solo audio dentro un .mp4
+    // si riconosce qui, e un video da comprimere deve potersi leggere.
+    let info: { larghezza: number } | null = null;
+    try {
+      info = await ispezionaVideo(f);
+    } catch (e) {
+      if (esito.daComprimere) {
+        setErroreFile({
+          titolo: 'Non riesco ad aprire il video per comprimerlo',
+          messaggio: e instanceof Error ? e.message : 'Esportalo di nuovo in MP4 dal telefono e riprova.',
+        });
+        return;
+      }
+      // Sotto i 20 MB il file va comunque al server: alcuni formati del telefono
+      // il browser non li apre ma l'analisi sì. Se non va, l'errore arriva in italiano.
+    }
+    if (info && !info.larghezza) {
+      setErroreFile({
+        titolo: 'Serve il video, non solo l\'audio',
+        messaggio: 'Questo file contiene solo l\'audio: l\'analisi legge anche inquadrature e testi a schermo. Carica il video del reel.',
+      });
+      return;
+    }
+    if (esito.daComprimere && !puoComprimere()) {
+      setErroreFile({
+        titolo: 'Video oltre 20 MB',
+        messaggio: 'Questo browser non sa comprimere il video. Prova da Chrome o Safari aggiornati, oppure esporta il reel dal telefono in qualità più bassa (720p).',
       });
       return;
     }
     setVideoFile(f);
+    setDaComprimere(esito.daComprimere);
     setResult(null);
-  }, [toast]);
+  }, [setErroreAnalisi]);
 
   const onDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -84,24 +132,43 @@ const ViralAnalyzer: React.FC = () => {
   const handleAnalyze = async () => {
     if (!videoFile) return;
     if (!user) {
-      toast({ title: 'Sessione scaduta', variant: 'destructive' });
+      setErroreFile({ titolo: 'Sessione scaduta', messaggio: 'Esci e rientra, poi carica di nuovo il video.' });
       return;
+    }
+    setErroreFile(null);
+    setErroreAnalisi(null);
+    let file = videoFile;
+    if (daComprimere) {
+      setCompressione(0);
+      try {
+        file = await comprimiVideo(videoFile, (q) => setCompressione(q));
+      } catch (e) {
+        setErroreFile({
+          titolo: e instanceof ErroreVideo ? e.titolo : 'Compressione non riuscita',
+          messaggio: e instanceof Error ? e.message : 'Riprova tenendo aperta questa scheda.',
+        });
+        setCompressione(null);
+        return;
+      }
+      setCompressione(null);
     }
     setUploading(true);
     try {
-      const ext = videoFile.name.split('.').pop() || 'mp4';
+      // Tipo senza parametri: il bucket accetta solo video/mp4, video/quicktime, video/webm.
+      const tipo = tipoDelFile(file.name, file.type) || 'video/mp4';
+      const ext = tipo === 'video/webm' ? 'webm' : tipo === 'video/quicktime' ? 'mov' : 'mp4';
       const path = `${user.id}/${Date.now()}.${ext}`;
       const { error: upErr } = await supabase.storage
         .from('viral-uploads')
-        .upload(path, videoFile, { contentType: videoFile.type || 'video/mp4', upsert: false });
+        .upload(path, file, { contentType: tipo, upsert: false });
       if (upErr) {
-        toast({ title: 'Video non caricato', description: messaggioErrore(upErr), variant: 'destructive' });
+        setErroreFile({ titolo: 'Video non caricato', messaggio: messaggioErrore(upErr) });
         setUploading(false);
         return;
       }
       const res = await analyzePost({
         video_path: path,
-        video_mime_type: videoFile.type || 'video/mp4',
+        video_mime_type: tipo,
         platform: 'instagram',
         postType: 'reel',
       });
@@ -113,18 +180,23 @@ const ViralAnalyzer: React.FC = () => {
 
   const removeVideo = () => {
     setVideoFile(null);
+    setDaComprimere(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const resetAll = () => {
     setVideoFile(null);
+    setDaComprimere(false);
+    setErroreFile(null);
+    setErroreAnalisi(null);
     setResult(null);
     setCurrentId(null);
     setEditing(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const busy = analyzing || uploading;
+  const busy = analyzing || uploading || compressione !== null;
+  const erroreAVista: ErroreAVista | null = erroreFile || (erroreAnalisi ? { titolo: 'Analisi non riuscita', messaggio: erroreAnalisi } : null);
 
   return (
     <Card>
@@ -134,6 +206,26 @@ const ViralAnalyzer: React.FC = () => {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
+        {erroreAVista && (
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-xl p-4"
+            style={{ backgroundColor: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.35)' }}
+          >
+            <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" style={{ color: '#dc2626' }} aria-hidden="true" />
+            <div className="flex-1 min-w-0">
+              <div className="font-bold text-sm" style={{ color: '#991b1b' }}>{erroreAVista.titolo}</div>
+              <div className="text-sm mt-1" style={{ color: 'var(--ink2)' }}>{erroreAVista.messaggio}</div>
+            </div>
+            <button
+              onClick={() => { setErroreFile(null); setErroreAnalisi(null); }}
+              className="rounded-full p-1 hover:bg-white/60"
+              aria-label="Chiudi il messaggio"
+            >
+              <X className="h-4 w-4" style={{ color: 'var(--ink3)' }} />
+            </button>
+          </div>
+        )}
         {/* Upload area — drag&drop + click */}
         {!videoFile ? (
           <div
@@ -154,8 +246,8 @@ const ViralAnalyzer: React.FC = () => {
             <input
               ref={fileInputRef}
               type="file"
-              accept="video/mp4,video/quicktime,video/webm"
-              onChange={e => acceptFile(e.target.files?.[0])}
+              accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+              onChange={e => { acceptFile(e.target.files?.[0]); e.target.value = ''; }}
               className="hidden"
             />
             <div className="flex flex-col items-center gap-3">
@@ -177,12 +269,13 @@ const ViralAnalyzer: React.FC = () => {
                 <Badge variant="outline" className="text-xs">MP4</Badge>
                 <Badge variant="outline" className="text-xs">MOV</Badge>
                 <Badge variant="outline" className="text-xs">WebM</Badge>
-                <span>· max {MAX_VIDEO_MB} MB</span>
+                <span>· oltre {MAX_VIDEO_MB} MB lo comprimo io</span>
               </div>
               <p className="text-xs mt-3 max-w-md leading-relaxed" style={{ color: 'var(--ink3)' }}>
                 {/* Niente siti terzi per scaricare i reel (revisione 18/11): si usa il file che si ha già. */}
                 Carica il file del tuo video: lo trovi nel rullino del telefono, oppure usa il file originale montato.
-                L'intelligenza artificiale analizzerà inquadrature, transizioni, audio e testo.
+                L'intelligenza artificiale analizzerà inquadrature, montaggio, audio e testi a schermo.
+                Se il file supera {MAX_VIDEO_MB} MB lo riduco qui prima di caricarlo (ci vuole circa quanto dura il video).
                 Il file viene cancellato dopo l'analisi.
               </p>
             </div>
@@ -196,7 +289,8 @@ const ViralAnalyzer: React.FC = () => {
               <div className="flex-1 min-w-0">
                 <div className="font-semibold truncate" style={{ color: 'var(--ink)' }}>{videoFile.name}</div>
                 <div className="text-sm" style={{ color: 'var(--ink3)' }}>
-                  {(videoFile.size / 1024 / 1024).toFixed(1)} MB · {videoFile.type.replace('video/', '').toUpperCase()}
+                  {(videoFile.size / 1024 / 1024).toFixed(1)} MB · {(tipoDelFile(videoFile.name, videoFile.type) || 'video').replace('video/', '').replace('quicktime', 'mov').toUpperCase()}
+                  {daComprimere && ` · lo riduco sotto i ${MAX_VIDEO_MB} MB prima di caricarlo`}
                 </div>
               </div>
               <button
@@ -209,6 +303,25 @@ const ViralAnalyzer: React.FC = () => {
               </button>
             </div>
 
+            {compressione !== null && (
+              <div className="mt-5" aria-live="polite">
+                <div className="flex justify-between text-xs font-semibold mb-1" style={{ color: 'var(--ink2)' }}>
+                  <span>Riduco il video sotto i {MAX_VIDEO_MB} MB: tieni aperta questa scheda</span>
+                  <span>{Math.round(compressione * 100)}%</span>
+                </div>
+                <div
+                  className="h-2 rounded-full overflow-hidden"
+                  style={{ backgroundColor: 'white' }}
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(compressione * 100)}
+                  aria-label="Compressione del video"
+                >
+                  <div className="h-full transition-all" style={{ width: `${Math.round(compressione * 100)}%`, backgroundColor: 'var(--viola)' }} />
+                </div>
+              </div>
+            )}
             <Button
               onClick={handleAnalyze}
               disabled={busy}
@@ -217,7 +330,7 @@ const ViralAnalyzer: React.FC = () => {
               {busy ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  {uploading ? 'Carico video…' : 'Analizzo… (30-90s)'}
+                  {compressione !== null ? 'Riduco il video…' : uploading && !analyzing ? 'Carico il video…' : 'Analizzo… (30-90 secondi)'}
                 </>
               ) : (
                 'Analizza video'
@@ -254,8 +367,8 @@ const ViralAnalyzer: React.FC = () => {
             )}
             {editing && (
               <div className="space-y-3 p-5 rounded-xl border" style={{ borderColor: 'var(--viola)' }}>
-                <label className="text-[10px] font-black uppercase block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>Perché funziona</label>
-                <Textarea value={editText} onChange={e => setEditText(e.target.value)} rows={6} />
+                <label htmlFor="analisi-modifica" className="text-[10px] font-black uppercase block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>{ETICHETTE.perche}</label>
+                <Textarea id="analisi-modifica" value={editText} onChange={e => setEditText(e.target.value)} rows={6} />
                 <div className="flex gap-2">
                   <Button size="sm" onClick={saveEdit} disabled={savingEdit} className="gap-1.5">
                     {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Salva
@@ -266,132 +379,7 @@ const ViralAnalyzer: React.FC = () => {
                 </div>
               </div>
             )}
-            {/* Header score */}
-            <div className="flex items-center justify-between p-5 rounded-xl" style={{ backgroundColor: 'var(--viola-dim)' }}>
-              <div className="space-y-1">
-                <div className="font-bold text-lg" style={{ color: 'var(--ink)' }}>Punteggio del post</div>
-                <div className="text-sm" style={{ color: 'var(--ink3)' }}>Valutazione complessiva del reel</div>
-              </div>
-              <div className="text-center">
-                <div
-                  className="text-5xl font-black leading-none"
-                  style={{ color: result.score >= 75 ? 'var(--rosa)' : result.score >= 50 ? 'var(--viola)' : 'var(--ink3)' }}
-                >
-                  {result.score}
-                </div>
-                <div className="text-xs font-semibold mt-1" style={{ color: 'var(--ink3)' }}>/100</div>
-              </div>
-            </div>
-
-            {/* Analisi generale */}
-            {result.analysis && (
-              <div className="p-5 rounded-xl border" style={{ borderColor: 'var(--line)' }}>
-                <div className="flex items-center gap-2 mb-3">
-                  <Eye className="h-5 w-5" style={{ color: 'var(--viola)' }} />
-                  <span className="text-base font-bold" style={{ color: 'var(--ink)' }}>Perché funziona</span>
-                </div>
-                {/* Il modello scrive in markdown («**Titolo:** testo», elenchi): si rende, niente asterischi a schermo. */}
-                <TestoMarkdown testo={result.analysis} className="text-base leading-relaxed" style={{ color: 'var(--ink2)' }} />
-              </div>
-            )}
-
-            {/* Pattern + Visual + Audio side-by-side */}
-            <div className="grid lg:grid-cols-2 gap-4">
-              {result.patterns && (
-                <div className="p-5 rounded-xl" style={{ backgroundColor: 'rgba(229,38,127,0.06)' }}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <Zap className="h-5 w-5" style={{ color: 'var(--rosa)' }} />
-                    <span className="text-base font-bold" style={{ color: 'var(--rosa)' }}>Pattern trovati</span>
-                  </div>
-                  <div className="space-y-2 text-sm" style={{ color: 'var(--ink2)' }}>
-                    {result.patterns.hook_type && (
-                      <div><strong style={{ color: 'var(--ink)' }}>Hook:</strong> <InlineMarkdown testo={result.patterns.hook_type} /></div>
-                    )}
-                    {result.patterns.cta_style && (
-                      <div><strong style={{ color: 'var(--ink)' }}>CTA:</strong> <InlineMarkdown testo={result.patterns.cta_style} /></div>
-                    )}
-                    {result.patterns.hashtag_strategy && (
-                      <div><strong style={{ color: 'var(--ink)' }}>Hashtag:</strong> <InlineMarkdown testo={result.patterns.hashtag_strategy} /></div>
-                    )}
-                    {result.patterns.emotional_triggers?.length > 0 && (
-                      <div className="pt-2" style={{ borderTop: '1px solid rgba(229,38,127,0.15)' }}>
-                        <div className="text-xs font-semibold mb-1.5" style={{ color: 'var(--ink3)' }}>Trigger emotivi</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {result.patterns.emotional_triggers.map((t: string, i: number) => (
-                            <Badge key={i} variant="outline" className="text-xs">{t}</Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {result.patterns?.structure?.length > 0 && (
-                <div className="p-5 rounded-xl" style={{ backgroundColor: 'rgba(85,70,151,0.06)' }}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <Zap className="h-5 w-5" style={{ color: 'var(--viola)' }} />
-                    <span className="text-base font-bold" style={{ color: 'var(--viola)' }}>Struttura narrativa</span>
-                  </div>
-                  <ol className="text-sm space-y-2" style={{ color: 'var(--ink2)' }}>
-                    {result.patterns.structure.map((s: string, i: number) => (
-                      <li key={i} className="flex gap-3">
-                        <span
-                          className="flex-shrink-0 rounded-full w-6 h-6 flex items-center justify-center text-xs font-bold"
-                          style={{ backgroundColor: 'var(--viola)', color: 'white' }}
-                        >
-                          {i + 1}
-                        </span>
-                        <span className="pt-0.5"><InlineMarkdown testo={s} /></span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-
-              {result.visual_analysis && (
-                <div className="p-5 rounded-xl" style={{ backgroundColor: 'rgba(56,189,248,0.06)' }}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <ImageIcon className="h-5 w-5" style={{ color: '#38bdf8' }} />
-                    <span className="text-base font-bold" style={{ color: '#38bdf8' }}>Analisi visiva</span>
-                  </div>
-                  <TestoMarkdown testo={result.visual_analysis} className="text-sm leading-relaxed" style={{ color: 'var(--ink2)' }} />
-                </div>
-              )}
-
-              {result.audio_analysis && (
-                <div className="p-5 rounded-xl" style={{ backgroundColor: 'rgba(245,158,11,0.06)' }}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <Volume2 className="h-5 w-5" style={{ color: '#f59e0b' }} />
-                    <span className="text-base font-bold" style={{ color: '#f59e0b' }}>Analisi audio</span>
-                  </div>
-                  <TestoMarkdown testo={result.audio_analysis} className="text-sm leading-relaxed" style={{ color: 'var(--ink2)' }} />
-                </div>
-              )}
-            </div>
-
-            {/* Takeaway */}
-            {result.takeaways?.length > 0 && (
-              <div className="p-5 rounded-xl" style={{ backgroundColor: 'rgba(34,197,94,0.06)' }}>
-                <div className="flex items-center gap-2 mb-3">
-                  <Lightbulb className="h-5 w-5" style={{ color: '#22c55e' }} />
-                  <span className="text-base font-bold" style={{ color: '#22c55e' }}>Takeaway per i tuoi reel</span>
-                </div>
-                <ul className="space-y-2.5">
-                  {result.takeaways.map((t: string, i: number) => (
-                    <li key={i} className="flex gap-3 text-sm" style={{ color: 'var(--ink2)' }}>
-                      <span
-                        className="flex-shrink-0 rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold mt-0.5"
-                        style={{ backgroundColor: '#22c55e', color: 'white' }}
-                      >
-                        {i + 1}
-                      </span>
-                      <span><InlineMarkdown testo={t} /></span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <RisultatoAnalisi result={result} onNuovoScript={() => navigate(linkScriptDaAnalisi(result))} />
           </div>
         )}
 
@@ -413,23 +401,16 @@ const ViralAnalyzer: React.FC = () => {
                   >
                   <button
                     onClick={() => {
-                      setResult({
-                        score: eng.score,
-                        analysis: eng.analysis || a.analysis_text,
-                        patterns: a.patterns,
-                        visual_analysis: eng.visual_analysis,
-                        audio_analysis: eng.audio_analysis,
-                        takeaways: eng.takeaways || [],
-                      });
+                      setResult(risultatoDaRiga(a));
                       setCurrentId(a.id);
                       setEditing(false);
                     }}
                     className="flex items-center gap-3 text-sm p-3 flex-1 min-w-0 text-left transition-colors"
                     style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
                   >
-                    <Badge variant="outline" className="text-xs">{a.platform}</Badge>
+                    <Badge variant="outline" className="text-xs">{a.platform === 'instagram' ? 'Instagram' : a.platform}</Badge>
                     <span className="truncate flex-1 font-medium" style={{ color: 'var(--ink)' }}>
-                      {a.post_url || (a.analysis_text ? senzaMarkdown(a.analysis_text).substring(0, 60) : '') || 'Analisi video'}
+                      {a.post_url || eng.argomento || (a.analysis_text ? inItaliano(senzaMarkdown(a.analysis_text)).substring(0, 60) : '') || 'Analisi video'}
                     </span>
                     {typeof score === 'number' && (
                       <span
@@ -445,6 +426,7 @@ const ViralAnalyzer: React.FC = () => {
                   </button>
                   <button
                     title="Elimina analisi"
+                    aria-label="Elimina analisi"
                     onClick={() => removeAnalysis(a.id)}
                     className="p-2 mr-1 rounded-md hover:bg-red-50"
                     style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#dc2626' }}
