@@ -2,6 +2,7 @@
 // Le tabelle virali_* non sono ancora nei tipi generati: si passa da `any`.
 
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { senzaDoppioni, videoAdatto, type AnalisiVideo, type CategoriaInserzione, type Copione, type Paese, type Piattaforma, type TipoCopia } from '@/lib/brand/virali';
 import { contaParole } from '@/lib/brand/copioneReel';
 import { messaggioErrore as inItaliano } from '@/lib/errors';
@@ -267,7 +268,7 @@ async function messaggioErrore(error: unknown): Promise<string> {
 }
 
 async function chiama<T>(funzione: string, body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke(funzione, { body });
+  const { data, error } = await invocaFunzione(funzione, { body });
   if (error) throw new Error(await messaggioErrore(error));
   if ((data as { error?: string })?.error) throw new Error(inItaliano((data as { error: string }).error));
   return data as T;

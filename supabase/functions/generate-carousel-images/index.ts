@@ -4,6 +4,7 @@ import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit 
 import { corsHeaders, handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { safeFetch } from "../_shared/ssrf.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
+import { scadenzaDa } from "../_shared/durata.ts";
 import { PROMPT_ETICHETTE, assegnaFoto, daGuardare, leggiEtichette, tagDaEtichette } from "../_shared/brand/fotoBrand.ts";
 import { assegnaFotoStorie } from "../_shared/brand/fotoStorie.ts";
 import { resolveProfession, getProfession, DEFAULT_PROFESSION_ID, type ProfessionBrandLike, type ProfessionProfile, type ResolvedProfession } from "../_shared/brand/profession.ts";
@@ -102,6 +103,11 @@ serve(async (req) => {
   const preflight = handlePreflight(req);
   if (preflight) return preflight;
 
+  // Le immagini AI hanno 100 s dall'arrivo della richiesta: oltre, le slide
+  // rimaste cadono sullo stock e la risposta parte ben prima dei 150 s del
+  // gateway (tenuta sotto sforzo, revisione v4 riga 1).
+  const scadenzaAi = scadenzaDa(Date.now(), 100_000);
+
   try {
     // ── Require JWT — anonymous calls were used to enumerate other users' brand pools
     const auth = await requireAuth(req);
@@ -169,7 +175,7 @@ serve(async (req) => {
         per_page: '5',
         lang: body.testLocale || 'en',
       });
-      const r = await fetch(`https://pixabay.com/api/?${params}`);
+      const r = await fetch(`https://pixabay.com/api/?${params}`, { signal: AbortSignal.timeout(10_000) });
       const status = r.status;
       const text = await r.text();
       let parsed: any = null;
@@ -364,7 +370,7 @@ serve(async (req) => {
       await Promise.allSettled(daGenerare.map(async ({ slide, originalIndex }: any) => {
         try {
           const prompt = buildAiPrompt(slide, slide?.tipo === "cover", aiStyle, prof.profile);
-          const generated = await generateAiImage(prompt, GEMINI_IMG_KEY, aiAspect, aiModels, OPENAI_IMG_KEY, aiErrors);
+          const generated = await generateAiImage(prompt, GEMINI_IMG_KEY, aiAspect, aiModels, OPENAI_IMG_KEY, aiErrors, scadenzaAi);
           if (!generated) {
             console.log("AI: nessuna immagine per slide " + originalIndex);
             return;
@@ -535,6 +541,7 @@ async function etichettaFotoDelBrand(
         apiKey: chiave,
         model: "gemini-2.5-flash",
         maxRetries: 2,
+        tempoMassimoMs: 30_000,
         body: {
           contents: [{ role: "user", parts: [{ inline_data: { mime_type: tipo, data: btoa(bin) } }, { text: PROMPT_ETICHETTE }] }],
           generationConfig: { temperature: 0, responseMimeType: "application/json" },
@@ -931,9 +938,18 @@ async function pixabaySearch(
     orientation: 'all',
   });
 
-  const response = await fetch(`https://pixabay.com/api/?${params}`, {
-    headers: { 'Accept': 'application/json' },
-  });
+  // 10 s al massimo: lo stock e il ripiego quando l'AI non ce la fa, non deve
+  // a sua volta tenere aperta la richiesta.
+  let response: Response;
+  try {
+    response = await fetch(`https://pixabay.com/api/?${params}`, {
+      headers: { 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (e) {
+    console.warn(`Pixabay non ha risposto per "${query}":`, (e as Error)?.name || e);
+    return [];
+  }
 
   if (!response.ok) {
     console.warn(`Pixabay HTTP ${response.status} for "${query}"`);

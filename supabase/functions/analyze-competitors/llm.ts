@@ -1,3 +1,5 @@
+import { fetchEntro } from "../_shared/durata.ts";
+
 /**
  * Call Gemini once with system + user prompt. Returns parsed JSON or throws.
  */
@@ -5,9 +7,12 @@ export async function callGemini(
   apiKey: string,
   systemPrompt: string,
   userPrompt: string,
-  temperature = 0.7
+  temperature = 0.7,
+  scadenza?: number,
 ): Promise<any> {
-  const response = await fetch(
+  // Durata massima (revisione v4, riga 1): al massimo 120 s e mai oltre la
+  // scadenza della richiesta; allo scadere TempoScaduto.
+  const response = await fetchEntro(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
     {
       method: "POST",
@@ -20,7 +25,8 @@ export async function callGemini(
           responseMimeType: "application/json",
         },
       }),
-    }
+    },
+    { scadenza },
   );
 
   if (!response.ok) {

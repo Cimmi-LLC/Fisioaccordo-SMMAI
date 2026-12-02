@@ -1,5 +1,6 @@
 
 import { supabase } from "@/integrations/supabase/client";
+import { invocaFunzione } from '@/lib/invocaFunzione';
 
 export interface TopicAnalysis {
   type: 'problem' | 'solution' | 'general';
@@ -62,7 +63,7 @@ export class IntelligentCopyService {
     tone: string,
     user: any
   ): Promise<string> {
-    const { data, error } = await supabase.functions.invoke('generate-content', {
+    const { data, error } = await invocaFunzione('generate-content', {
       body: {
         topic,
         audience,
@@ -94,7 +95,7 @@ export class IntelligentCopyService {
     // Use the same edge function with format context in the topic
     const enhancedTopic = `[Format: ${format.name}] ${topic}. Segui questo template: ${format.template}`;
     
-    const { data, error } = await supabase.functions.invoke('generate-content', {
+    const { data, error } = await invocaFunzione('generate-content', {
       body: {
         topic: enhancedTopic,
         audience,

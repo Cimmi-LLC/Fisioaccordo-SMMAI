@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { messaggioErrore } from '@/lib/errors';
@@ -55,7 +56,7 @@ export const useTrends = () => {
     try {
       const excludeTopics = append ? trends.map(t => t.topic) : [];
 
-      const { data, error } = await supabase.functions.invoke('find-trends', {
+      const { data, error } = await invocaFunzione('find-trends', {
         body: { niche, platform, count: 10, excludeTopics, contesto, brandId }
       });
       if (error) throw error;

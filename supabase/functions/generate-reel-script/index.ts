@@ -4,6 +4,7 @@ import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { creaConBrand, filtroDelBrand } from "../_shared/brand/archivioBrand.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
 import { resolveProfession, professionPromptBlock, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
@@ -58,6 +59,8 @@ const corsHeaders = {
 };
 
 serve(async (req) => {
+  // Durata massima (revisione v4, riga 1): sotto i 150 s del gateway.
+  const scadenza = scadenzaDa();
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
@@ -240,6 +243,9 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","gancio
       const r = await callGeminiWithRetry({
         apiKey: GEMINI_API_KEY,
         maxRetries: 2,
+        // Gli angoli sono il primo passo: al massimo 40 s, poi si va avanti senza.
+        tempoMassimoMs: 40_000,
+        scadenza,
         body: {
           system_instruction: { parts: [{ text: sys }] },
           contents: [{ role: "user", parts: [{ text: usr }] }],
@@ -326,6 +332,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
 
     const geminiResult = await callGeminiWithRetry({
       apiKey: GEMINI_API_KEY,
+      scadenza,
       body: {
         system_instruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
@@ -334,7 +341,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     });
 
     if (!geminiResult.ok) {
-      const userMsg = geminiResult.status === 503
+      const userMsg = geminiResult.tempo
+        ? MESSAGGIO_TEMPO_SCADUTO
+        : geminiResult.status === 503
         ? "Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi."
         : geminiResult.status === 429
         ? "Quota Gemini superata. Riprova tra qualche minuto."
@@ -387,9 +396,11 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     };
     let esito = problemi(parsed);
     if (esito.fuori.length + esito.correggi.length > 0) {
+      // Se il tempo finisce si tiene la prima versione.
       const riscrittura = await callGeminiWithRetry({
         apiKey: GEMINI_API_KEY,
         maxRetries: 2,
+        scadenza,
         body: {
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: "user", parts: [{ text: `${userPrompt}
