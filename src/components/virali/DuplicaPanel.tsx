@@ -122,7 +122,15 @@ const DuplicaPanel: React.FC<{
         setNonAdatto(r.motivo || 'Nel video non c\'è un parlato né una struttura da rifare per uno studio.');
         return;
       }
-      setCopione(r.copione);
+      // Argomento e tema dell'originale servono al semaforo del copione
+      // (esercizio rimasto da un'altra parte del corpo): la funzione già
+      // aggiornata li scrive, qui si completano se mancano.
+      const tema = argomento.trim();
+      setCopione({
+        ...r.copione,
+        ...(tema && !r.copione.argomento ? { argomento: tema } : {}),
+        ...(!r.copione.tema_originale && r.analisi?.topic ? { tema_originale: r.analisi.topic } : {}),
+      });
       toast({ title: 'Copione pronto: eccolo qui sotto', description: 'Resta salvato anche in «I miei copioni» e nell\'Archivio.' });
     } catch (e) {
       toast({ title: 'Non sono riuscito a duplicarlo', description: messaggioErrore(e), variant: 'destructive' });
@@ -197,7 +205,7 @@ const DuplicaPanel: React.FC<{
         </div>
       )}
 
-      {copione && <div ref={copioneRef}><CopioneView copione={copione} /></div>}
+      {copione && <div ref={copioneRef}><CopioneView copione={copione} brand={activeBrand} brandId={activeBrandId} /></div>}
     </div>
   );
 };
