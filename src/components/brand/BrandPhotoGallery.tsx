@@ -5,6 +5,8 @@ import { haTestoSopra, tagVisibili } from '@/lib/brand/fotoBrand';
 import { avvisoFotoPiccola, fotoPiccola, misuraFile, LATO_CORTO_MINIMO } from '@/lib/fotoMisura';
 import { useAzioneConAnnulla } from '@/hooks/useAzioneConAnnulla';
 import { useToast } from '@/hooks/use-toast';
+import PuntoFocale from '@/components/stories/PuntoFocale';
+import { fuocoDaTag } from '@/lib/brand/fotoBrand';
 
 interface Props {
   brandId: string | null;
@@ -16,7 +18,9 @@ interface Props {
  * for keyword matching against the slide's photoQuery.
  */
 const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
-  const { photos, loading, busy, addFromFile, remove, updateMeta } = useBrandPhotos(brandId);
+  const { photos, loading, busy, addFromFile, remove, updateMeta, setFuoco } = useBrandPhotos(brandId);
+  // Foto di cui si sceglie il punto focale (ritaglio sul volto nelle storie, revisione v4).
+  const [fuocoDi, setFuocoDi] = useState<BrandPhoto | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftCaption, setDraftCaption] = useState('');
@@ -198,6 +202,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
                     </div>
                   </div>
                 ) : (
+                  <>
                   <button type="button" className="p-2 flex flex-col gap-1 cursor-pointer text-left w-full" onClick={() => startEdit(photo)} title="Clicca per modificare" aria-label="Modifica didascalia e parole chiave" style={{ background: 'transparent', border: 'none' }}>
                     <div className="text-[10px] truncate" style={{ color: photo.caption ? 'var(--ink)' : 'var(--ink3)', fontStyle: photo.caption ? 'normal' : 'italic' }}>
                       {photo.caption || '+ aggiungi didascalia'}
@@ -222,11 +227,25 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
                       </div>
                     )}
                   </button>
+                  <button type="button" onClick={() => setFuocoDi(photo)} className="px-2 pb-2 text-left text-[9px] font-semibold underline" style={{ background: 'transparent', border: 'none', color: 'var(--viola)', cursor: 'pointer' }}>
+                    {fuocoDaTag(photo.tags)?.aMano ? 'Punto focale scelto: cambia' : 'Scegli il punto focale'}
+                  </button>
+                  </>
                 )}
               </div>
             );
           })}
         </div>
+      )}
+      {fuocoDi && (
+        <PuntoFocale
+          key={fuocoDi.id}
+          aperto
+          url={fuocoDi.url}
+          tags={fuocoDi.tags}
+          onSalva={(punto) => setFuoco(fuocoDi, punto)}
+          onChiudi={() => setFuocoDi(null)}
+        />
       )}
     </div>
   );

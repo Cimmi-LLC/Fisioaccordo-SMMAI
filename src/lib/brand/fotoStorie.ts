@@ -32,11 +32,22 @@ const GENERICA = /\britratt\p{L}*|\bportrait\b|\bprimo piano\b|\bstudio\b|\bambu
 
 const VUOTE = new Set(['della', 'delle', 'dello', 'degli', 'nella', 'nelle', 'questo', 'questa', 'quando', 'come', 'cosa', 'sono', 'anche', 'molto', 'tutto', 'tutti', 'perché', 'perche', 'dopo', 'prima', 'sempre', 'ogni', 'your', 'with', 'from', 'that', 'this', 'what', 'tuoi', 'tuo', 'tua', 'tue']);
 
+// Parole che stanno su quasi ogni foto e quasi ogni storia di uno studio: da
+// sole non dicono che la foto c'entra. Revisione v5: «Cosa fare in caso di
+// vertigini» è uscita con la foto del trattamento alla gamba, legata alla
+// storia solo da «trattamento / treatment».
+const GENERICHE_DI_MESTIERE = new Set([
+  'trattamento', 'trattamenti', 'treatment', 'terapia', 'terapie', 'therapy', 'fisioterapia', 'physiotherapy', 'physical',
+  'fisioterapista', 'physiotherapist', 'paziente', 'pazienti', 'patient', 'dolore', 'dolori', 'pain', 'salute', 'health',
+  'esercizio', 'esercizi', 'exercise', 'exercises', 'studio', 'visita', 'seduta', 'sedute', 'session', 'benessere', 'wellness',
+  'corpo', 'body', 'woman', 'donna', 'uomo', 'person', 'persona', 'people',
+]);
+
 function parole(testo: string): string[] {
   return String(testo || '')
     .toLocaleLowerCase('it')
     .split(/[^\p{L}]+/u)
-    .filter((w) => w.length >= 4 && !VUOTE.has(w));
+    .filter((w) => w.length >= 4 && !VUOTE.has(w) && !GENERICHE_DI_MESTIERE.has(w));
 }
 
 /** Parti del corpo nominate in un testo. */
@@ -60,13 +71,17 @@ function comuni(a: string[], b: string[]): number {
 
 export type GiudizioFoto = { punti: number; conflitto: boolean; generica: boolean; neutra: boolean };
 
-/** Quanto una foto c'entra con il testo di una storia. */
+/**
+ * Quanto una foto c'entra con il testo di una storia. Una foto che mostra una
+ * parte del corpo va solo su una storia che parla di quella parte (v5: la
+ * gamba sulla storia delle vertigini, che non nomina nessuna parte del corpo).
+ */
 export function giudicaFoto(foto: FotoPool, testoStoria: string): GiudizioFoto {
   const tf = testoFoto(foto);
   const dS = distrettiIn(testoStoria);
   const dF = distrettiIn(tf);
   const stessi = [...dS].filter((d) => dF.has(d)).length;
-  const conflitto = dS.size > 0 && dF.size > 0 && stessi === 0;
+  const conflitto = dF.size > 0 && stessi === 0;
   const punti = conflitto ? 0 : stessi * 3 + comuni(parole(testoStoria), parole(tf));
   const generica = dF.size === 0 && (GENERICA.test(tf) || (foto.tags || []).includes(TAG_VOLTO));
   return { punti, conflitto, generica, neutra: dF.size === 0 };

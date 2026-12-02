@@ -217,7 +217,7 @@ export function tipiValidi(scelti: unknown): string[] {
   return [...new Set(lista)];
 }
 
-type ConTipo = { type?: string | null; cardType?: string | null; typeLabel?: string | null };
+type ConTipo = { type?: string | null; cardType?: string | null; typeLabel?: string | null; sondaggio?: boolean | null };
 
 /**
  * Scritta della tipologia sulla storia. Revisione v4: in «Solo testo»
@@ -225,8 +225,8 @@ type ConTipo = { type?: string | null; cardType?: string | null; typeLabel?: str
  * typeLabel. Ora la scritta viene dal tipo, sempre.
  */
 export function etichettaTipo(s: ConTipo | null | undefined): string {
-  if (s?.cardType === 'quiz_domanda') return 'Quiz';
-  if (s?.cardType === 'quiz_risposta') return 'Risposta del quiz';
+  if (s?.cardType === 'quiz_domanda') return s?.sondaggio ? 'Sondaggio' : 'Quiz';
+  if (s?.cardType === 'quiz_risposta') return s?.sondaggio ? 'Dopo il sondaggio' : 'Risposta del quiz';
   if (s?.type === 'prima_dopo') return 'Cosa succede in visita';
   const t = TIPI_STORIA.find((x) => x.id === s?.type);
   if (t) return t.label.replace(/\s*\(.*\)$/, '');
@@ -242,8 +242,27 @@ export function etichettaTipo(s: ConTipo | null | undefined): string {
 // un blocco da 6 per chiamata, tutti insieme; i blocchi riusciti restano e si
 // ritenta solo quello fallito.
 
+/**
+ * Recensioni in grafica: una per storia. Revisione v5 (02/12/2026): tre
+ * recensioni corte finivano in una sola storia; ora ognuna ha la sua, così il
+ * semaforo e il taglio dell'esito valgono per quella recensione sola.
+ */
+export function unaRecensionePerStoria<T>(recensioni: T[] | null | undefined): T[] {
+  return (Array.isArray(recensioni) ? recensioni : []).filter(Boolean);
+}
+
 export const STORIE_PER_BLOCCO = 6;
+/** Il massimo che la generazione a blocchi sa fare (serve alla prova a 30). */
 export const STORIE_MASSIMO = 30;
+/**
+ * Il massimo del cursore. Revisione v5 (02/12/2026): la prova a 30 storie, dopo
+ * cui il 27/11 la piattaforma si era fermata per tutti, non è ancora stata
+ * ripetuta: «Finché non è fatta, fermare il cursore a 18». Si riporta a
+ * STORIE_MASSIMO solo dopo la prova con lo sviluppatore e i log aperti.
+ */
+export const STORIE_CURSORE_MASSIMO = 18;
+/** La riga sotto il cursore che spiega perché si ferma a 18. */
+export const RIGA_CURSORE = `Per ora al massimo ${STORIE_CURSORE_MASSIMO}: oltre, la prova con ${STORIE_MASSIMO} storie non è ancora stata fatta.`;
 /** Oltre questo tempo un blocco si chiude (il server si ferma prima, a 100 s). */
 export const BLOCCO_TEMPO_MASSIMO_MS = 120_000;
 

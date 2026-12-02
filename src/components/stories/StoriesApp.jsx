@@ -1,13 +1,21 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { RefreshCw } from "lucide-react";
+import { Crosshair, Pencil, RefreshCw } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { SFONDI_PRONTI, dipingi, disegnaSfondo, impaginaRecensioni, impaginaStoria, titoloRecensioni } from "@/lib/storieDisegno";
 import { nomeAutore, testoRecensione } from "@/lib/brand/recensioni";
-import { soloIniziali, temaFuoriMestiere } from "@/lib/brand/semaforo";
+import { regolaAltraProfessione, richiestaRiscritta, soloIniziali, temaDaConfermare, tuttoVerde } from "@/lib/brand/semaforo";
 import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
+import { fuocoDaTag } from "@/lib/brand/fotoBrand";
 import { messaggioErrore } from "@/lib/errors";
-import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, STORIE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi } from "@/lib/storie";
-import { avvisiDoppioni, avvisiRecensione, avvisiStoria, compitiDelLotto, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, testoDelKit } from "@/lib/storiePrompt";
-import { caricaFotoBrand, invocaConTempo } from "@/lib/storieChiamate";
+import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, RIGA_CURSORE, STORIE_CURSORE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi, unaRecensionePerStoria } from "@/lib/storie";
+import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, rifinisciStorie, testoDelKit } from "@/lib/storiePrompt";
+import { invocaConTempo } from "@/lib/storieChiamate";
+import { caricaArchivioBrand, caricaFotoDelBrand, salvaFuocoFoto } from "@/lib/storieCarica";
+import { unisciUltimi } from "@/lib/storieUltimi";
+import { righeDelLotto, righeRecensione, storiaDaTesto, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
+import { SemaforoPannello, useControlloSemaforo } from "@/components/semaforo/Semaforo";
+import CostoStimato from "@/components/settings/CostoStimato";
+import PuntoFocale from "@/components/stories/PuntoFocale";
 import { useStoryTemplates } from "@/hooks/useStoryTemplates";
 import { useStoryBatches } from "@/hooks/useStoryBatches";
 import ScheduleStoriesDialog from "@/components/schedule/ScheduleStoriesDialog";
@@ -505,15 +513,16 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn
 }
 
 
-// Ogni storia passa dal semaforo comune (src/lib/brand/semaforo.ts) più i
-// controlli delle storie: titolo con promessa, tema fuori nicchia
-// (src/lib/storiePrompt.ts). Quello che è giallo si segna sulla storia.
-const segnaStoria=(story,client,tema)=>({...story,da_rivedere:avvisiStoria(story,client,{tema})});
-
 // Storie a blocchi da 6, tutti insieme (revisione v4: oltre 12 non usciva
 // niente). I blocchi riusciti restano, quello fallito si ritenta da solo.
+// Ogni blocco vede le tipologie e i temi degli altri blocchi (revisione v5),
+// gli ultimi contenuti del brand (v4, riga 4: carosello «meno stretching» e
+// storie sullo stretching) e, se serve, la richiesta riscritta e la regola per
+// il tema di un'altra professione. Dopo arrivano le correzioni che si fanno da
+// sole (rifinisciStorie, src/lib/storiePrompt.ts), ognuna detta sotto la
+// storia. Il semaforo lo calcola la pagina, sul testo di adesso.
 // Torna le storie e quanti contenuti mancano.
-async function generateStories(client,qty,activeTypes,tema,avanzamento){
+async function generateStories(client,qty,activeTypes,tema,avanzamento,extra={}){
   const tipi=tipiValidi(activeTypes);
   const ammessi=tipi.length?tipi:["curiosita"];
   const compiti=compitiDelLotto(qty,ammessi,client,tema);
@@ -522,17 +531,16 @@ async function generateStories(client,qty,activeTypes,tema,avanzamento){
   const vi=client.viBase64&&client.viMime==="application/pdf"?{type:"document",source:{type:"base64",media_type:"application/pdf",data:client.viBase64}}:null;
   const esito=await generaABlocchi(qty,async(n,k,tot)=>{
     const miei=compiti.slice(inizi[k],inizi[k]+n);
-    const prompt=promptBlocco({cliente:client,compiti:miei,tema,blocco:k,totaleBlocchi:tot,oggi:new Date()});
+    const prompt=promptBlocco({cliente:client,compiti:miei,tema,blocco:k,totaleBlocchi:tot,oggi:new Date(),lotto:{compiti,inizio:inizi[k]},ultimi:extra.ultimi||[],richiestaRiscritta:extra.richiesta||null,regolaTema:extra.regolaTema||""});
     const content=vi?[vi,{type:"text",text:prompt}]:[{type:"text",text:prompt}];
     // Risposta in JSON puro, un tetto al «ragionamento» del modello, e il
     // server si ferma prima che scada il tempo di chi aspetta qui.
     const r=await chiamaStorie([{role:"user",content}],{max:8192,json:true,pensiero:1024,tempoMs:BLOCCO_TEMPO_MASSIMO_MS,tempoServerS:100});
     return normalizzaBlocco(leggiArrayStorie(r.testo),ammessi);
   },{avanzamento});
-  const segnate=rifinisciLotto(esito.storie).map(st=>segnaStoria(st,client,tema));
-  // Stesso titolo in due blocchi (prova dal vivo del 01/12/2026): la seconda si segna.
-  const doppi=avvisiDoppioni(segnate);
-  const storie=segnate.map((st,i)=>doppi[i].length?{...st,da_rivedere:[...(st.da_rivedere||[]),...doppi[i]]}:st);
+  // Stesso titolo in due blocchi (prova dal vivo del 01/12/2026): lo segna il
+  // semaforo della pagina (riga «Già detto»).
+  const storie=rifinisciStorie(rifinisciLotto(esito.storie),client,{tipi:ammessi});
   return { storie, mancanti:Math.max(0,qty-contaContenuti(storie)), errori:esito.errori };
 }
 
@@ -583,6 +591,24 @@ function ReviewEditModal({review,onSave,onClose}){
       <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
         <SBtn onClick={onClose}>Annulla</SBtn>
         <PBtn onClick={()=>onSave(r)}>Salva</PBtn>
+      </div>
+    </div>
+  </div>;
+}
+
+// Modifica a mano di una storia: il semaforo si ricalcola sul testo nuovo.
+function StoryEditModal({story,onSave,onClose}){
+  const [h,setH]=useState(story?.headline||"");
+  const [t,setT]=useState(story?.text||"");
+  return <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:998,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+    <div role="dialog" aria-modal="true" aria-labelledby="storia-mod-titolo" onClick={e=>e.stopPropagation()} style={{background:"var(--surface)",borderRadius:20,padding:28,width:"100%",maxWidth:500,border:"1px solid var(--line)",boxShadow:"0 8px 30px rgba(0,0,0,0.12)",display:"flex",flexDirection:"column",gap:16,animation:"fadeSlideUp .3s ease"}}>
+      <div id="storia-mod-titolo" style={{fontWeight:800,fontSize:16,color:"var(--ink)",letterSpacing:"-0.3px",fontFamily:"Montserrat,sans-serif"}}>Modifica la storia</div>
+      <div><Lbl c="Titolo" htmlFor="storia-mod-h"/><Inp id="storia-mod-h" value={h} maxLength={120} onChange={e=>setH(e.target.value)}/></div>
+      <div><Lbl c="Testo" htmlFor="storia-mod-t"/><textarea id="storia-mod-t" value={t} onChange={e=>setT(e.target.value)} style={{width:"100%",background:"var(--bg)",border:"1px solid var(--line)",borderRadius:9,padding:"8px 12px",color:"var(--ink)",fontSize:12,outline:"none",boxSizing:"border-box",fontFamily:"Montserrat,sans-serif",resize:"vertical",minHeight:120}}/></div>
+      <div style={{fontSize:11,color:"var(--ink3)"}}>Nel quiz le opzioni vanno una per riga («A. …», «B. …»). Dopo il salvataggio il semaforo ricontrolla la storia.</div>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+        <SBtn onClick={onClose}>Annulla</SBtn>
+        <PBtn onClick={()=>onSave({...story,headline:h.trim(),text:t.trim()})}>Salva</PBtn>
       </div>
     </div>
   </div>;
@@ -676,88 +702,102 @@ function ClientForm({init,onSave,onCancel}){
 // Opzioni del quiz scritte nella storia: vanno nell'adesivo quiz di Instagram.
 const opzioniQuiz=s=>String(s?.text||"").split("\n").map(x=>x.trim()).filter(x=>/^[A-D][.) ]/.test(x));
 
-function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto}){
+// Una storia: grafica, correzioni fatte da sole, semaforo calcolato sul testo
+// di adesso (anche dopo una modifica a mano o un clic sul semaforo) e il
+// controllo prima di scaricare. `onFotoMeta` dice alla pagina quale foto è
+// finita nella storia (misura, punto focale, foto del brand): serve alla riga
+// Foto del semaforo e ai file da scaricare o programmare.
+function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto,onFotoMeta,righe,onCambia,onModifica,onPuntoFocale,controlla,brandId}){
   const [jpg,setJpg]=useState(null);
   // File da scaricare: per la domanda del quiz senza la guida «aggiungi qui l'adesivo».
   const [finale,setFinale]=useState(null);
   const [rend,setRend]=useState(false);
   // Motivo per cui la storia è uscita senza foto (null = ha la foto o non la prevede).
   const [senzaFoto,setSenzaFoto]=useState(null);
+  // «Riprova la foto» su una foto del brand: si passa a una foto di repertorio o generata.
+  const [senzaBrand,setSenzaBrand]=useState(false);
+  const [meta,setMeta]=useState(null);
+  // Solo l'ultimo disegno vale (il testo può cambiare mentre si disegna).
+  const giro=useRef(0);
   const domandaQuiz=story.cardType==="quiz_domanda";
   const render=useCallback(async(forza=false)=>{
+    const mio=++giro.current;
     setRend(true);setSenzaFoto(null);
+    let foto=null,jpgNuovo=null,finaleNuovo=null,motivo=null;
     try{
       await ensureFont(client.brandFont||"Montserrat");
-      let pi=null;
+      let pi=null,url=null;
       const np=withPhotos&&storiaConFoto(story);
+      const info=senzaBrand&&infoFoto?.brand?{...infoFoto,brand:null,record:null}:infoFoto;
       if(np&&story.photoQuery){
         onFoto&&onFoto(idx,"cerco");
-        const esito=await cercaFotoPer(story,infoFoto,forza);
-        if(esito.url)pi=await loadImg(esito.url);
+        const esito=await cercaFotoPer(story,info,forza);
+        if(esito.url){pi=await loadImg(esito.url);url=esito.url;}
         if(pi){onFoto&&onFoto(idx,"ok");}
-        else{setSenzaFoto(fraseSenzaFoto(esito.url?"errore":esito.motivo));onFoto&&onFoto(idx,"senza");}
+        else{motivo=fraseSenzaFoto(esito.url?"errore":esito.motivo);onFoto&&onFoto(idx,"senza");}
       }
-      const fuoco=pi?await trovaVolto(pi):null;
-      setJpg(await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"guida"}));
-      setFinale(domandaQuiz?await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"vuoto"}):null);
+      // Punto focale: quello salvato sulla foto del brand (scelto a mano o
+      // calcolato al caricamento), altrimenti il rilevatore del browser.
+      const rec=pi&&info?.record&&info.brand===url?info.record:null;
+      const salvato=rec?fuocoDaTag(rec.tags):null;
+      const fuoco=pi?(salvato?{x:salvato.x,y:salvato.y,h:salvato.h}:await trovaVolto(pi)):null;
+      if(pi)foto={id:rec?.id||url,url,tags:rec?.tags||null,caption:rec?.caption||null,larghezza:pi.naturalWidth||pi.width||0,altezza:pi.naturalHeight||pi.height||0,fuoco,delBrand:!!rec};
+      jpgNuovo=await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"guida"});
+      finaleNuovo=domandaQuiz?await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"vuoto"}):null;
     }catch(e){console.error(e);}
+    if(mio!==giro.current)return;
+    setJpg(jpgNuovo);setFinale(finaleNuovo);setSenzaFoto(motivo);
+    setMeta(foto);onFotoMeta&&onFotoMeta(idx,foto);
     setRend(false);
-  },[story,client,withPhotos,idx,onFoto,infoFoto,domandaQuiz]);
+  },[story,client,withPhotos,idx,onFoto,onFotoMeta,infoFoto,domandaQuiz,senzaBrand]);
   useEffect(()=>{render();},[render]);
   const dl=()=>{const file=finale||jpg;if(!file)return;const a=document.createElement("a");a.href=file;a.download="storia_"+(client.name||"f").replace(/\s/g,"_")+"_"+(idx+1)+".jpg";a.click();};
+  const riprovaFoto=()=>{if(infoFoto?.brand&&!senzaBrand)setSenzaBrand(true);else render(true);};
   const etichetta=etichettaTipo(story);
   const opzioni=domandaQuiz?opzioniQuiz(story):[];
-  return <div style={{background:S,borderRadius:14,overflow:"hidden",border:GLASS_BD,transition:"border-color .2s"}} onMouseEnter={e=>e.currentTarget.style.borderColor=ACC+"55"} onMouseLeave={e=>e.currentTarget.style.borderColor="rgba(85,70,151,0.10)"}>
+  const gialla=!tuttoVerde(righe||[]);
+  const fotoGialla=(righe||[]).some(r=>r.id==="foto"&&!r.verde);
+  const link={background:"none",border:"none",padding:0,color:"#554697",fontWeight:800,fontSize:10,cursor:"pointer",textDecoration:"underline"};
+  return <div style={{background:S,borderRadius:14,overflow:"hidden",border:gialla?"2px solid #f59e0b":GLASS_BD,transition:"border-color .2s"}}>
     <div role={jpg?"button":undefined} tabIndex={jpg?0:undefined} aria-label={jpg?"Ingrandisci la storia "+(idx+1):undefined} onKeyDown={e=>{if(jpg&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onZoom(jpg);}}} style={{aspectRatio:"9/16",background:"#ddd",position:"relative",overflow:"hidden",cursor:jpg?"zoom-in":"default"}} onClick={()=>jpg&&onZoom(jpg)}>
       {rend&&<div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:8,background:"#0a0a0a"}}><div style={{width:26,height:26,border:"3px solid "+ACC+"33",borderTop:"3px solid "+ACC,borderRadius:"50%",animation:"spin 1s linear infinite"}}/><span style={{fontSize:9,color:M,fontFamily:"monospace"}}>render</span></div>}
       {jpg&&!rend&&<img src={jpg} alt={"Storia "+(idx+1)+": "+(story.headline||etichetta)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>}
       {jpg&&!rend&&<div aria-hidden="true" style={{position:"absolute",top:6,right:6,background:"rgba(0,0,0,0.4)",borderRadius:6,padding:"2px 6px",fontSize:9,color:"#fff"}}>zoom</div>}
+      {gialla&&!rend&&<div aria-hidden="true" style={{position:"absolute",top:6,left:6,background:"#f59e0b",borderRadius:6,padding:"2px 8px",fontSize:9,color:"#1a1a1a",fontWeight:700}}>da rivedere</div>}
     </div>
-    <div style={{padding:"9px 11px",display:"flex",flexDirection:"column",gap:4}}>
+    <div style={{padding:"9px 11px",display:"flex",flexDirection:"column",gap:5}}>
       <div style={{fontSize:10,color:ACC,fontWeight:700,fontFamily:"monospace"}}>{story.emoji} {etichetta}</div>
-      <div style={{fontSize:11,color:T,lineHeight:1.4,fontWeight:600}}>{(story.headline||"").slice(0,50)}{(story.headline||"").length>50?"...":""}</div>
+      <div style={{fontSize:11,color:T,lineHeight:1.4,fontWeight:600}}>{(story.headline||"").slice(0,60)}{(story.headline||"").length>60?"...":""}</div>
       {opzioni.length>0&&<div style={{fontSize:10,color:"var(--ink2)",lineHeight:1.4,background:"rgba(85,70,151,0.06)",borderRadius:6,padding:"5px 7px"}}>
-        <b>Da scrivere nell'adesivo quiz:</b> {opzioni.join(" · ")}
+        <b>Da scrivere nell'adesivo {story.sondaggio?"sondaggio":"quiz"}:</b> {opzioni.join(" · ")}
       </div>}
-      {story.da_rivedere&&story.da_rivedere.length>0&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600}} title="Semaforo: promesse, promozioni, fatti da verificare, cautele, cose che il tuo brand non dice">
-        Da rivedere prima di pubblicare: {story.da_rivedere.join(" · ")}
+      {Array.isArray(story.corretto)&&story.corretto.length>0&&<div style={{fontSize:10,color:"var(--ink2)",lineHeight:1.4,background:"rgba(85,70,151,0.06)",borderRadius:6,padding:"5px 7px"}}>
+        <b>Sistemato da solo:</b> {story.corretto.join(" ")}
       </div>}
       {senzaFoto&&!rend&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600}}>
         {senzaFoto}: la storia è uscita solo con il testo.{" "}
-        <button onClick={()=>render(true)} style={{background:"none",border:"none",padding:0,color:"#554697",fontWeight:800,fontSize:10,cursor:"pointer",textDecoration:"underline"}}>Riprova la foto</button>
+        <button onClick={()=>render(true)} style={link}>Riprova la foto</button>
       </div>}
+      {meta&&!rend&&<div style={{display:"flex",gap:10,flexWrap:"wrap",fontSize:10,color:fotoGialla?"#b45309":"var(--ink3)",fontWeight:600}}>
+        <button onClick={riprovaFoto} style={link} aria-label={"Riprova la foto della storia "+(idx+1)}>Riprova la foto</button>
+        {meta.delBrand&&<button onClick={()=>onPuntoFocale&&onPuntoFocale({id:meta.id,url:meta.url,tags:meta.tags})} style={{...link,display:"inline-flex",alignItems:"center",gap:3}} aria-label={"Scegli il punto focale della foto della storia "+(idx+1)}><Crosshair size={11} aria-hidden="true"/>Punto focale</button>}
+      </div>}
+      <SemaforoPannello righe={righe||[]} testo={testoStoria(story)} onCambiaTesto={t=>onCambia&&onCambia(idx,storiaDaTesto(story,t))} brandId={brandId} titolo="Semaforo" compatto/>
       <div style={{display:"flex",gap:5,marginTop:4}}>
-        <button onClick={()=>onRegen(idx)} title="Rigenera questa storia" aria-label={"Rigenera la storia "+(idx+1)} style={{flex:"0 0 36px",height:30,background:"rgba(85,70,151,0.10)",border:"1px solid rgba(85,70,151,0.25)",borderRadius:7,color:"#554697",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",transition:"all 0.15s"}} onMouseEnter={e=>{e.currentTarget.style.background="rgba(85,70,151,0.20)";}} onMouseLeave={e=>{e.currentTarget.style.background="rgba(85,70,151,0.10)";}}><RefreshCw size={13} strokeWidth={2.5} aria-hidden="true"/></button>
-        <button onClick={dl} disabled={!jpg} aria-label={"Scarica la storia "+(idx+1)+" in JPG"} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
+        <button onClick={()=>onRegen(idx)} title="Rigenera questa storia" aria-label={"Rigenera la storia "+(idx+1)} style={{flex:"0 0 34px",height:30,background:"rgba(85,70,151,0.10)",border:"1px solid rgba(85,70,151,0.25)",borderRadius:7,color:"#554697",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",transition:"all 0.15s"}} onMouseEnter={e=>{e.currentTarget.style.background="rgba(85,70,151,0.20)";}} onMouseLeave={e=>{e.currentTarget.style.background="rgba(85,70,151,0.10)";}}><RefreshCw size={13} strokeWidth={2.5} aria-hidden="true"/></button>
+        <button onClick={()=>onModifica&&onModifica(idx)} title="Modifica il testo" aria-label={"Modifica la storia "+(idx+1)} style={{flex:"0 0 34px",height:30,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:7,color:"#554697",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><Pencil size={13} strokeWidth={2.5} aria-hidden="true"/></button>
+        <button onClick={()=>controlla("scaricare",()=>righe||[],dl)} disabled={!jpg} aria-label={"Scarica la storia "+(idx+1)+" in JPG"} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
       </div>
     </div>
   </div>;
 }
 
-function groupReviews(reviews){
-  // Short reviews (<180 chars) get grouped 2-3 per card, long ones alone
-  const SHORT=180,MED=400;
-  const groups=[];
-  let i=0;
-  while(i<reviews.length){
-    const r=reviews[i];
-    const len=(r.text||"").length;
-    if(len<SHORT&&i+2<reviews.length&&(reviews[i+1].text||"").length<SHORT&&(reviews[i+2].text||"").length<SHORT){
-      groups.push([r,reviews[i+1],reviews[i+2]]);i+=3;
-    } else if(len<MED&&i+1<reviews.length&&(reviews[i+1].text||"").length<MED){
-      groups.push([r,reviews[i+1]]);i+=2;
-    } else {
-      groups.push(r);i++;
-    }
-  }
-  return groups;
-}
-
-// Recensione in grafica. Revisione v4 (bloccante): «Mi ha guarito in due
-// sedute» diventava una storia parola per parola. Ora le card con esiti,
-// tempi o numero di sedute sono gialle e propongono il taglio della frase;
-// il nome è solo con le iniziali, di serie.
-function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,titleColor,textColor,authorColor,soloIn}){
+// Recensione in grafica: UNA per storia (revisione v5). Revisione v4
+// (bloccante): «Mi ha guarito in due sedute» diventava una storia parola per
+// parola. Ora la card resta gialla finché il semaforo trova qualcosa (esiti,
+// tempi, sedute, farmaci smessi, confronti con altri professionisti); «Taglia»
+// toglie tutte le frasi intere sull'esito. Il nome è solo con le iniziali, di serie.
+function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,righe,controlla,brandId,titleColor,textColor,authorColor,soloIn}){
   const [jpg,setJpg]=useState(null);const [rend,setRend]=useState(false);
   const render=useCallback(async()=>{
     setRend(true);
@@ -769,37 +809,32 @@ function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,titleColor
   },[review,client,titleColor,textColor,authorColor,soloIn]);
   useEffect(()=>{render();},[render]);
   const dl=()=>{if(!jpg)return;const a=document.createElement("a");a.href=jpg;a.download="rec_"+(client.name||"f").replace(/\s/g,"_")+"_"+(idx+1)+".jpg";a.click();};
-  const lista=Array.isArray(review)?review:[review];
-  const conEsiti=lista.map(r=>({r,frasi:esitiDellaRecensione(testoRecensione(r?.text))})).filter(x=>x.frasi.length>0);
-  const avvisi=[...new Set(lista.flatMap(r=>avvisiRecensione(testoRecensione(r?.text),client)))];
-  const gialla=conEsiti.length>0||avvisi.length>0;
-  const nome=r=>nomeInGrafica(nomeAutore(r?.name),soloIn,soloIniziali)||"Paziente";
+  const testo=testoRecensione(review?.text);
+  const frasi=esitiDellaRecensione(testo);
+  const proposta=frasi.length?recensioneSenzaEsiti(testo):"";
+  const gialla=!tuttoVerde(righe||[]);
+  const nome=nomeInGrafica(nomeAutore(review?.name),soloIn,soloIniziali)||"Paziente";
   return <div style={{background:S,borderRadius:14,overflow:"hidden",border:gialla?"2px solid #f59e0b":GLASS_BD,transition:"border-color .2s"}}>
-    <div role={jpg?"button":undefined} tabIndex={jpg?0:undefined} aria-label={jpg?"Ingrandisci la storia recensioni "+(idx+1):undefined} onKeyDown={e=>{if(jpg&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onZoom(jpg);}}} style={{aspectRatio:"9/16",background:"#dde8dd",position:"relative",overflow:"hidden",cursor:jpg?"zoom-in":"default"}} onClick={()=>jpg&&onZoom(jpg)}>
+    <div role={jpg?"button":undefined} tabIndex={jpg?0:undefined} aria-label={jpg?"Ingrandisci la storia recensione "+(idx+1):undefined} onKeyDown={e=>{if(jpg&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onZoom(jpg);}}} style={{aspectRatio:"9/16",background:"#dde8dd",position:"relative",overflow:"hidden",cursor:jpg?"zoom-in":"default"}} onClick={()=>jpg&&onZoom(jpg)}>
       {rend&&<div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:8,background:"#0a0a0a"}}><div style={{width:26,height:26,border:"3px solid "+ACC+"33",borderTop:"3px solid "+ACC,borderRadius:"50%",animation:"spin 1s linear infinite"}}/><span style={{fontSize:9,color:M,fontFamily:"monospace"}}>render</span></div>}
-      {jpg&&!rend&&<img src={jpg} alt={"Storia recensioni "+(idx+1)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>}
+      {jpg&&!rend&&<img src={jpg} alt={"Storia recensione "+(idx+1)} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>}
       <div aria-hidden="true" style={{position:"absolute",top:6,left:6,background:gialla?"#f59e0b":ACC+"cc",borderRadius:6,padding:"2px 8px",fontSize:9,color:gialla?"#1a1a1a":"#062020",fontWeight:700}}>{gialla?"da rivedere":"rec"}</div>
     </div>
-    <div style={{padding:"9px 11px",display:"flex",flexDirection:"column",gap:4}}>
-      <div style={{fontSize:11,color:ACC,fontWeight:700}}>{"★".repeat(lista[0]?.stars||5)} {lista.map(nome).join(" · ")}</div>
-      <div style={{fontSize:10,color:M,lineHeight:1.4}}>{testoRecensione(lista[0]?.text).replace(/\n+/g," ").slice(0,60)}...</div>
-      {gialla&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600,background:"rgba(245,158,11,0.10)",borderRadius:6,padding:"6px 7px",display:"flex",flexDirection:"column",gap:5}}>
-        {conEsiti.map(({r,frasi},k)=>{
-          const proposta=recensioneSenzaEsiti(testoRecensione(r?.text));
-          return <div key={k}>
-            Racconta un esito: {frasi.map(f=>"«"+f+"»").join(" ")}. Pubblicato dallo studio diventa una promessa.
-            {proposta
-              ?<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Diventa: «{proposta.length>140?proposta.slice(0,140)+"…":proposta}»</div>
-                <button onClick={()=>onTaglia(r,proposta)} style={{marginTop:3,background:"#f59e0b",border:"none",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#1a1a1a"}}>Taglia l'esito</button></>
-              :<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Senza l'esito non resta abbastanza testo.</div>
-                <button onClick={()=>onTogli(r)} style={{marginTop:3,background:"transparent",border:"1px solid #b45309",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#b45309"}}>Togli questa recensione</button></>}
-          </div>;
-        })}
-        {avvisi.filter(a=>!/^Promesse e promozioni: Racconta un esito/.test(a)).map((a,k)=><div key={"a"+k}>{a}</div>)}
+    <div style={{padding:"9px 11px",display:"flex",flexDirection:"column",gap:5}}>
+      <div style={{fontSize:11,color:ACC,fontWeight:700}}>{"★".repeat(review?.stars||5)} {nome}</div>
+      <div style={{fontSize:10,color:M,lineHeight:1.4}}>{testo.replace(/\n+/g," ").slice(0,60)}{testo.length>60?"...":""}</div>
+      {frasi.length>0&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600,background:"rgba(245,158,11,0.10)",borderRadius:6,padding:"6px 7px"}}>
+        Da togliere: {frasi.map(f=>"«"+f+"»").join(" ")}. Pubblicato dallo studio diventa una promessa o un confronto con altri professionisti.
+        {proposta
+          ?<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Diventa: «{proposta.length>140?proposta.slice(0,140)+"…":proposta}»</div>
+            <button onClick={()=>onTaglia(review,proposta)} style={{marginTop:3,background:"#f59e0b",border:"none",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#1a1a1a"}}>Taglia l'esito</button></>
+          :<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Senza l'esito non resta abbastanza testo.</div>
+            <button onClick={()=>onTogli(review)} style={{marginTop:3,background:"transparent",border:"1px solid #b45309",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#b45309"}}>Togli questa recensione</button></>}
       </div>}
+      <SemaforoPannello righe={righe||[]} testo={testo} onCambiaTesto={t=>onTaglia(review,t)} brandId={brandId} titolo="Semaforo" compatto/>
       <div style={{display:"flex",gap:5,marginTop:4}}>
-        <button onClick={()=>onEdit(idx)} aria-label={"Modifica la recensione "+(idx+1)} style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:7,color:M,fontSize:10,padding:"5px",cursor:"pointer"}}>modifica</button>
-        <button onClick={dl} disabled={!jpg} aria-label={"Scarica la storia recensioni "+(idx+1)+" in JPG"} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
+        <button onClick={()=>onEdit(review)} aria-label={"Modifica la recensione "+(idx+1)} style={{flex:1,background:"rgba(85,70,151,0.04)",border:GLASS_BD,borderRadius:7,color:M,fontSize:10,padding:"5px",cursor:"pointer"}}>modifica</button>
+        <button onClick={()=>controlla("scaricare",()=>righe||[],dl)} disabled={!jpg} aria-label={"Scarica la storia recensione "+(idx+1)+" in JPG"} style={{flex:2,background:jpg?"rgba(85,70,151,0.10)":"rgba(85,70,151,0.04)",border:`1px solid ${jpg?"rgba(255,255,255,0.35)":"rgba(85,70,151,0.10)"}`,borderRadius:7,color:jpg?ACC:M,fontSize:10,padding:"5px",cursor:jpg?"pointer":"not-allowed",fontWeight:700}}>JPG</button>
       </div>
     </div>
   </div>;
@@ -830,7 +865,8 @@ export default function StoriesApp({ client: clientProp }){
   const [avanzamento,setAvanzamento]=useState(null);
   const [mancanti,setMancanti]=useState(0);
   // Foto del brand scelte qui, storia per storia (undefined = sceglie il server).
-  const [fotoBrand,setFotoBrand]=useState({assegnate:[],caricate:false});
+  // `pool`: le foto del brand lette per questo lotto (id, tag, punto focale).
+  const [fotoBrand,setFotoBrand]=useState({assegnate:[],caricate:false,pool:[]});
   const [reviews,setReviews]=useState([]);
   // Nome del paziente in grafica: solo le iniziali, di serie (revisione v4).
   const [soloIn,setSoloIn]=useState(true);
@@ -867,6 +903,27 @@ export default function StoriesApp({ client: clientProp }){
   // Stato delle foto, storia per storia: "cerco" | "ok" | "senza".
   const [fotoStato,setFotoStato]=useState({});
   const segnaFoto=useCallback((i,stato)=>setFotoStato(p=>p[i]===stato?p:{...p,[i]:stato}),[]);
+  // La foto finita in ogni storia (misura, punto focale, foto del brand): la
+  // riga Foto del semaforo e i file da scaricare usano quella.
+  const [fotoMeta,setFotoMeta]=useState([]);
+  const segnaMeta=useCallback((i,m)=>setFotoMeta(p=>{
+    const nuovo=m??null;
+    if(JSON.stringify(p[i]??null)===JSON.stringify(nuovo))return p;
+    const n=[...p];n[i]=nuovo;return n;
+  }),[]);
+  // Cambia a ogni lotto mostrato: le card ripartono da zero.
+  const [giro,setGiro]=useState(0);
+  // Il lotto mostrato: argomento, tipologie, avviso se la richiesta è stata
+  // riscritta, regola per il tema di un'altra professione e gli ultimi
+  // contenuti del brand com'erano quando è stato scritto (prompt e semaforo).
+  const [lotto,setLotto]=useState({tema:"",tipi:[],avviso:null,regolaTema:"",ultimi:[]});
+  // Tema da confermare prima di generare (fuori mestiere o di un'altra professione).
+  const [conferma,setConferma]=useState(null);
+  const [modificaIdx,setModificaIdx]=useState(null);
+  // Foto del brand di cui si sceglie il punto focale ({id,url,tags}).
+  const [fuocoDi,setFuocoDi]=useState(null);
+  // Il controllo del semaforo prima di scaricare e programmare (revisione v4/v5).
+  const { controlla, dialogo }=useControlloSemaforo();
   const templateFileRef=useRef();
 
   const handleTemplateUpload=(_type,e)=>{
@@ -886,19 +943,30 @@ export default function StoriesApp({ client: clientProp }){
   // Se non si riescono a leggere, sceglie il server come prima (piano).
   const calcolaFoto=async(lista)=>{
     const piano=nuovoPianoFoto(lista);
-    if(!withPhotos||!brandReale)return {piano,foto:{assegnate:[],caricate:false}};
-    const pool=await caricaFotoBrand(genClient.id);
-    if(!pool)return {piano,foto:{assegnate:[],caricate:false}};
+    const vuoto={assegnate:[],caricate:false,pool:[]};
+    if(!withPhotos||!brandReale)return {piano,foto:vuoto};
+    const pool=await caricaFotoDelBrand(genClient.id);
+    if(!pool)return {piano,foto:vuoto};
     const indici=[];lista.forEach((st,i)=>{if(storiaConFoto(st)&&st.photoQuery)indici.push(i);});
     const scelte=assegnaFotoStorie(pool,indici.map(i=>testoFotoStoria(lista[i])),genClient.fotoMieSempre===true);
     const assegnate=lista.map(()=>null);indici.forEach((i,k)=>{assegnate[i]=scelte[k];});
-    return {piano,foto:{assegnate,caricate:true}};
+    return {piano,foto:{assegnate,caricate:true,pool}};
   };
   // Storie, piano e foto insieme (un solo aggiornamento): le storie non
   // cercano la foto con il piano di un altro lotto.
-  const mostraLotto=async(lista)=>{
+  const mostraLotto=async(lista,info)=>{
     const {piano,foto}=await calcolaFoto(lista);
-    setFotoStato({});setPianoFoto(piano);setFotoBrand(foto);setStories(lista);
+    setFotoStato({});setFotoMeta([]);setPianoFoto(piano);setFotoBrand(foto);setStories(lista);setGiro(g=>g+1);
+    if(info)setLotto(info);
+  };
+  // Gli ultimi contenuti del brand prima di un lotto (revisione v4, riga 4):
+  // caroselli e post dallo storico, reel dall'archivio, gli altri lotti di
+  // storie. `prima`: solo quelli usciti prima (per un lotto riaperto dallo Storico).
+  const lottiStorie=useMemo(()=>storyBatches.filter(b=>b.source_type==="topic"),[storyBatches]);
+  const ultimiPer=async({escludi=null,prima=null}={})=>{
+    const arch=brandReale?await caricaArchivioBrand(genClient.id):{storico:[],reel:[]};
+    const primaDi=righe=>prima?righe.filter(r=>{const t=Date.parse(r?.created_at||"");return !t||t<prima;}):righe;
+    return unisciUltimi(primaDi(arch.storico),primaDi(lottiStorie),primaDi(arch.reel),{escludiLotto:escludi});
   };
   // Le foto del brand appena caricate ricevono le etichette prima di essere
   // scelte (cosa mostrano, se hanno testo sopra). Al massimo 15 secondi.
@@ -908,32 +976,47 @@ export default function StoriesApp({ client: clientProp }){
     catch(e){console.warn("[storie] etichette delle foto saltate:",e);}
   };
   const kitTesto=useMemo(()=>testoDelKit(genClient),[genClient]);
-  const generate=async(soloMancanti=false)=>{
+  // Quante immagini può generare «Genera le Storie» (le storie con foto, mai i
+  // quiz): per il costo stimato vicino al pulsante. È un massimo, perché le
+  // foto della Galleria che c'entrano con la storia non si generano.
+  const immaginiMassime=useMemo(()=>{
+    if(!withPhotos||!genClient)return 0;
+    const ammessi=tipiValidi(types||genClient.selectedTypes);
+    return compitiDelLotto(qty,ammessi.length?ammessi:["curiosita"],genClient,tema.trim()).filter(c=>c.tipo!=="quiz"&&TIPI_CON_FOTO.includes(c.tipo)).length;
+  },[withPhotos,genClient,types,qty,tema]);
+  const generate=async(soloMancanti=false,confermato=false)=>{
     if(!genClient||loading)return;
     const quante=soloMancanti?mancanti:qty;
     if(!quante)return;
-    const argomento=tema.trim();
-    // Tema fuori dal mestiere (stesso controllo di Post e Reel): si chiede conferma.
-    if(argomento&&argomento!==temaConfermato&&temaFuoriMestiere(argomento,kitTesto)){
-      setErr("«"+argomento+"» sembra fuori dal tuo mestiere: le storie parlerebbero d'altro. Se va bene così, premi di nuovo «Genera le Storie».");
-      setTemaConfermato(argomento);
-      return;
+    // Le storie mancanti restano sull'argomento del lotto che si completa.
+    const argomento=soloMancanti?lotto.tema:tema.trim();
+    // Pertinenza (revisione v5): tema fuori dal mestiere o di un'altra
+    // professione sanitaria → si chiede conferma prima di generare.
+    if(!soloMancanti&&argomento&&!confermato&&argomento!==temaConfermato){
+      const t=temaDaConfermare(argomento,kitTesto);
+      if(t){setConferma({...t,argomento});return;}
     }
+    const tipiLotto=soloMancanti&&lotto.tipi.length?lotto.tipi:tipiValidi(types||genClient.selectedTypes);
+    // Richiesta con una promessa o una promozione («guarire dall'ernia in 3
+    // sedute»): si riscrive e si dice sopra il risultato (revisione v5).
+    const avviso=soloMancanti?lotto.avviso:richiestaRiscritta(argomento,eSanitario(genClient));
+    const regolaTema=soloMancanti?lotto.regolaTema:(argomento?regolaAltraProfessione(argomento,kitTesto):"");
     setLoading(true);setErr("");setGenMsg("Generazione...");
     setAvanzamento({pronti:0,totale:dividiInBlocchi(quante).length,quante});
     try{
-      const r=await generateStories(genClient,quante,types||genClient.selectedTypes,argomento,(pronti,totale)=>setAvanzamento({pronti,totale,quante}));
+      const ultimi=soloMancanti?lotto.ultimi:await ultimiPer();
+      const r=await generateStories(genClient,quante,tipiLotto,argomento,(pronti,totale)=>setAvanzamento({pronti,totale,quante}),{ultimi,richiesta:avviso,regolaTema});
       if(!r.storie.length)throw (r.errori[0]||new Error("Nessuna storia"));
       await etichettaFoto();
       const lista=soloMancanti?rifinisciLotto([...stories,...r.storie]):r.storie;
-      await mostraLotto(lista);
+      await mostraLotto(lista,{tema:argomento,tipi:tipiLotto,avviso,regolaTema,ultimi});
       setMancanti(r.mancanti);
       if(r.mancanti>0){
         const arrivate=quante-r.mancanti;
         setErr("Sono arrivate "+arrivate+" storie su "+quante+". "+r.mancanti+" non sono arrivate: "+messaggioErroreStorie(r.errori[0])+" Le altre restano qui sotto.");
       }
       // Salvataggio nello Storico (non blocca)
-      saveBatch('topic', { qty: contaContenuti(lista), types, tema: argomento||undefined, label: (genClient.name||'') + ' — ' + contaContenuti(lista) + ' storie' + (argomento?' su «'+argomento+'»':'') }, lista);
+      saveBatch('topic', { qty: contaContenuti(lista), types: tipiLotto, tema: argomento||undefined, label: (genClient.name||'') + ' — ' + contaContenuti(lista) + ' storie' + (argomento?' su «'+argomento+'»':'') }, lista);
     }
     catch(e){setErr(messaggioErroreStorie(e));console.error(e);}
     setLoading(false);setGenMsg("");setAvanzamento(null);
@@ -946,22 +1029,63 @@ export default function StoriesApp({ client: clientProp }){
     const da=quiz&&s.cardType==="quiz_risposta"&&stories[idx-1]?.cardType==="quiz_domanda"?idx-1:idx;
     const quanti=quiz&&stories[da+1]?.cardType==="quiz_risposta"?2:1;
     const tipo=quiz?"quiz":(s.type||"curiosita");
+    // Le altre storie del lotto, per non ripeterne temi e titoli (revisione v5).
+    const contenuti=stories.map((x,i)=>({x,i})).filter(({x})=>x.cardType!=="quiz_risposta");
+    const compitiLotto=contenuti.map(({x})=>({tipo:x.cardType==="quiz_domanda"?"quiz":(x.type||"curiosita"),spunto:x.headline?"già scritta: «"+x.headline+"»":undefined}));
+    const inizio=Math.max(0,contenuti.findIndex(({i})=>i===da));
     try{
-      const prompt=promptBlocco({cliente:genClient,compiti:[{tipo}],tema:tema.trim(),oggi:new Date(),extra:"Scrivi una storia diversa da questa: «"+(stories[da]?.headline||"")+"»."});
+      const prompt=promptBlocco({cliente:genClient,compiti:[{tipo}],tema:lotto.tema,oggi:new Date(),lotto:{compiti:compitiLotto,inizio},ultimi:lotto.ultimi,richiestaRiscritta:lotto.avviso,regolaTema:lotto.regolaTema,extra:"Scrivi una storia diversa da questa: «"+(stories[da]?.headline||"")+"»."});
       const r=await chiamaStorie([{role:"user",content:prompt}],{max:2048,json:true,pensiero:512,tempoMs:60_000,tempoServerS:50});
-      const nuove=normalizzaBlocco(leggiArrayStorie(r.testo),[tipo]).slice(0,quanti).map(n=>segnaStoria(n,genClient,tema.trim()));
+      const nuove=rifinisciStorie(normalizzaBlocco(leggiArrayStorie(r.testo),[tipo]).slice(0,quanti),genClient,{tipi:lotto.tipi.length?lotto.tipi:[tipo]});
       if(nuove.length<quanti)throw new Error("La risposta è arrivata incompleta");
       setStories(p=>rifinisciLotto([...p.slice(0,da),...nuove,...p.slice(da+quanti)]));
     }catch(e){console.error(e);setErr("La storia "+(idx+1)+" non è stata rigenerata. "+messaggioErroreStorie(e));}
   };
-  // Info foto per ogni storia, stabili finché non cambia il piano.
-  const infoFoto=useMemo(()=>stories.map((_,i)=>{
+  const cambiaStoria=useCallback((i,nuova)=>setStories(p=>p.map((x,k)=>k===i?nuova:x)),[]);
+  // Info foto per ogni storia, stabili finché non cambia il piano (non a
+  // ogni modifica del testo: le card non si ridisegnano tutte).
+  const quanteStorie=stories.length;
+  const infoFoto=useMemo(()=>Array.from({length:quanteStorie},(_,i)=>{
     const brand=fotoBrand.caricate?fotoBrand.assegnate[i]:undefined;
     // Foto del brand scelta qui: il server serve solo per stock o immagine
     // generata, senza brand (non rimetterebbe una foto del brand fuori tema).
-    if(fotoBrand.caricate)return {brand:brand||null,brandId:null,piano:{id:"senza-brand",query:[],indice:i}};
-    return {brand:undefined,brandId:genClient?.id||null,piano:pianoFoto[i]||null};
-  }),[stories,fotoBrand,pianoFoto,genClient]);
+    // `record`: la foto del brand con id e tag (punto focale).
+    if(fotoBrand.caricate)return {brand:brand||null,record:brand?(fotoBrand.pool||[]).find(p=>p.url===brand)||null:null,brandId:null,piano:{id:"senza-brand",query:[],indice:i}};
+    return {brand:undefined,record:null,brandId:genClient?.id||null,piano:pianoFoto[i]||null};
+  }),[quanteStorie,fotoBrand,pianoFoto,genClient]);
+  // La foto per i file da scaricare o programmare: quella che si vede nella
+  // card, con lo stesso punto focale; se la card non ha ancora finito, si cerca.
+  const fotoPerFile=async(i)=>{
+    const m=fotoMeta[i];
+    if(m?.url){const pi=await loadImg(m.url);if(pi)return {pi,fuoco:m.fuoco||null};}
+    const st=stories[i];
+    if(!(withPhotos&&storiaConFoto(st)&&st.photoQuery))return {pi:null,fuoco:null};
+    const u=(await cercaFotoPer(st,infoFoto[i])).url;
+    const pi=u?await loadImg(u):null;
+    if(!pi)return {pi:null,fuoco:null};
+    const rec=infoFoto[i]?.record&&infoFoto[i].brand===u?infoFoto[i].record:null;
+    const salvato=rec?fuocoDaTag(rec.tags):null;
+    return {pi,fuoco:salvato?{x:salvato.x,y:salvato.y,h:salvato.h}:await trovaVolto(pi)};
+  };
+  // Il semaforo di ogni storia, sul testo di adesso: le cinque righe comuni
+  // più le regole delle storie (src/lib/storieSemaforo.ts) e la riga Foto
+  // con la foto davvero usata (tema, misura, volto, ripetizione).
+  const ctxSemaforo=useMemo(()=>({cliente:genClient,tema:lotto.tema,oggi:new Date(),ultimi:lotto.ultimi}),[genClient,lotto]);
+  const righeLotto=useMemo(()=>{
+    const chiave=m=>m?(m.id||m.url):null;
+    const foto=stories.map((st,i)=>vociFotoStoria(fotoMeta[i]||null,st,{vicine:[chiave(fotoMeta[i-1]),chiave(fotoMeta[i+1])]}));
+    return righeDelLotto(stories,ctxSemaforo,foto,lotto.tipi.length?lotto.tipi:undefined);
+  },[stories,fotoMeta,ctxSemaforo,lotto.tipi]);
+  const storieGialle=righeLotto.filter(r=>!tuttoVerde(r)).length;
+  const righeTutte=()=>unisciRighe(righeLotto);
+  // Il punto focale scelto qui si salva sulla foto (vale anche in Galleria e nei prossimi lotti).
+  const salvaFuoco=async punto=>{
+    if(!fuocoDi)return false;
+    const nuovi=await salvaFuocoFoto(fuocoDi.id,fuocoDi.tags,punto);
+    if(!nuovi)return false;
+    setFotoBrand(f=>({...f,pool:(f.pool||[]).map(p=>p.id===fuocoDi.id?{...p,tags:nuovi}:p)}));
+    return true;
+  };
   const handleSchedule=async()=>{
     if(!stories.length)return;
     setPreparingSchedule(true);
@@ -971,10 +1095,8 @@ export default function StoriesApp({ client: clientProp }){
       const items=[];
       for(let i=0;i<stories.length;i++){
         setGenMsg("Anteprima "+(i+1)+"/"+stories.length+"...");
-        let pi=null;
-        const np=withPhotos&&storiaConFoto(stories[i]);
-        if(np&&stories[i].photoQuery){const u=(await cercaFotoPer(stories[i],infoFoto[i])).url;if(u)pi=await loadImg(u);}
-        const dataUrl=await renderJpeg(stories[i],storyClient,pi,{fuoco:pi?await trovaVolto(pi):null,adesivoQuiz:"vuoto"});
+        const {pi,fuoco}=await fotoPerFile(i);
+        const dataUrl=await renderJpeg(stories[i],storyClient,pi,{fuoco,adesivoQuiz:"vuoto"});
         items.push({
           id:String(i),
           render:()=>Promise.resolve(dataUrl),
@@ -1000,11 +1122,9 @@ export default function StoriesApp({ client: clientProp }){
       const folder=zip.folder("storie_"+(genClient.name||"studio").replace(/\s/g,"_"));
       for(let i=0;i<stories.length;i++){
         setGenMsg("Rendering "+(i+1)+"/"+stories.length+"...");
-        let pi=null;
         await ensureFont(genClient.brandFont||"Montserrat");
-        const np=withPhotos&&storiaConFoto(stories[i]);
-        if(np&&stories[i].photoQuery){const u=(await cercaFotoPer(stories[i],infoFoto[i])).url;if(u)pi=await loadImg(u);}
-        const dataUrl=await renderJpeg(stories[i],storyClient,pi,{fuoco:pi?await trovaVolto(pi):null,adesivoQuiz:"vuoto"});
+        const {pi,fuoco}=await fotoPerFile(i);
+        const dataUrl=await renderJpeg(stories[i],storyClient,pi,{fuoco,adesivoQuiz:"vuoto"});
         const b64=dataUrl.split(",")[1];
         folder.file("storia_"+(i+1)+".jpg",b64,{base64:true});
       }
@@ -1080,8 +1200,13 @@ export default function StoriesApp({ client: clientProp }){
     setReviews(pulisciRecensioni(b.stories));
     setUltimoLotto({auto:true,quando:b.created_at,label:b.source_meta?.label||""});
   },[mode,reviews.length,ultimoLotto,storyBatches]);
+  // Anche le correzioni del semaforo passano da qui (testo nuovo della recensione).
   const tagliaEsitoRec=(r,nuovo)=>setReviews(p=>p.map(x=>x===r?{...x,text:nuovo}:x));
   const togliRec=r=>setReviews(p=>p.filter(x=>x!==r));
+  // Una recensione per storia (revisione v5) e il suo semaforo.
+  const recensioniStorie=useMemo(()=>unaRecensionePerStoria(reviews),[reviews]);
+  const righeRec=useMemo(()=>recensioniStorie.map(r=>righeRecensione(testoRecensione(r?.text),genClient)),[recensioniStorie,genClient]);
+  const recGialle=righeRec.filter(r=>!tuttoVerde(r)).length;
   const dlAllRev=async()=>{
     if(!reviews.length)return;
     setRMsg("Genero immagini...");
@@ -1089,7 +1214,7 @@ export default function StoriesApp({ client: clientProp }){
       const JSZip=await loadJSZip();
       const zip=new JSZip();
       const folder=zip.folder("recensioni_"+(genClient.name||"studio").replace(/\s/g,"_"));
-      const groups=groupReviews(reviews);
+      const groups=recensioniStorie;
       for(let i=0;i<groups.length;i++){
         setRMsg("Rendering "+(i+1)+"/"+groups.length+"...");
         await ensureFont(genClient.brandFont||"Montserrat");
@@ -1150,6 +1275,21 @@ export default function StoriesApp({ client: clientProp }){
       <div style={{position:"absolute",top:"40%",right:"20%",width:300,height:300,borderRadius:"50%",background:"radial-gradient(circle,rgba(255,255,255,0.02) 0%,transparent 65%)",animation:"orb 20s ease-in-out infinite 4s"}}/>
     </div>
     <ZoomModal jpg={zoomJpg} onClose={()=>setZoomJpg(null)}/>
+    {dialogo}
+    <AlertDialog open={!!conferma} onOpenChange={o=>{if(!o)setConferma(null);}}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{conferma?.motivo==="altra_professione"?"Tema di un'altra professione":"Tema fuori dal tuo lavoro"}</AlertDialogTitle>
+          <AlertDialogDescription>{conferma?.messaggio}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={()=>setTimeout(()=>document.getElementById("storie-tema")?.focus(),0)}>Cambia argomento</AlertDialogCancel>
+          <AlertDialogAction onClick={()=>{const c=conferma;setConferma(null);if(!c)return;setTemaConfermato(c.argomento);generate(false,true);}}>Genera lo stesso</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    {modificaIdx!==null&&stories[modificaIdx]&&<StoryEditModal story={stories[modificaIdx]} onSave={st=>{cambiaStoria(modificaIdx,st);setModificaIdx(null);}} onClose={()=>setModificaIdx(null)}/>}
+    {fuocoDi&&<PuntoFocale key={fuocoDi.id} aperto url={fuocoDi.url} tags={fuocoDi.tags} onSalva={salvaFuoco} onChiudi={()=>setFuocoDi(null)}/>}
     {editRIdx!==null&&<ReviewEditModal review={reviews[editRIdx]} onSave={r=>{setReviews(p=>p.map((x,i)=>i===editRIdx?r:x));setEditRIdx(null);}} onClose={()=>setEditRIdx(null)}/>}
 
     <div style={{maxWidth:980,margin:"0 auto",padding:"28px 16px 80px"}}>
@@ -1178,8 +1318,8 @@ export default function StoriesApp({ client: clientProp }){
             </div>
             <div>
               <Lbl c={"Numero di storie: "+qty} htmlFor="storie-numero"/>
-              <input id="storie-numero" type="range" min={1} max={STORIE_MASSIMO} step={1} value={qty} onChange={e=>setQty(+e.target.value)} aria-valuetext={qty+" storie"} style={{width:"100%",accentColor:"var(--rosa)"}}/>
-              <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>Da 1 a {STORIE_MASSIMO}. I quiz generano 2 storie ciascuno. Ci vogliono circa {stimaTempo(qty).testo}.</div>
+              <input id="storie-numero" type="range" min={1} max={STORIE_CURSORE_MASSIMO} step={1} value={Math.min(qty,STORIE_CURSORE_MASSIMO)} onChange={e=>setQty(+e.target.value)} aria-valuetext={qty+" storie"} style={{width:"100%",accentColor:"var(--rosa)"}}/>
+              <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>{RIGA_CURSORE} I quiz generano 2 storie ciascuno. Ci vogliono circa {stimaTempo(qty).testo}.</div>
             </div>
             <div>
               <Lbl c={"Tipologie attive: "+((types||genClient.selectedTypes).length)+" di "+STORY_TYPES.length}/>
@@ -1214,9 +1354,19 @@ export default function StoriesApp({ client: clientProp }){
           </div>}
           <div style={{display:"flex",gap:10,marginBottom:24,flexWrap:"wrap"}}>
             <PBtn sx={{flex:1,padding:"14px",fontSize:14,minWidth:200}} disabled={loading} onClick={()=>generate(false)}>{loading?"Generazione...":"Genera le Storie"}</PBtn>
-            {stories.length>0&&<SBtn sx={{padding:"14px 20px"}} onClick={dlAll} disabled={!!genMsg||preparingSchedule}>{genMsg&&!preparingSchedule?"...":"Scarica Tutte"}</SBtn>}
-            {stories.length>0&&<button onClick={handleSchedule} disabled={!!genMsg||preparingSchedule} style={{padding:"14px 20px",borderRadius:12,border:"none",cursor:preparingSchedule?"wait":"pointer",background:"linear-gradient(135deg, var(--viola) 0%, var(--rosa) 100%)",color:"#fff",fontSize:13,fontWeight:800,letterSpacing:"0.5px",textTransform:"uppercase",boxShadow:"0 4px 12px rgba(230,0,126,0.25)",opacity:(!!genMsg||preparingSchedule)?0.6:1}}>{preparingSchedule?"Preparo...":"⏰ Programma"}</button>}
+            {stories.length>0&&<SBtn sx={{padding:"14px 20px"}} onClick={()=>controlla("scaricare",righeTutte,dlAll)} disabled={!!genMsg||preparingSchedule}>{genMsg&&!preparingSchedule?"...":"Scarica Tutte"}</SBtn>}
+            {stories.length>0&&<button onClick={()=>controlla("programmare",righeTutte,handleSchedule)} disabled={!!genMsg||preparingSchedule} style={{padding:"14px 20px",borderRadius:12,border:"none",cursor:preparingSchedule?"wait":"pointer",background:"linear-gradient(135deg, var(--viola) 0%, var(--rosa) 100%)",color:"#fff",fontSize:13,fontWeight:800,letterSpacing:"0.5px",textTransform:"uppercase",boxShadow:"0 4px 12px rgba(230,0,126,0.25)",opacity:(!!genMsg||preparingSchedule)?0.6:1}}>{preparingSchedule?"Preparo...":"⏰ Programma"}</button>}
+            {withPhotos&&immaginiMassime>0&&<div style={{flexBasis:"100%",display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",fontSize:11,color:"var(--ink3)",fontFamily:"Montserrat,sans-serif"}}>
+              <CostoStimato immagini={immaginiMassime}/>
+              <span>al massimo: le foto della tua Galleria che c'entrano con la storia non costano.</span>
+            </div>}
           </div>
+          {stories.length>0&&lotto.avviso&&<div role="status" style={{fontSize:12,fontWeight:600,color:"#92400e",background:"rgba(245,158,11,0.12)",border:"1px solid rgba(245,158,11,0.55)",borderRadius:10,padding:"10px 14px",marginBottom:12,lineHeight:1.45}}>
+            {lotto.avviso}
+          </div>}
+          {stories.length>0&&<div style={{fontSize:12,fontWeight:600,color:storieGialle?"#b45309":"#15803d",marginBottom:10}}>
+            Semaforo: {storieGialle?storieGialle+(storieGialle===1?" storia da rivedere (bordo giallo)":" storie da rivedere (bordo giallo)")+". Puoi correggere dal semaforo sotto ogni storia o con la matita.":"tutte le storie sono a posto."}
+          </div>}
           {stories.length>0&&withPhotos&&(()=>{
             const stati=Object.values(fotoStato);
             if(!stati.length)return null;
@@ -1226,7 +1376,7 @@ export default function StoriesApp({ client: clientProp }){
             </div>;
           })()}
           {stories.length>0&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(165px,1fr))",gap:12}}>
-            {stories.map((s,i)=><StoryItem key={i+"-"+(s.headline||"")+(s.cardType||"")} story={s} client={storyClient} onRegen={regenOne} idx={i} onZoom={setZoomJpg} withPhotos={withPhotos} onFoto={segnaFoto} infoFoto={infoFoto[i]}/>)}
+            {stories.map((s,i)=><StoryItem key={giro+"-"+i} story={s} client={storyClient} onRegen={regenOne} idx={i} onZoom={setZoomJpg} withPhotos={withPhotos} onFoto={segnaFoto} infoFoto={infoFoto[i]} onFotoMeta={segnaMeta} righe={righeLotto[i]} onCambia={cambiaStoria} onModifica={setModificaIdx} onPuntoFocale={setFuocoDi} controlla={controlla} brandId={brandReale?genClient.id:null}/>)}
           </div>}
         </div>}
 
@@ -1299,15 +1449,15 @@ export default function StoriesApp({ client: clientProp }){
           </div>}
           {reviews.length>0&&<div>
             <div style={{display:"flex",gap:10,marginBottom:14,alignItems:"center",flexWrap:"wrap"}}>
-              <div style={{flex:1,fontSize:12,color:M,fontFamily:"monospace"}}>{reviews.length} recensioni{(()=>{const n=reviews.filter(r=>esitiDellaRecensione(testoRecensione(r?.text)).length>0).length;return n?" · "+n+" da rivedere (in giallo)":"";})()}</div>
+              <div style={{flex:1,fontSize:12,color:M,fontFamily:"monospace"}}>{reviews.length} recensioni, una per storia{recGialle?" · "+recGialle+" da rivedere (in giallo)":""}</div>
               <label style={{display:"flex",gap:6,alignItems:"center",fontSize:12,fontWeight:600,color:"var(--ink2)",cursor:"pointer"}}>
                 <input type="checkbox" checked={soloIn} onChange={e=>setSoloIn(e.target.checked)}/>
                 Solo iniziali del paziente
               </label>
-              <SBtn onClick={dlAllRev} sx={{padding:"9px 16px"}}>Scarica Tutte</SBtn>
+              <SBtn onClick={()=>controlla("scaricare",()=>unisciRighe(righeRec,i=>"Recensione "+(i+1)),dlAllRev)} sx={{padding:"9px 16px"}}>Scarica Tutte</SBtn>
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(165px,1fr))",gap:12}}>
-              {(()=>{const g=groupReviews(reviews);return g.map((rv,i)=><ReviewCard key={i+(Array.isArray(rv)?rv[0].name:rv.name||"")} review={rv} client={reviewClient} idx={i} onZoom={setZoomJpg} onEdit={()=>setEditRIdx(reviews.indexOf(Array.isArray(rv)?rv[0]:rv))} onTaglia={tagliaEsitoRec} onTogli={togliRec} titleColor={revTitleColor} textColor={revTextColor} authorColor={revAuthorColor} soloIn={soloIn}/>);})()}
+              {recensioniStorie.map((rv,i)=><ReviewCard key={i+"-"+(rv?.name||"")} review={rv} client={reviewClient} idx={i} onZoom={setZoomJpg} onEdit={r=>setEditRIdx(reviews.indexOf(r))} onTaglia={tagliaEsitoRec} onTogli={togliRec} righe={righeRec[i]} controlla={controlla} brandId={brandReale?genClient.id:null} titleColor={revTitleColor} textColor={revTextColor} authorColor={revAuthorColor} soloIn={soloIn}/>)}
             </div>
           </div>}
         </div>}
@@ -1380,8 +1530,17 @@ export default function StoriesApp({ client: clientProp }){
                 const isStories=b.source_type==="topic";
                 const sourceColor=isStories?"#3b82f6":(b.source_type==="reviews"?"#10b981":(b.source_type==="manual"?"#f59e0b":"#8b5cf6"));
                 const sourceLabel=isStories?"Storie":(b.source_type==="reviews"?"Recensioni Google":(b.source_type==="manual"?"Recensioni manuali":"Recensioni da file"));
-                const reload=()=>{
-                  if(isStories){setMancanti(0);setErr("");mostraLotto(b.stories||[]);setMode("content");}
+                const reload=async()=>{
+                  if(isStories){
+                    setMancanti(0);setErr("");setMode("content");
+                    // Il lotto riaperto con le sue regole: argomento, tipologie,
+                    // contenuti usciti prima di lui e correzioni che si fanno da sole.
+                    const temaB=String(b.source_meta?.tema||"");
+                    const tipiB=tipiValidi(b.source_meta?.types);
+                    const ultimi=await ultimiPer({escludi:b.id,prima:Date.parse(b.created_at)||null});
+                    const lista=rifinisciStorie(Array.isArray(b.stories)?b.stories:[],genClient,{tipi:tipiB.length?tipiB:undefined});
+                    await mostraLotto(lista,{tema:temaB,tipi:tipiB,avviso:temaB?richiestaRiscritta(temaB,eSanitario(genClient)):null,regolaTema:temaB?regolaAltraProfessione(temaB,kitTesto):"",ultimi});
+                  }
                   else{setReviews(pulisciRecensioni(b.stories));setUltimoLotto({auto:false});setMode("reviews");}
                 };
                 return(
