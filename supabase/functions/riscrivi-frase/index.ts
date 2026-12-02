@@ -44,7 +44,9 @@ serve(async (req) => {
     const brandId = typeof body?.brandId === "string" ? body.brandId : "";
     if (frase.length < 3) return risposta({ error: "Manca la frase da riscrivere." }, 400);
 
-    const admin = adminClient();
+    // Lo stesso cast delle altre funzioni: i tipi di SupabaseClient di esm.sh non combaciano fra loro.
+    // deno-lint-ignore no-explicit-any
+    const admin = adminClient() as any;
     const limite = await requireWithinRateLimit(admin, auth.userId, "riscrivi-frase", 30, 60);
     if (!limite.ok) return risposta({ error: "Hai chiesto molte riscritture in un minuto: aspetta qualche secondo e riprova." }, 429);
 
