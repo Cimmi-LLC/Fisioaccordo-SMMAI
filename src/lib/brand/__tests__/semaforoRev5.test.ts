@@ -205,3 +205,10 @@ describe('niente falsi allarmi sulle idee', () => {
     expect(esitiInRecensione('Adesso sto molto meglio, grazie')).toHaveLength(1);
   });
 });
+
+describe('cautela: solo le azioni sul corpo', () => {
+  it('«porta la cartella clinica» non è un esercizio', () => {
+    expect(autotestSenzaCautela('Porta la tua cartella clinica in visita e scrivimi su WhatsApp.')).toEqual([]);
+    expect(autotestSenzaCautela('Appoggia la schiena al muro e ripeti 5 volte.')).toHaveLength(1);
+  });
+});
