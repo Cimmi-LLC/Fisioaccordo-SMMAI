@@ -7,7 +7,8 @@ import { Users, Loader2, TrendingUp, TrendingDown, Lightbulb, Sparkles, Hash, Ba
 import { Textarea } from '@/components/ui/textarea';
 import { useCompetitorAnalysis } from '@/hooks/useCompetitorAnalysis';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
-import { listaAccount, type AccountSeguito } from '@/services/virali';
+import { didascalieDegliAccount, listaAccount, type AccountSeguito } from '@/services/virali';
+import { eFuoriNicchia, fuoriNicchia } from '@/lib/brand/virali';
 import { notaLetti, numeriVeri, pulisciAnalisiCompetitor, togliNonDeducibili } from '@/lib/brand/analisiCompetitor';
 import { resolveProfession } from '@/lib/brand/profession';
 import SviluppaIdea from '@/components/SviluppaIdea';
@@ -25,7 +26,11 @@ const CompetitorAnalysis: React.FC = () => {
       try {
         const tutti = await listaAccount();
         const professione = (activeBrand as { professione?: string | null } | null)?.professione || null;
-        const attivi = tutti.filter((a) => a.attivo);
+        // Note revisione v5 (02/12/2026): fra i suggeriti c'era un profilo di
+        // corsa e lifestyle. Regola: fuori gli account segnati «Fuori
+        // nicchia» (la stessa di Video virali) e quelli che, dai video già
+        // salvati, parlano d'altro rispetto alla professione.
+        const attivi = tutti.filter((a) => a.attivo && !eFuoriNicchia(a.ultimo_errore));
         const dellaNicchia = professione ? attivi.filter((a) => a.professione === professione) : attivi;
         // La stessa persona può essere in libreria due volte (Instagram e
         // TikTok): nella lista compare una volta sola.
@@ -36,7 +41,11 @@ const CompetitorAnalysis: React.FC = () => {
           visti.add(chiave);
           return true;
         });
-        setSuggeriti(unici.slice(0, 12));
+        const candidati = unici.slice(0, 30);
+        let didascalie = new Map<string, string[]>();
+        try { didascalie = await didascalieDegliAccount(candidati.map((a) => a.handle)); } catch { /* senza didascalie vale il segno */ }
+        const inNicchia = candidati.filter((a) => !fuoriNicchia({ nome: a.nome, didascalie: didascalie.get(a.handle) || [] }, professione || a.professione));
+        setSuggeriti(inNicchia.slice(0, 12));
       } catch { /* la sezione virali può non essere disponibile: pazienza */ }
     })();
   }, [activeBrand]);
@@ -64,7 +73,8 @@ const CompetitorAnalysis: React.FC = () => {
 
   // Anche le analisi già salvate: via i «non deducibile», il punteggio e le
   // idee che un sanitario non pubblica (revisione v4).
-  const pulisci = (data: any) => pulisciAnalisiCompetitor(togliNonDeducibili(data), { sanitario });
+  const coseDaNonDire = (activeBrand as { parole_da_evitare?: unknown } | null)?.parole_da_evitare;
+  const pulisci = (data: any) => pulisciAnalisiCompetitor(togliNonDeducibili(data), { sanitario, coseDaNonDire });
 
   const openResult = (data: any, id: string | null) => {
     setResult(pulisci(data));
@@ -101,6 +111,11 @@ const CompetitorAnalysis: React.FC = () => {
 
   const handleAnalyze = async () => {
     if (!username.trim() && !manualInfo.trim()) return;
+    // Note revisione v5: con un profilo inesistente restava a schermo
+    // l'analisi di prima, senza avviso. Una nuova analisi chiude la vecchia.
+    setResult(null);
+    setCurrentId(null);
+    setEditing(false);
     const res = await analyzeCompetitor({
       username: username.trim(),
       platform,
@@ -138,7 +153,7 @@ const CompetitorAnalysis: React.FC = () => {
               Analizza
             </Button>
           </div>
-          {errore && !analyzing && !result && (
+          {errore && !analyzing && (
             <div
               id={idErrore}
               role="alert"
@@ -311,6 +326,23 @@ const CompetitorAnalysis: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Note revisione v4 e v5: le voci tolte si vedono col motivo, come nei Trend. */}
+            {Array.isArray(result.tolte_dettaglio) && result.tolte_dettaglio.length > 0 && (
+              <details className="rounded-xl px-4 py-3 text-xs" style={{ border: '1px solid var(--line)' }}>
+                <summary className="cursor-pointer font-semibold" style={{ color: 'var(--ink)' }}>
+                  {result.tolte_dettaglio.length === 1 ? 'Voce tolta: 1' : `Voci tolte: ${result.tolte_dettaglio.length}`}, col motivo
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {result.tolte_dettaglio.map((t: { testo: string; motivo: string }, i: number) => (
+                    <li key={i}>
+                      <span className="font-medium">{t.testo}</span>
+                      <span style={{ color: 'var(--ink3)' }}> · {t.motivo}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
 
             {/* Opportunities */}
             {result.opportunities?.length > 0 && (

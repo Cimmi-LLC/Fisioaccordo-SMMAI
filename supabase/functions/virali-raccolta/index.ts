@@ -20,6 +20,9 @@
 //   admin/cron {azione:'classifica'} → Gemini mette le inserzioni senza
 //                                 categoria fra studi, prodotti e fuori tema
 //                                 (lo fa anche ogni 'raccogli')
+//   admin/cron {azione:'nicchia'} → ricalcola «Fuori nicchia» dai video già
+//                                 salvati, senza Apify (lo fanno anche
+//                                 'avvia' e il primo 'raccogli' delle 4 UTC)
 //
 // Su Apify i giri durano minuti: si avviano senza aspettarli e si leggono
 // al giro dopo. Il punteggio outlier si ricalcola su tutto lo storico del
@@ -33,6 +36,7 @@ import {
   FUORI_NICCHIA,
   NOME_LINGUA,
   SISTEMA_CATEGORIE,
+  eFuoriNicchia,
   engagement,
   fuoriNicchia,
   handleInErrore,
@@ -135,6 +139,7 @@ serve(async (req) => {
       if (azione === "raccogli") return jsonResponse(req, await raccogli(admin, token, inizio));
       if (azione === "conto") return jsonResponse(req, await contoApify(token));
       if (azione === "classifica") return jsonResponse(req, await classificaInserzioni(admin));
+      if (azione === "nicchia") return jsonResponse(req, await aggiornaNicchie(admin));
       return jsonResponse(req, { error: "azione sconosciuta" }, 400);
     }
 
@@ -158,6 +163,11 @@ serve(async (req) => {
     if (azione === "classifica") {
       if (!eAdmin) return jsonResponse(req, { error: "Solo l'admin classifica le inserzioni" }, 403);
       return jsonResponse(req, await classificaInserzioni(admin));
+    }
+
+    if (azione === "nicchia") {
+      if (!eAdmin) return jsonResponse(req, { error: "Solo l'admin ricontrolla la libreria comune" }, 403);
+      return jsonResponse(req, await aggiornaNicchie(admin));
     }
 
     if (azione === "verifica") {
@@ -209,6 +219,10 @@ async function isAdmin(admin: Admin, userId: string): Promise<boolean> {
 // ── Avvio della settimana ───────────────────────────────────────────────
 
 async function avvia(admin: Admin, token: string) {
+  // Prima il segno «Fuori nicchia» dai video già salvati: non costa niente
+  // e vale anche se Apify oggi non parte.
+  const nicchie = await aggiornaNicchie(admin).catch((e) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+  if (!nicchie.ok) console.error("virali-raccolta: nicchie non ricalcolate:", (nicchie as { error?: string }).error);
   const seiOreFa = new Date(Date.now() - 6 * 3600_000).toISOString();
   const { count: aperti } = await admin
     .from("virali_giri")
@@ -405,7 +419,64 @@ async function raccogli(admin: Admin, token: string, inizio: number) {
   const categorie = Date.now() - inizio < TEMPO_MASSIMO_MS
     ? await classificaInserzioni(admin).catch((e) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
     : null;
-  return { ok: true, raccolti: esiti, avviati, categorie };
+  // Una volta al giorno (il primo giro dopo le 4 UTC) si ricontrolla la
+  // nicchia degli account dai video salvati: senza Apify, senza costi.
+  const ora = new Date();
+  const nicchie = ora.getUTCHours() === 4 && ora.getUTCMinutes() < 10 && Date.now() - inizio < TEMPO_MASSIMO_MS
+    ? await aggiornaNicchie(admin).catch((e) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+    : null;
+  return { ok: true, raccolti: esiti, avviati, categorie, nicchie };
+}
+
+// ── Nicchia degli account, senza Apify ──────────────────────────────────
+
+/**
+ * Note revisione v5 (02/12/2026): «Fuori nicchia» non segnava nessuno e al
+ * terzo posto della classifica c'era un video motivazionale in inglese di un
+ * profilo di corsa e lifestyle. Il segno lo metteva solo salvaVideo, cioè
+ * solo durante un giro di lettura, e dal 2 novembre non ne era partito
+ * nessuno. Qui si ricalcola dai video già salvati, con la stessa regola:
+ * nessuna chiamata ad Apify. Si tocca solo un ultimo_errore vuoto o già
+ * «Fuori nicchia» («Profilo non trovato o privato» resta).
+ */
+async function aggiornaNicchie(admin: Admin) {
+  const { data: righe, error } = await admin
+    .from("virali_account")
+    .select("id, piattaforma, handle, nome, professione, ultimo_errore")
+    .eq("attivo", true);
+  if (error) throw new Error(error.message);
+  type Riga = { id: string; piattaforma: string; handle: string; nome: string | null; professione: string; ultimo_errore: string | null };
+  const accounts = (righe || []) as Riga[];
+  // Le didascalie di tutti i video salvati, a pagine da 1000 righe.
+  const testi = new Map<string, string[]>();
+  for (let da = 0; ; da += 1000) {
+    const { data, error: e } = await admin
+      .from("virali_video")
+      .select("id, piattaforma, handle, didascalia, trascrizione")
+      .order("id")
+      .range(da, da + 999);
+    if (e) throw new Error(e.message);
+    const pagina = (data || []) as Array<{ piattaforma: string; handle: string; didascalia: string | null; trascrizione: string | null }>;
+    for (const v of pagina) {
+      const k = `${v.piattaforma}:${v.handle}`;
+      const lista = testi.get(k) || [];
+      lista.push([v.didascalia, String(v.trascrizione || "").slice(0, 300)].filter(Boolean).join(" "));
+      testi.set(k, lista);
+    }
+    if (pagina.length < 1000) break;
+  }
+  let segnati = 0;
+  let tolti = 0;
+  for (const a of accounts) {
+    if (a.ultimo_errore && !eFuoriNicchia(a.ultimo_errore)) continue;
+    const fuori = fuoriNicchia({ nome: a.nome, didascalie: testi.get(`${a.piattaforma}:${a.handle}`) || [] }, a.professione);
+    if ((fuori || null) === (a.ultimo_errore || null)) continue;
+    const { error: u } = await admin.from("virali_account").update({ ultimo_errore: fuori }).eq("id", a.id);
+    if (u) { console.error("Nicchia non aggiornata:", a.handle, u.message); continue; }
+    if (fuori) segnati++;
+    else tolti++;
+  }
+  return { ok: true, account: accounts.length, segnati, tolti };
 }
 
 async function leggiDataset(token: string, datasetId: string): Promise<Grezzo[]> {

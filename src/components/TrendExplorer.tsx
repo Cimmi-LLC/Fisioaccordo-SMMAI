@@ -1,15 +1,15 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TrendingUp, Loader2, Sparkles, Search, X, AlertTriangle, ExternalLink } from 'lucide-react';
-import { useTrends, type TrendingTopic } from '@/hooks/useTrends';
+import { useTrends, type TemaTolto, type TrendingTopic } from '@/hooks/useTrends';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import { resolveProfession } from '@/lib/brand/profession';
-import { avvisoTema, nicchiaDelKit, testoDelKit, type KitPerIdee } from '@/lib/brand/ideeSicure';
+import { avvisoDopoRisultati, avvisoTema, nicchiaDelKit, testoDelKit, type KitPerIdee } from '@/lib/brand/ideeSicure';
 import { numeroBreve } from '@/lib/brand/virali';
 import SviluppaIdea from '@/components/SviluppaIdea';
 
@@ -17,8 +17,16 @@ interface TrendExplorerProps {
   onUseTrend?: (topic: string) => void;
 }
 
-/** Ultima ricerca del brand, salvata nel browser (note revisione v4: si perdeva cambiando pagina). */
-type UltimaRicerca = { niche: string; platform: string; avviso: string | null; trends: TrendingTopic[] };
+/**
+ * Ultima ricerca del brand, salvata nel browser (note revisione v4: si perdeva
+ * cambiando pagina). Revisione v5: con la data («quando») e i temi tolti.
+ */
+type UltimaRicerca = { niche: string; platform: string; avviso: string | null; trends: TrendingTopic[]; quando?: string; tolte?: TemaTolto[] };
+
+function dataOra(iso: string | null | undefined): string {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return '';
+  return new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+}
 
 const chiaveUltima = (brandId: string) => `trend:ultima:${brandId}`;
 
@@ -42,8 +50,8 @@ function salvaUltima(brandId: string | null, u: UltimaRicerca) {
 }
 
 const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
-  const { trends, searching, findTrends, removeTrend, ripristina } = useTrends();
-  const { activeBrand, activeBrandId } = useActiveBrand();
+  const { trends, searching, findTrends, removeTrend, ripristina, ultimaDalDatabase } = useTrends();
+  const { activeBrand, activeBrandId, brands } = useActiveBrand();
   const { toast } = useToast();
   const kit = activeBrand as (KitPerIdee & Parameters<typeof resolveProfession>[0]) | null;
   const settore = activeBrand ? resolveProfession(kit).profile.settore : '';
@@ -53,6 +61,10 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
   const [lastPlatform, setLastPlatform] = useState('');
   const [avviso, setAvviso] = useState<string | null>(null);
   const [pronto, setPronto] = useState<string | null>(null);
+  const [quando, setQuando] = useState<string | null>(null);
+  const [tolte, setTolte] = useState<TemaTolto[]>([]);
+  // Una ricerca partita dopo l'apertura: la lettura dal database non la sovrascrive.
+  const cercatoQui = useRef(false);
   const idCampo = useId();
   const idAvviso = useId();
 
@@ -68,6 +80,8 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       setLastNiche(u.niche);
       setLastPlatform(u.platform || 'instagram');
       setAvviso(u.avviso);
+      setQuando(u.quando || u.trends[0]?.created_at || null);
+      setTolte(Array.isArray(u.tolte) ? u.tolte : []);
       ripristina(u.trends);
     } else {
       // Nessuna ricerca per questo brand: lista vuota. Prima restavano in
@@ -77,19 +91,45 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       setLastNiche('');
       setLastPlatform('');
       setAvviso(null);
+      setQuando(null);
+      setTolte([]);
       ripristina([]);
+      // Note revisione v5 (02/12/2026): rientrando, la pagina era vuota.
+      // Nel browser non c'era niente (ricerca fatta prima del salvataggio nel
+      // browser, o da un altro computer): chi ha un brand solo ritrova
+      // l'ultima ricerca dal database, con la sua data.
+      if (brands.length === 1) {
+        const brandAllaRichiesta = activeBrandId;
+        void ultimaDalDatabase().then((r) => {
+          if (!r || !r.trends.length || cercatoQui.current || brandAllaRichiesta !== activeBrandId) return;
+          setNiche(r.niche);
+          setLastNiche(r.niche);
+          setLastPlatform('instagram');
+          setQuando(r.quando);
+          ripristina(r.trends);
+        });
+      }
     }
-  }, [activeBrand, activeBrandId, kit, settore, pronto, ripristina]);
+  }, [activeBrand, activeBrandId, brands.length, kit, settore, pronto, ripristina, ultimaDalDatabase]);
 
   // Ogni cambio della lista (ricerca, «Generane altri», tema tolto) si salva.
   useEffect(() => {
     if (!lastNiche || pronto !== activeBrandId) return;
-    salvaUltima(activeBrandId, { niche: lastNiche, platform: lastPlatform || platform, avviso, trends });
-  }, [trends, lastNiche, lastPlatform, platform, avviso, activeBrandId, pronto]);
+    salvaUltima(activeBrandId, { niche: lastNiche, platform: lastPlatform || platform, avviso, trends, quando: quando || undefined, tolte });
+  }, [trends, lastNiche, lastPlatform, platform, avviso, activeBrandId, pronto, quando, tolte]);
 
-  const cerca = async (testo: string, piattaforma: string, append: boolean) => {
+  const cerca = async (testo: string, piattaforma: string, append: boolean, chiesto = testo) => {
+    cercatoQui.current = true;
     const r = await findTrends(testo, piattaforma, append, testoDelKit(kit), activeBrandId);
-    if (r && !append) ripristina(r.nuovi);
+    if (!r) return;
+    setQuando(new Date().toISOString());
+    setTolte((prima) => (append ? [...prima, ...r.tolteDettaglio] : r.tolteDettaglio));
+    if (!append) {
+      ripristina(r.nuovi);
+      // L'avviso dice quello che la lista mostra davvero (note revisione v5:
+      // «pavimento pelvico» diceva «le idee sono in tema» sopra idee del Kit).
+      if (activeBrand) setAvviso(avvisoDopoRisultati(chiesto, kit, settore, r.nuovi.map((t) => `${t.topic} ${t.suggested_content || ''}`)));
+    }
   };
 
   const handleSearch = () => {
@@ -103,7 +143,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
     const daCercare = fuoriMestiere ? nicchiaDelKit(kit, settore) : chiesto;
     setLastNiche(daCercare);
     setLastPlatform(platform);
-    cerca(daCercare, platform, false);
+    cerca(daCercare, platform, false, chiesto);
   };
 
   // I trend in pagina possono arrivare dal database (ricerche dei giorni
@@ -170,6 +210,11 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
         {searching && (
           <p role="status" className="text-xs text-muted-foreground">
             Cerco i temi e i video di esempio nella libreria: ci vogliono 30-60 secondi, resta su questa pagina.
+          </p>
+        )}
+        {!searching && trends.length > 0 && lastNiche && quando && (
+          <p className="text-[11px]" style={{ color: 'var(--ink3)' }}>
+            Ultima ricerca: «{lastNiche}», del {dataOra(quando)}.
           </p>
         )}
 
@@ -251,6 +296,22 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
               </p>
             )}
           </div>
+        )}
+        {/* Note revisione v4 e v5: le idee tolte non spariscono in silenzio. */}
+        {tolte.length > 0 && (
+          <details className="rounded-lg px-3 py-2 text-xs" style={{ border: '1px solid var(--line)' }}>
+            <summary className="cursor-pointer font-semibold" style={{ color: 'var(--ink)' }}>
+              {tolte.length === 1 ? 'Tema tolto: 1' : `Temi tolti: ${tolte.length}`}, col motivo
+            </summary>
+            <ul className="mt-2 space-y-1">
+              {tolte.map((t, i) => (
+                <li key={`${t.topic}-${i}`}>
+                  <span className="font-medium">{t.topic}</span>
+                  <span style={{ color: 'var(--ink3)' }}> · {t.motivo}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </CardContent>
     </Card>

@@ -10,7 +10,7 @@ import { useIsAdmin } from '@/hooks/useIsAdmin';
 import { eFuoriNicchia, handleValido, normalizzaHandle, numeroBreve, piattaformaDaLink, urlProfilo, type Paese, type Piattaforma } from '@/lib/brand/virali';
 import { messaggioErrore } from '@/lib/errors';
 import {
-  accendiRicerca, aggiornaLibreria, aggiungiAccount, aggiungiRicerca, contoApify, eliminaAccount, eliminaRicerca, modificaAccount, raccogliAccount, verificaProfilo,
+  accendiRicerca, aggiornaLibreria, ricontrollaNicchie, aggiungiAccount, aggiungiRicerca, contoApify, eliminaAccount, eliminaRicerca, modificaAccount, raccogliAccount, verificaProfilo,
   type AccountSeguito, type ContoApify, type RicercaInserzioni,
 } from '@/services/virali';
 import { Filtro, OPZIONI_PROFESSIONE, dataBreve, etichettaPaese, etichettaPiattaforma, etichettaProfessione } from './comuni';
@@ -189,6 +189,23 @@ const AccountSeguitiTab: React.FC<{
     }
   };
 
+  const [ricontrollo, setRicontrollo] = useState(false);
+  const ricontrollaNicchia = async () => {
+    setRicontrollo(true);
+    try {
+      const r = await ricontrollaNicchie();
+      toast({
+        title: r.segnati || r.tolti ? `Nicchia ricontrollata: ${r.segnati} ${r.segnati === 1 ? 'account segnato' : 'account segnati'}, ${r.tolti} ${r.tolti === 1 ? 'tolto' : 'tolti'}` : 'Nicchia ricontrollata: nessun cambiamento',
+        description: `Dai video già salvati di ${r.account} account, senza usare Apify.`,
+      });
+      onCambia();
+    } catch (e) {
+      toast({ title: 'Ricontrollo non riuscito', description: messaggioErrore(e), variant: 'destructive' });
+    } finally {
+      setRicontrollo(false);
+    }
+  };
+
   const salvaRicerca = async () => {
     if (!nuovaRicerca.ricerca.trim()) return;
     try {
@@ -266,13 +283,18 @@ const AccountSeguitiTab: React.FC<{
         <div className="flex flex-wrap items-center gap-3">
           <div className="font-black" style={{ color: 'var(--ink)' }}>Libreria: {libreria.length} account in Italia e in America</div>
           {isAdmin && (
-            <Button size="sm" variant="outline" className="ml-auto" onClick={aggiornaTutto} disabled={aggiornoTutto}>
-              {aggiornoTutto ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : <RefreshCw className="h-4 w-4 mr-1" aria-hidden="true" />} Aggiorna adesso
-            </Button>
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={ricontrollaNicchia} disabled={ricontrollo} title="Ricalcola «Fuori nicchia» dai video già salvati, senza Apify">
+                {ricontrollo ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : null} Ricontrolla la nicchia
+              </Button>
+              <Button size="sm" variant="outline" onClick={aggiornaTutto} disabled={aggiornoTutto}>
+                {aggiornoTutto ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : <RefreshCw className="h-4 w-4 mr-1" aria-hidden="true" />} Aggiorna adesso
+              </Button>
+            </div>
           )}
         </div>
         <p className="text-sm" style={{ color: 'var(--ink3)' }}>
-          Professionisti della salute che fanno tante visualizzazioni e vendono con i video. Si rileggono da soli una volta a settimana, il lunedì notte. Gli account che parlano d'altro sono segnati «Fuori nicchia» e i loro video non entrano in classifica.
+          Professionisti della salute che fanno tante visualizzazioni e vendono con i video. Si rileggono da soli una volta a settimana, nella notte fra domenica e lunedì. Gli account che parlano d'altro sono segnati «Fuori nicchia» (si ricontrolla ogni giorno dai video già letti) e i loro video non entrano in classifica.
         </p>
         {isAdmin && conto && (
           <div className="rounded-xl px-3 py-2 text-xs" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink)' }}>

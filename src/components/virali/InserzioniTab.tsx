@@ -96,7 +96,8 @@ const InserzioniTab: React.FC = () => {
     try {
       const nuove = await listaInserzioni({ ...filtri, professione: filtri.professione === 'brand' ? professioneBrand : filtri.professione }, p);
       // Fuori le inserzioni che un sanitario non può fare: promesse di
-      // risultato, garanzie, promozioni, palestre e chi non è un professionista sanitario.
+      // risultato, garanzie, promozioni, casi di pazienti (note v5), palestre
+      // e chi non è un professionista sanitario.
       const usabili = nuove.filter((a) => !inserzioneNonUsabile(a, professioneBrand));
       setLista((prima) => (p === 0 ? usabili : [...prima, ...usabili]));
       setNascoste((n) => (p === 0 ? 0 : n) + (nuove.length - usabili.length));
@@ -126,8 +127,8 @@ const InserzioniTab: React.FC = () => {
       </div>
       <p className="text-xs" style={{ color: 'var(--ink3)' }}>
         Inserzioni video di studi e professionisti sanitari, ordinate da quanto tempo restano accese: se uno studio tiene accesa un'inserzione per settimane, di solito funziona. Tante varianti dello stesso video vogliono dire che la stanno spingendo.
-        Non vedi le inserzioni che promettono risultati, offrono sconti o visite gratis, o che sono di palestre e negozi: un professionista sanitario non le può rifare.
-        {nascoste > 0 ? ` Qui ne abbiamo nascoste ${nascoste}.` : ''}
+        Non vedi le inserzioni che promettono risultati, offrono sconti o visite gratis, raccontano il caso di un paziente (nome ed esito, testimonianze) o che sono di palestre e negozi: un professionista sanitario non le può rifare.
+        {nascoste === 1 ? ' Qui ne abbiamo nascosta 1.' : nascoste > 1 ? ` Qui ne abbiamo nascoste ${nascoste}.` : ''}
       </p>
 
       {errore && <div className="text-sm" style={{ color: 'var(--rosa)' }}>{errore}</div>}

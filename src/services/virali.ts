@@ -128,6 +128,24 @@ export async function listaVideo(f: FiltriVideo, pagina: number): Promise<VideoV
  * struttura trasferibile), della stessa professione: si propongono quando il
  * video aperto non è adatto (note revisione v4, video di ballo).
  */
+/**
+ * Le didascalie salvate di alcuni account (al massimo 600 righe): servono a
+ * capire se un account parla d'altro anche prima che il segno «Fuori
+ * nicchia» sia stato ricalcolato (note revisione v5, Competitor).
+ */
+export async function didascalieDegliAccount(handles: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!handles.length) return out;
+  const { data, error } = await db.from('virali_video_vista').select('handle, didascalia, trascrizione').in('handle', handles).limit(600);
+  if (error) throw error;
+  for (const v of (data || []) as Array<{ handle: string; didascalia: string | null; trascrizione?: string | null }>) {
+    const lista = out.get(v.handle) || [];
+    lista.push([v.didascalia, String(v.trascrizione || '').slice(0, 300)].filter(Boolean).join(' '));
+    out.set(v.handle, lista);
+  }
+  return out;
+}
+
 export async function videoDaRifare(professione: string, escludiId: string | null, quanti = 3): Promise<VideoVirale[]> {
   let q = db.from('virali_video_vista').select('*')
     .eq('sponsorizzata_probabile', false)
@@ -328,4 +346,12 @@ export function contoApify() {
 
 export function aggiornaLibreria() {
   return chiama<{ ok: boolean; giri?: number; avviati?: number; messaggio?: string }>('virali-raccolta', { azione: 'avvia' });
+}
+
+/**
+ * Ricalcola «Fuori nicchia» per tutti gli account dai video già salvati:
+ * senza Apify, senza costi (solo admin).
+ */
+export function ricontrollaNicchie() {
+  return chiama<{ ok: boolean; account: number; segnati: number; tolti: number }>('virali-raccolta', { azione: 'nicchia' });
 }

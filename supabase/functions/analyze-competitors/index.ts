@@ -6,8 +6,8 @@ import { callGemini } from "./llm.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, scadenzaDa } from "../_shared/durata.ts";
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { resolveProfession } from "../_shared/brand/profession.ts";
-import { frequenzaDaDate, numeriDaiPost, pulisciAnalisiCompetitor, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
-import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
+import { competitorFuoriNicchia, frequenzaDaDate, numeriDaiPost, pulisciAnalisiCompetitor, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
+import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE } from "../_shared/brand/ideeSicure.ts";
 
@@ -42,6 +42,8 @@ serve(async (req) => {
     // Chi chiede l'analisi: il brand attivo (nome e professione). Senza
     // brand l'analisi resta generica sul settore salute.
     let owner: AnalysisOwner | null = null;
+    // Il Brand Kit intero: servizi (per dire se il competitor parla d'altro) e cose da non dire.
+    let kit: Record<string, unknown> | null = null;
     if (auth.ok && brandId) {
       try {
         const supabaseAdmin = adminClient();
@@ -53,6 +55,7 @@ serve(async (req) => {
           .maybeSingle();
         if (brand) {
           owner = { nome: (brand as { nome_business?: string }).nome_business || "il brand", prof: resolveProfession(brand) };
+          kit = brand as Record<string, unknown>;
         }
       } catch (e) {
         console.warn("Brand non caricato per l'analisi competitor:", e);
@@ -76,14 +79,27 @@ serve(async (req) => {
 
     // 1. Scrape posts + profile in parallel
     const isInstagram = platform === "instagram" || !platform;
-    let [scrapedData, profile] = await Promise.all([
-      username && APIFY_API_TOKEN && isInstagram
-        ? scrapeInstagramPosts(username, APIFY_API_TOKEN)
-        : Promise.resolve(null),
-      username && APIFY_API_TOKEN && isInstagram
-        ? scrapeInstagramProfile(username, APIFY_API_TOKEN)
-        : Promise.resolve(null),
-    ]);
+    const postsInArrivo = username && APIFY_API_TOKEN && isInstagram
+      ? scrapeInstagramPosts(username, APIFY_API_TOKEN)
+      : Promise.resolve(null);
+    const profileInArrivo = username && APIFY_API_TOKEN && isInstagram
+      ? scrapeInstagramProfile(username, APIFY_API_TOKEN)
+      : Promise.resolve(null);
+    // Note revisione v5 (02/12/2026): con un profilo inesistente si
+    // aspettavano i post (fino a 60 secondi) e intanto a schermo restava
+    // l'analisi di prima. Se Apify dice già che il profilo non c'è o è
+    // privato, e nella libreria non ci sono suoi video, lo si dice subito.
+    const profiloLetto = await profileInArrivo;
+    if (!manualInfo && username && (profiloLetto?.inesistente || profiloLetto?.privato)) {
+      const handle = String(username).trim().toLowerCase().replace(/^@/, "").split(/[/?#\s]/)[0];
+      const { count } = await adminClient().from("virali_video").select("id", { count: "exact", head: true }).eq("handle", handle);
+      if (!count) {
+        return new Response(JSON.stringify({ error: messaggioProfiloNonTrovato(handle) }), {
+          status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+    let [scrapedData, profile] = await Promise.all([postsInArrivo, Promise.resolve(profiloLetto)]);
 
     // 1b. Se lo scraping non ha portato post, i contenuti possono già essere
     // nella libreria «Video virali» (stesse tabelle del team): si analizzano
@@ -157,7 +173,7 @@ serve(async (req) => {
     if (!fonteDati && !manualInfo && username && APIFY_API_TOKEN && isInstagram && (!profile || profile.privato)) {
       const handle = String(username).trim().replace(/^@/, "").split(/[/?#\s]/)[0];
       return new Response(JSON.stringify({
-        error: `Profilo @${handle} non trovato o privato: controlla che il nome sia scritto giusto e che il profilo sia pubblico.`,
+        error: messaggioProfiloNonTrovato(handle),
       }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -198,7 +214,10 @@ serve(async (req) => {
     // 3. Build legacy prompt context (v1 schema preserved)
     const competitorContext = buildLegacyContext(scrapedData, manualInfo, username, platform, owner?.prof.profile.settore);
     const sanitario = owner ? owner.prof.id !== "altro" : true;
-    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaData()].filter(Boolean).join("\n\n");
+    // Le cose che il brand non dice valgono anche nei consigli (note v5:
+    // «Tre segnali posturali quotidiani» con «postura» vietata nel Kit).
+    const coseDaNonDire = Array.isArray(kit?.parole_da_evitare) ? kit?.parole_da_evitare : [];
+    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
     const userPrompt = buildLegacyUserPrompt(competitorContext, owner, regole);
 
     // 4. Call Gemini
@@ -226,8 +245,23 @@ serve(async (req) => {
     parsed = togliNonDeducibili(parsed);
     // Niente punteggio; punti di forza e deboli solo su quello che si è letto;
     // idee e opportunità che un sanitario non pubblica, via.
-    parsed = pulisciAnalisiCompetitor(parsed, { sanitario });
+    parsed = pulisciAnalisiCompetitor(parsed, { sanitario, coseDaNonDire });
     if (parsed.tolte) console.log(`analyze-competitors: tolte ${parsed.tolte} voci`);
+
+    // Note revisione v5: un profilo di corsa e lifestyle analizzato senza
+    // avviso. Se il competitor parla d'altro rispetto al mestiere o ai
+    // servizi del Kit, lo si dice in cima.
+    const fuoriNicchia = competitorFuoriNicchia({
+      handle: String(username || scrapedData?.username || ""),
+      nome: profile?.fullName,
+      bio: profile?.biography,
+      didascalie: (scrapedData?.posts || []).map((p) => String(p.caption || "")),
+      temi: Array.isArray(parsed?.content_strategy?.main_topics) ? parsed.content_strategy.main_topics.map((t: unknown) => String(t ?? "")) : [],
+    }, kit as Parameters<typeof competitorFuoriNicchia>[1], owner?.prof.id || "");
+    if (fuoriNicchia) {
+      parsed.fuori_nicchia = fuoriNicchia;
+      warnings.unshift(fuoriNicchia);
+    }
 
     // 5b. Attach v1 scraped_metrics (compat) + new extended metrics (additive)
     if (scrapedData) {
@@ -259,3 +293,8 @@ serve(async (req) => {
     });
   }
 });
+
+/** Note revisione v5: «profilo non trovato o privato», detto uguale ovunque. */
+function messaggioProfiloNonTrovato(handle: string): string {
+  return `@${handle}: profilo non trovato o privato. Controlla che il nome sia scritto giusto: i profili privati non si possono leggere.`;
+}

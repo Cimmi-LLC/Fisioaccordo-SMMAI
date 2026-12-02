@@ -16,7 +16,7 @@ import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, TempoScaduto, eTempoScaduto, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
 import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
-import { FRASE_CAUTELA, REGOLA_SEMAFORO, avvisiSemaforo, conCautela, regolaData, regolaFattiStudio, regolaTono } from "../_shared/brand/semaforo.ts";
+import { FRASE_CAUTELA, REGOLA_SEMAFORO, conCautela, quantiGialli, regolaData, regolaFattiStudio, regolaTono, semaforo, type OpzioniSemaforo, type RigaSemaforo } from "../_shared/brand/semaforo.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import {
   SISTEMA_ANALISI,
@@ -29,10 +29,14 @@ import {
   paroleVietateIn,
   promptAnalisi,
   promptCopione,
+  conVociInPiu,
   testoDelCopione,
+  testoPerSemaforo,
   urlInserzione,
+  vociDelCopione,
   type AnalisiVideo,
   type BrandPerCopione,
+  type Copione,
   type TipoCopia,
 } from "../_shared/brand/virali.ts";
 
@@ -315,48 +319,54 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     return leggiCopione(testoGemini(res.data), tipo);
   };
 
-  let copione = await chiedi(prompt);
-  const vietate = paroleVietateIn(testoDelCopione(copione), brand.parole_da_evitare || []);
-  if (vietate.length) {
-    // Una sola correzione: stesso copione senza le parole vietate.
-    copione = await chiedi(`${prompt}\n\nHai già scritto questo copione:\n${JSON.stringify(copione)}\n\nRiscrivilo uguale togliendo queste parole, che non si usano mai: ${vietate.join(", ")}.`);
-  }
-  // Autotest o esercizio a chi ha vertigini, formicolii, dolore che scende:
-  // la frase di cautela si aggiunge prima dell'invito finale, se manca.
-  if (sanitario && conCautela(testoDelCopione(copione)) !== testoDelCopione(copione).trim()) {
-    const frasi = [...copione.frasi];
-    frasi.splice(Math.max(frasi.length - 1, 0), 0, FRASE_CAUTELA);
-    copione = { ...copione, frasi, durata_stimata_s: durataDalleFrasi(frasi) };
-  }
-  // Il semaforo comune (note revisione v4): promesse, promozioni, fatti che
-  // il Kit non dice, date, cautele, consigli assoluti. Le voci gialle non si
-  // riscrivono: si segnalano a chi registra.
+  // Il copione passa dallo stesso filtro dei reel (note revisione v5,
+  // 02/12/2026: il riquadro «Da rivedere prima di registrare» non compariva e
+  // «Il primo passo, quindi, per eliminare quei sintomi di vertigini» passava):
+  // semaforo comune + voci del copione (esercizio rimasto da un'altra parte del
+  // corpo, «segui e starai meglio», materiale che il Kit non ha) + parole
+  // vietate. Se c'è qualcosa, UNA riscrittura con l'elenco delle frasi; si
+  // tiene solo se ha meno problemi della prima.
   const fonti = testoDelKit(g);
-  const avvisi = avvisiSemaforo(testoDelCopione(copione), {
+  const opz: OpzioniSemaforo = {
     sanitario,
     coseDaNonDire: brand.parole_da_evitare || [],
     fonti,
     oggi: new Date(),
+    fattiStudio,
+    ...(argomento ? { richiesta: argomento } : {}),
+  };
+  const conTema = (c: Copione): Copione => ({
+    ...c,
+    ...(argomento ? { argomento } : {}),
+    ...(analisi.topic ? { tema_originale: analisi.topic } : {}),
   });
-  // Un materiale promesso (guida, pdf, programma) deve stare nel Kit: il
-  // 09/11 il copione prometteva «una guida gratuita per i tuoi sbandamenti»
-  // a uno studio che non ce l'ha. Si controlla solo se il copione ne promette uno.
-  const materiale = (copione.lead_magnet || "").trim();
-  if (materiale && !materialeNelKit(materiale, fonti)) {
-    avvisi.push(`Materiale promesso: «${materiale}» nel Brand Kit non c'è → se non ce l'hai, togli il materiale e chiudi con «commenta ${copione.parola_chiave || "PAROLA"} e ti rispondo sul tuo caso».`);
+  // Autotest o esercizio a chi ha vertigini, formicolii, dolore che scende:
+  // la frase di cautela si aggiunge prima dell'invito finale, se manca.
+  const conFraseDiCautela = (c: Copione): Copione => {
+    if (!sanitario || conCautela(testoDelCopione(c)) === testoDelCopione(c).trim()) return c;
+    const frasi = [...c.frasi];
+    frasi.splice(Math.max(frasi.length - 1, 0), 0, FRASE_CAUTELA);
+    return { ...c, frasi, durata_stimata_s: durataDalleFrasi(frasi) };
+  };
+  const righeDi = (c: Copione): RigaSemaforo[] => conVociInPiu(semaforo(testoPerSemaforo(c), opz), vociDelCopione(c, { kit: fonti }));
+  const vietateDi = (c: Copione) => paroleVietateIn(testoDelCopione(c), brand.parole_da_evitare || []);
+  const problemiDi = (c: Copione) => quantiGialli(righeDi(c)) + vietateDi(c).length;
+
+  let copione = conFraseDiCautela(conTema(await chiedi(prompt)));
+  if (problemiDi(copione) > 0) {
+    const elenco = [
+      ...vietateDi(copione).map((p) => `- La parola «${p}» non si usa mai: toglila.`),
+      ...righeDi(copione).flatMap((r) => r.voci).map((v) => `- ${v.frase ? `«${v.frase}»: ` : ""}${v.perche}${v.proposta ? ` → ${v.proposta}` : ""}`),
+    ].slice(0, 14).join("\n");
+    try {
+      const secondo = conFraseDiCautela(conTema(await chiedi(`${prompt}\n\nHai già scritto questo copione:\n${JSON.stringify(copione)}\n\nRiscrivilo uguale (stessa struttura, stessa lunghezza) correggendo SOLO questi punti:\n${elenco}`)));
+      if (problemiDi(secondo) < problemiDi(copione)) copione = secondo;
+    } catch (e) {
+      console.error("duplica-video: riscrittura del copione non riuscita:", e instanceof Error ? e.message : e);
+    }
   }
+  // Quello che resta lo mostra il semaforo sotto il copione, con «Riscrivi
+  // con un clic». da_rivedere resta per i copioni letti da altre parti.
+  const avvisi = righeDi(copione).flatMap((r) => r.voci).map((v) => `${v.frase ? `«${v.frase}»: ` : ""}${v.perche}${v.proposta ? ` → ${v.proposta}` : ""}`);
   return avvisi.length ? { ...copione, da_rivedere: avvisi } : copione;
-}
-
-const MATERIALI = /\b(?:guid[ae]|pdf|e-?book|sched[ae]|programm[ai]|corso|checklist|manuale|piano|mini-?corso|videocorso)\b/iu;
-
-/**
- * Il materiale promesso è scritto nel Kit? Se la frase non promette un
- * materiale («ti rispondo sul tuo caso») va bene; se lo promette, nel Kit
- * deve esserci lo stesso tipo di materiale.
- */
-function materialeNelKit(materiale: string, kit: string): boolean {
-  const tipo = materiale.match(MATERIALI)?.[0];
-  if (!tipo) return true;
-  return new RegExp(`\\b${tipo.slice(0, 4)}`, "iu").test(kit);
 }

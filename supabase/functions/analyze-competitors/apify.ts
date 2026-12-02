@@ -111,11 +111,15 @@ export async function scrapeInstagramProfile(
       return null;
     }
 
+    // Note revisione v5: un profilo inesistente si distingue da un errore di
+    // lettura. Se Apify risponde con un elemento «error» (not_found, «Page
+    // not found», «Empty or private data»…) il profilo non c'è o è privato;
+    // una lista vuota resta «non so» (può essere un giro finito per tempo).
     const items = await response.json();
-    if (!items || items.length === 0) return null;
+    if (!Array.isArray(items) || items.length === 0) return null;
 
     const p = items[0];
-    if (p.error) return null;
+    if (p.error) return profiloInesistente(cu, /private|privat/i.test(`${p.error} ${p.errorDescription || ""}`));
 
     return {
       username: cu,
@@ -130,4 +134,8 @@ export async function scrapeInstagramProfile(
     console.error("[apify] scrape profile exception:", err);
     return null;
   }
+}
+
+function profiloInesistente(username: string, privato: boolean): ApifyProfile {
+  return { username, followersCount: null, followsCount: null, biography: "", fullName: "", verified: false, privato, inesistente: !privato };
 }

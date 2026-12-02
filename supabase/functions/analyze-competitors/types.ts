@@ -20,6 +20,8 @@ export interface ApifyProfile {
   verified: boolean;
   /** Profilo privato: i post non si leggono. */
   privato: boolean;
+  /** Apify dice che il profilo non esiste (note revisione v5). */
+  inesistente?: boolean;
 }
 
 export interface ScrapedRaw {
