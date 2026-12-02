@@ -24,6 +24,59 @@ describe('Brand Kit come testo e come nicchia', () => {
     expect(nicchiaDelKit({ servizi: ['Tecar'] }, 'x')).toBe('tecar');
     expect(nicchiaDelKit({ categorie: ['Salute e Benessere'] }, 'fisioterapia e riabilitazione')).toBe('fisioterapia e riabilitazione');
   });
+
+  // Prova dal vivo del 01/12/2026: con temi lunghi il campo diceva «storie di
+  // successo: come i nostri e strategie di posizionamento: costruire».
+  it('temi lunghi: la parte che dice il tema, mai tagliata a metà frase', () => {
+    expect(nicchiaDelKit({ temi_chiave: [
+      'Storie di successo: come i clienti hanno aumentato il fatturato',
+      'Strategie di posizionamento: costruire autorevolezza nel settore',
+    ] }, 'x')).toBe('storie di successo e strategie di posizionamento');
+    expect(nicchiaDelKit({ temi_chiave: [
+      'Cause e sintomi della cervicalgia',
+      'Esercizi e consigli per prevenire il mal di testa da scrivania',
+    ] }, 'x')).toBe('cause e sintomi della cervicalgia, esercizi e consigli');
+    expect(nicchiaDelKit({ temi_chiave: ['Come gestire il dolore cervicale quando si lavora al computer tutto il giorno'] }, 'x'))
+      .toBe('come gestire il dolore cervicale');
+    expect(nicchiaDelKit({ servizi: ['Riabilitazione del ginocchio dopo la ricostruzione del legamento crociato'] }, 'x'))
+      .toBe('riabilitazione del ginocchio');
+    expect(nicchiaDelKit({ temi_chiave: ['Valutazione posturale globale computerizzata tridimensionale'] }, 'x'))
+      .toBe('valutazione posturale globale computerizzata');
+  });
+
+  // Prova sui Kit veri del 01/12/2026: a 40 caratteri anche temi di una riga
+  // perdevano la parola che li completa.
+  it('un tema di una riga resta intero; due temi lunghi insieme lasciano il primo', () => {
+    expect(nicchiaDelKit({ temi_chiave: ['Esercizi e consigli per prevenire il dolore al collo'] }, 'x'))
+      .toBe('esercizi e consigli per prevenire il dolore al collo');
+    expect(nicchiaDelKit({ temi_chiave: [
+      'Esercizi di mobilità per il collo da fare in ufficio',
+      'Come scegliere il cuscino giusto per la cervicale',
+    ] }, 'x')).toBe('esercizi di mobilità per il collo da fare in ufficio');
+    expect(nicchiaDelKit({ temi_chiave: ['Postura e lavoro al computer', 'Come scegliere il cuscino giusto per la cervicale'] }, 'x'))
+      .toBe('postura e lavoro al computer, come scegliere il cuscino giusto per la cervicale');
+  });
+
+  it('etichette prima dei due punti, sigle, doppioni ed «ed»', () => {
+    expect(nicchiaDelKit({ temi_chiave: ['Novità: tecarterapia per la spalla dolorosa'] }, 'x')).toBe('tecarterapia per la spalla dolorosa');
+    expect(nicchiaDelKit({ servizi: ['ATM e bruxismo'] }, 'x')).toBe('ATM e bruxismo');
+    expect(nicchiaDelKit({ temi_chiave: ['Cervicale: le cause', 'Cervicale: gli esercizi', 'Vertigini'] }, 'x')).toBe('cervicale e vertigini');
+    expect(nicchiaDelKit({ temi_chiave: ['Cervicale', 'Emicrania'] }, 'x')).toBe('cervicale ed emicrania');
+  });
+
+  it('la nicchia non finisce mai con un articolo, una preposizione o una «e»', () => {
+    const temi = [
+      'Esercizi e consigli per prevenire il mal di testa',
+      'Il mal di schiena cronico negli sportivi amatoriali over quaranta',
+      'Postura corretta e benessere della colonna vertebrale per chi lavora seduto',
+      'Dolore al collo e alle spalle di chi passa la giornata al telefono',
+    ];
+    for (const t of temi) {
+      const n = nicchiaDelKit({ temi_chiave: [t] }, 'x');
+      expect(n.length).toBeLessThanOrEqual(55);
+      expect(n).not.toMatch(/\s(?:il|lo|la|i|gli|le|un|una|di|del|della|dei|delle|a|al|alla|alle|da|in|nel|con|per|e|ed|o|che|chi|come)$/i);
+    }
+  });
 });
 
 describe('tema fuori dai servizi o fuori mestiere', () => {

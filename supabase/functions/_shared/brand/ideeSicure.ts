@@ -67,20 +67,104 @@ export function testoDelKit(b: KitPerIdee | null | undefined): string {
 
 const CATEGORIE_GENERICHE = /^(?:salute e benessere|studio professionale)$/i;
 
+// ── Nicchia del Kit: corta, ma mai tagliata a metà frase ──
+//
+// Prova dal vivo del 01/12/2026: i temi del Kit sono spesso frasi lunghe e il
+// taglio fisso a 40 caratteri lasciava nel campo dei Trend «storie di successo:
+// come i nostri e strategie di posizionamento: costruire» o «esercizi e
+// consigli per prevenire il». Di ogni tema si tiene la parte che dice di cosa
+// parla. Nella prova sui Kit veri dello stesso giorno, a 40 caratteri anche
+// temi di una riga restavano senza la parola che li completa: un tema sta
+// intero fino a 55 caratteri, e due temi vanno insieme solo se non passano i 90.
+
+const LUNGHEZZA_TEMA = 55;
+const LUNGHEZZA_NICCHIA = 90;
+
+/** Etichette che stanno prima dei due punti ma non sono il tema («Novità: …»). */
+const ETICHETTA = /^(?:novit[aà]|consigli?|(?:il )?consiglio del giorno|focus|tema|rubrica|approfondimento|curiosit[aà]|domand[ae]|faq|miti?|mito o verit[aà]|serie|guida|tips?)$/i;
+
+/** Dove una frase lunga si può fermare: «Esercizi e consigli | per prevenire il mal di testa». */
+const STACCO = new Set([
+  'per', 'quando', 'se', 'perché', 'perche', 'mentre', 'che', 'con', 'senza', 'durante', 'dopo', 'prima',
+  'contro', 'oltre', 'grazie', 'attraverso', 'in', 'nel', 'nello', 'nella', 'nei', 'negli', 'nelle',
+]);
+
+/** Parole che non chiudono una nicchia: «… per prevenire il», «… come i nostri». */
+const CODA_DEBOLE = new Set([
+  'il', 'lo', 'la', 'i', 'gli', 'le', 'un', 'uno', 'una',
+  'di', 'del', 'dello', 'della', 'dei', 'degli', 'delle', 'a', 'al', 'allo', 'alla', 'ai', 'agli', 'alle',
+  'da', 'dal', 'dallo', 'dalla', 'dai', 'dagli', 'dalle', 'in', 'nel', 'nello', 'nella', 'nei', 'negli', 'nelle',
+  'su', 'sul', 'sullo', 'sulla', 'sui', 'sugli', 'sulle', 'con', 'per', 'tra', 'fra',
+  'e', 'ed', 'o', 'od', 'ma', 'che', 'come', 'quando', 'se', 'perché', 'perche', 'mentre', 'dove',
+  'si', 'ti', 'ci', 'vi', 'mi', 'ne', 'non', 'più', 'piu', 'tuo', 'tua', 'tuoi', 'tue',
+  'nostro', 'nostra', 'nostri', 'nostre', 'suo', 'sua', 'suoi', 'sue',
+  'chi', 'cui', 'quale', 'quali', 'questo', 'questa', 'questi', 'queste', 'quel', 'quello', 'quella', 'quei',
+  'ogni', 'tutto', 'tutta', 'tutti', 'tutte', 'molto', 'molta', 'molti', 'molte', 'anche', 'solo', 'sempre',
+  'già', 'gia', 'ancora', 'è',
+]);
+
+const parolaNuda = (p: string) => p.toLocaleLowerCase('it').replace(/[^\p{L}]/gu, '');
+
+function chiudiBene(parole: string[]): string {
+  const p = [...parole];
+  while (p.length > 1 && CODA_DEBOLE.has(parolaNuda(p[p.length - 1]))) p.pop();
+  return p.join(' ').replace(/[,.;:]+$/, '');
+}
+
+/** Un tema del Kit ridotto a nicchia: la parte prima dei due punti, o la frase fermata dove ha ancora senso. */
+function temaBreve(tema: string): string {
+  const pezzi = tema.split(/\s*(?::|\(|\?|!|;|\.\s|\s[–—-]\s)\s*/).map((s) => s.trim()).filter(Boolean);
+  const t = pezzi.length > 1 && ETICHETTA.test(pezzi[0]) ? pezzi[1] : pezzi[0] || tema.trim();
+  const parole = t.split(/\s+/).filter(Boolean);
+  if (t.length <= LUNGHEZZA_TEMA) return chiudiBene(parole);
+  let fine = 0;
+  for (let i = 1; i < parole.length; i++) {
+    const prima = parole.slice(0, i).join(' ');
+    if (prima.length > LUNGHEZZA_TEMA) break;
+    if (prima.length >= 12 && STACCO.has(parolaNuda(parole[i]))) fine = i;
+  }
+  if (!fine) {
+    while (fine < parole.length && parole.slice(0, fine + 1).join(' ').length <= LUNGHEZZA_TEMA) fine++;
+  }
+  return chiudiBene(parole.slice(0, Math.max(fine, 1)));
+}
+
+/** Minuscola all'inizio, ma non nelle sigle: «Tecar» → «tecar», «ATM» resta «ATM». */
+function inizialeMinuscola(s: string): string {
+  const prima = s.split(/\s+/)[0] || '';
+  if (prima.length > 1 && prima === prima.toLocaleUpperCase('it')) return s;
+  return s.charAt(0).toLocaleLowerCase('it') + s.slice(1);
+}
+
 /**
  * La nicchia del Kit per il campo dei Trend: prima i temi, poi i servizi,
  * poi le categorie specifiche («cervicale e vertigini»); se il Kit non ha
- * niente, il settore della professione.
+ * niente, il settore della professione. Due temi al massimo, ognuno ridotto
+ * alla parte che dice di cosa parla; se insieme sono troppo lunghi, il primo.
  */
 export function nicchiaDelKit(b: KitPerIdee | null | undefined, ripiego: string): string {
   const temi = lista(b?.temi_chiave);
   const servizi = lista(b?.servizi);
   const categorie = lista(b?.categorie).filter((c) => !CATEGORIE_GENERICHE.test(c));
+  const visti = new Set<string>();
   const scelte = (temi.length ? temi : servizi.length ? servizi : categorie)
-    .slice(0, 2)
-    .map((s) => (s.length > 40 ? s.slice(0, 40).replace(/\s+\S*$/, '') : s))
-    .map((s) => s.charAt(0).toLocaleLowerCase('it') + s.slice(1));
-  return scelte.length ? scelte.join(' e ') : ripiego;
+    .map((s) => inizialeMinuscola(temaBreve(s)))
+    .filter((s) => {
+      const chiave = s.toLocaleLowerCase('it');
+      if (!s || visti.has(chiave)) return false;
+      visti.add(chiave);
+      return true;
+    })
+    .slice(0, 2);
+  if (scelte.length < 2) return scelte[0] || ripiego;
+  const [primo, secondo] = scelte;
+  // Con una «e» già dentro uno dei due si legge meglio la virgola («cause e
+  // sintomi della cervicalgia, esercizi e consigli»); davanti a una e, «ed».
+  const insieme = /\s(?:e|ed)\s/i.test(primo) || /\s(?:e|ed)\s/i.test(secondo)
+    ? `${primo}, ${secondo}`
+    : `${primo} ${/^e/i.test(secondo) ? 'ed' : 'e'} ${secondo}`;
+  // Due temi lunghi insieme non sono più una nicchia da cercare: resta il primo.
+  return insieme.length <= LUNGHEZZA_NICCHIA ? insieme : primo;
 }
 
 // ── Parole per confrontare un tema col Kit ──
