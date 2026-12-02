@@ -1,0 +1,52 @@
+// Il semaforo di uno script reel col Brand Kit attivo, sul testo di adesso
+// (revisione v4 e v5 del reparto social): promesse e promozioni, fatti (anche
+// i dati chiesti che i Fatti dello studio non hanno: «Non ho parlato di costo
+// e parcheggio perché non sono nei Fatti dello studio: aggiungili»), cautele,
+// già detto negli ultimi script in Archivio.
+
+import { pezziDelloScript, testoDelloScript } from '@/lib/brand/copioneReel';
+import { testoDelKit } from '@/lib/brand/ideeSicure';
+import type { ContenutoPrecedente, RigaSemaforo } from '@/lib/brand/semaforo';
+import { semaforoDelBrand } from '@/lib/semaforoBrand';
+import type { BrandProfile } from '@/types/brand';
+import type { ReelScript } from '@/types/reel';
+
+/**
+ * Un numero del testo a schermo che ripete quello detto nella stessa sezione
+ * («45 minuti» sotto «La prima visita dura 45 minuti»): da solo non ha il
+ * contesto che il semaforo cerca, ma il controllo vero lo fa il parlato.
+ */
+function ripeteIlParlato(frase: string, sezioni: ReelScript['sezioni']): boolean {
+  const f = String(frase || '').trim().toLocaleLowerCase('it');
+  if (!f) return false;
+  const sez = (sezioni || []).find((x) => String(x.testo_a_schermo || '').trim().toLocaleLowerCase('it') === f);
+  if (!sez) return false;
+  const parlato = String(sez.testo || '').toLocaleLowerCase('it');
+  const numeri = f.match(/\d+(?:[.,]\d+)?/g) || [];
+  return numeri.length > 0 ? numeri.every((n) => parlato.includes(n)) : parlato.includes(f);
+}
+
+/**
+ * Le cinque righe del semaforo per uno script. I numeri del gesto proposto
+ * (AZIONE: «per cinque secondi», «due minuti») sono dosi, non fatti sullo
+ * studio, e quelli della richiesta li ha scritti chi chiede: stanno fra le
+ * fonti come fa il server.
+ */
+export function righeDelloScript(
+  s: ReelScript,
+  brand: Partial<BrandProfile> | null,
+  opz: { tema: string; ultimi: ContenutoPrecedente[] },
+): RigaSemaforo[] {
+  const pezzi = pezziDelloScript(s.sezioni || []);
+  const righe = semaforoDelBrand(testoDelloScript(s), brand, {
+    fonti: [testoDelKit(brand as never), pezzi.azione].filter(Boolean).join('\n'),
+    richiesta: opz.tema,
+    ultimi: opz.ultimi,
+    nuovo: { titolo: s.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta },
+  });
+  return righe.map((r) => {
+    if (r.id !== 'fatti') return r;
+    const voci = r.voci.filter((v) => !ripeteIlParlato(v.frase, s.sezioni));
+    return { ...r, voci, verde: voci.length === 0 };
+  });
+}

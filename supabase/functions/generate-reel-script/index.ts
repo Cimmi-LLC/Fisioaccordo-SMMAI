@@ -7,27 +7,34 @@ import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { resolveProfession, professionPromptBlock, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
-  FRASE_CAUTELA, REGOLA_SEMAFORO, alSingolare, avvisiSemaforo, promozioniSanitarie, regolaData, regolaFattiStudio,
-  regolaTono, regolaUltimiContenuti, temaFuoriMestiere, type ContenutoPrecedente,
+  FRASE_CAUTELA, REGOLA_SEMAFORO, alSingolare, avvisiSemaforo, datiChiestiNonNelKit, regolaAltraProfessione, regolaData, regolaFattiStudio,
+  regolaTono, regolaUltimiContenuti, temaDaConfermare, type ContenutoPrecedente,
 } from "../_shared/brand/semaforo.ts";
 import {
-  PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, captionConCautela, cautelaNellAzione, citazioniNelParlato,
-  contaParole, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, hashtagDiNicchia,
-  parolePerDurata, paroleSezioni, pezziDelloScript, sistemaAngoli, tempiDaParole, temaChiedeFattiStudio,
+  PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente, captionConCautela,
+  captionConRimandoMedico, cautelaNellAzione, citazioniNelParlato, contaParole, ctaSulCampoAltrui, doppioneDi, eSezione,
+  elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, hashtagDiNicchia, istruzioneRichiesta, parolePerDurata,
+  paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli, tempiDaParole, temaChiedeFattiStudio,
   ultimiDaArchivio, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
 
-// Frasi mostrate in testa ai risultati (note revisione v4, 27/11/2026).
-const AVVISO_PROMOZIONE = "Questo è un messaggio promozionale: per un sanitario va verificato. Ho scritto la versione informativa (cosa succede in visita, per chi è, come prenotare), senza prezzo, sconto, gratuità o scadenza.";
+// Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
+// studio (note revisione v4, 27/11/2026). Quando mancano solo alcuni dati
+// chiesti (costo, parcheggio) lo dice la riga Fatti del semaforo, sotto lo
+// script (revisione v5).
 const AVVISO_FATTI = "Il tema chiede un fatto dello studio (durata della visita, prezzi, orari, come si prenota) che nel Brand Kit non c'è: compila «Fatti dello studio» nel Brand Kit. Nello script non ho messo numeri sullo studio.";
-const MESSAGGIO_FUORI_MESTIERE = "Questo tema non sembra legato al tuo lavoro: vuoi generarlo lo stesso?";
 
 // Regole cliniche per i reel (test del 27/11/2026: «la colonna è come
-// cuscinetti, l'ernia si sposta», autotest letti come diagnosi).
+// cuscinetti, l'ernia si sposta», autotest letti come diagnosi). Revisione v5
+// (02/12/2026): la cautela va su ogni azione per il paziente, qualunque tono
+// o tema (mancava nel reel Tecnico e in quello sull'anno nuovo); niente
+// esperienza raccontata come fatto («Ogni settimana in studio vedo persone…»).
 const REGOLE_CLINICHE = `=== SPIEGAZIONI E AUTOTEST (profilo sanitario) ===
 - Niente metafore anatomiche sbagliate: la colonna non è una pila di «cuscinetti», l'ernia non «si sposta» né «scivola», le vertebre non «escono» e non «vanno fuori posto». Se l'immagine non è corretta, spiega senza immagine.
 - L'autotest serve a notare un segnale, non a fare una diagnosi: mai «se senti X allora è Y», «allora non è l'orecchio», «allora è la cervicale». Di' che è un segnale da far guardare a un professionista. Le letture del test non si contraddicono fra loro.
-- A chi ha vertigini, formicolii o dolore che scende nel braccio o nella gamba proponi solo gesti lenti e da seduto, e chiudi la sezione AZIONE con: «${FRASE_CAUTELA}»`;
+- A chi ha vertigini, formicolii o dolore che scende nel braccio o nella gamba proponi solo gesti lenti e da seduto.
+- Ogni sezione AZIONE, con qualunque tono e su qualunque tema, finisce con: «${FRASE_CAUTELA}» La stessa frase va nella caption, dopo il gesto.
+- Niente esperienza dello studio raccontata come fatto («ogni settimana in studio vedo…», «centinaia di pazienti», «in vent'anni di lavoro»): se non è nei Fatti dello studio non si scrive.`;
 
 function str(v: unknown, max = 300): string {
   return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -59,9 +66,12 @@ const corsHeaders = {
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  const json = (dati: unknown) => new Response(JSON.stringify(dati), {
+    status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
 
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     const { topic, brandId, durata: durataChiesta, variante, totale } = body;
     // fase «angoli»: prima si scelgono N angoli diversi in una chiamata, poi
     // ogni script si scrive sul suo (come i post multipli).
@@ -79,13 +89,14 @@ serve(async (req) => {
     const quanti = Math.max(1, Math.min(10, Number(totale) || 1));
 
     if (!topic || typeof topic !== "string" || topic.trim().length < 2) {
-      return new Response(JSON.stringify({ error: "Topic is required" }), {
-        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return json({ error: "Scrivi di cosa vuoi parlare nel reel (almeno due lettere)." });
     }
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not configured");
+    if (!GEMINI_API_KEY) {
+      console.error("generate-reel-script: GEMINI_API_KEY mancante");
+      return json({ error: "Il servizio di scrittura non è configurato: avvisa l'assistenza." });
+    }
 
     // Load brand kit
     let brandContext = "";
@@ -179,22 +190,28 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     const sanitario = prof.id !== "altro";
     if (!testoKit) testoKit = [prof.label, prof.profile.settore].join("\n");
     if (kitHashtag.length === 0) kitHashtag = [prof.label, prof.profile.settore];
-    const json = (dati: unknown) => new Response(JSON.stringify(dati), {
-      status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
 
-    // Pertinenza: un tema che non c'entra con professione e servizi del Kit
-    // («la ricetta della carbonara») si genera solo dopo la conferma.
-    if (!confermaTema && !angolo && temaFuoriMestiere(topic, testoKit)) {
-      return json({ codice: "TEMA_FUORI_MESTIERE", messaggio: MESSAGGIO_FUORI_MESTIERE });
+    // Pertinenza (revisione v5): un tema che non c'entra con professione e
+    // servizi del Kit («la ricetta della carbonara») o che è il lavoro di
+    // un'altra professione sanitaria («la dieta giusta per dimagrire dopo le
+    // feste», farmaci, psicologia) si genera solo dopo la conferma. Il codice
+    // resta TEMA_FUORI_MESTIERE per le pagine già aperte; `motivo` dice quale.
+    const domanda = temaDaConfermare(topic, testoKit);
+    if (!confermaTema && !angolo && domanda) {
+      return json({ codice: "TEMA_FUORI_MESTIERE", motivo: domanda.motivo, messaggio: domanda.messaggio });
     }
+    // Tema di un'altra professione confermato: si resta sul proprio campo.
+    const regolaAltra = regolaAltraProfessione(topic, testoKit);
+    const altraProfessione = regolaAltra.length > 0;
 
-    // Avvisi in testa: tema promozionale (si scrive la versione informativa)
-    // e fatti dello studio chiesti ma non scritti nel Kit.
-    const promozione = sanitario && promozioniSanitarie(topic).length > 0;
-    const avvisi: string[] = [];
-    if (promozione) avvisi.push(AVVISO_PROMOZIONE);
-    if (temaChiedeFattiStudio(topic) && !fattiStudio) avvisi.push(AVVISO_FATTI);
+    // Avvisi in testa: richiesta riscritta (promozione, regalo, promessa di
+    // guarigione o di sedute), tema di un'altra professione, Kit senza fatti
+    // dello studio quando il tema li chiede.
+    const avvisi: string[] = [...avvisiDellaRichiesta(topic, sanitario)];
+    if (altraProfessione) avvisi.push(avvisoAltraProfessione(topic, testoKit));
+    // Costo, parcheggio, orari… chiesti e non nei Fatti li dice la riga Fatti
+    // del semaforo sotto lo script; qui solo quello che quella riga non copre.
+    if (temaChiedeFattiStudio(topic) && !fattiStudio && datiChiestiNonNelKit(topic, fattiStudio).length === 0) avvisi.push(AVVISO_FATTI);
     const nicchia = elencoNicchia(kitHashtag, topic).slice(0, 15);
     const oggi = new Date();
 
@@ -203,15 +220,15 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
       sanitario ? REGOLA_CLAIM : "",
       sanitario ? REGOLA_SEMAFORO : "",
       sanitario ? REGOLE_CLINICHE : "",
+      regolaAltra,
       regolaCoseDelBrand(coseDaNonDire),
-      regolaTono(tonoVoce),
+      regolaTono(tonoVoce, Number(variante) || undefined),
       regolaFattiStudio(fattiStudio),
       regolaUltimiContenuti(ultimi),
       regolaData(oggi),
     ].filter(Boolean).join("\n\n");
-    const istruzionePromozione = promozione
-      ? `\nIL TEMA CHIESTO È UN'OFFERTA PROMOZIONALE: non scrivere prezzi, sconti, percentuali, «gratis», pacchetti o scadenze. Scrivi la versione INFORMATIVA dello stesso argomento: cosa succede in visita, per chi è, come si prenota.`
-      : "";
+    // Promozione, regalo o promessa nella richiesta: cosa non riscrivere.
+    const istruzionePromozione = istruzioneRichiesta(topic, sanitario);
 
     // ── Fase 1 del lotto: N angoli diversi in una sola chiamata ──
     if (faseAngoli) {
@@ -251,6 +268,8 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","gancio
       if (t) {
         try { angoli = sistemaAngoli(JSON.parse(t.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim()), n); } catch { angoli = []; }
       }
+      // Tema di un'altra professione: niente parola della CTA come DIETA.
+      if (altraProfessione) angoli = angoli.map((a) => (ctaSulCampoAltrui(a.parola_cta) ? { ...a, parola_cta: "" } : a));
       // Gli angoli mancanti li sceglie ogni script da sé (tipo di gancio a rotazione).
       return json({ angoli, avvisi });
     }
@@ -273,14 +292,14 @@ STRUTTURA (5 sezioni, in quest'ordine):
 1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (cosa succede nel corpo e perché), con un'immagine che resta in testa ed è corretta (es. «è un falso allarme: la testa fa male, ma il problema è sotto»). È il meccanismo che convince.
-4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «Prova questo domattina: prima di alzarti, gira piano la testa a destra e a sinistra…»). Deve essere sicura per chiunque: un test di movimento, un'abitudine, un segnale da notare, mai un esercizio rischioso o una cura. Non vale «senti la rigidità del collo»: serve un gesto da fare. Se riguarda vertigini, formicolii o dolore che scende nel braccio o nella gamba, chiudila con: «${FRASE_CAUTELA}»
-5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} COLLO nei commenti e ti dico cosa guardare»). Niente link, niente «contattaci ora», niente servizi dello studio che c'entrano con un altro tema.
+4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «Prova questo domattina: prima di alzarti, gira piano la testa a destra e a sinistra…»). Deve essere sicura per chiunque: un test di movimento, un'abitudine, un segnale da notare, mai un esercizio rischioso o una cura. Non vale «senti la rigidità del collo»: serve un gesto da fare.${sanitario ? ` Chiudila SEMPRE, con qualunque tono, con: «${FRASE_CAUTELA}»` : ""}
+5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} COLLO nei commenti e ti dico cosa guardare»). Niente link, niente «contattaci ora», niente servizi dello studio che c'entrano con un altro tema.${altraProfessione ? " Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (movimento, postura, abitudini), mai DIETA, FARMACI o simili, e niente invito a iniziare un percorso in studio per quella parte." : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
 
 INQUADRATURA: per ogni sezione cosa si vede (primo piano, mano sul punto, movimento mostrato, schema). Senza secondi: i tempi li calcola l'app dalle parole.
 
-HASHTAG: 5-8, scelti da questo elenco della nicchia dello studio (o fatti con le sue parole): ${nicchia.join(", ") || prof.label}. Mai parole prese dal titolo, mai generici come «salute» o «benessere».
+HASHTAG: 5-8, scelti da questo elenco della nicchia dello studio (o fatti con le sue parole): ${nicchia.join(", ") || prof.label}. Mai parole prese dal titolo, mai generici come «salute», «benessere», «trattamento», «dolori», «terapia» o «manuale».
 ${brandContext}
 
 ${regoleComuni}
@@ -296,7 +315,7 @@ ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: 
 - Gancio da cui partire: «${angolo.gancio}» (puoi limarlo, non cambiarne l'idea)${angolo.errore ? `
 - L'errore da DIRE entro la frase dopo il gancio, con parole concrete: ${angolo.errore}` : ""}
 - Azione da far provare: ${angolo.azione}
-- Parola della CTA: ${angolo.parola_cta || "scegline una legata a questo angolo"}` : quanti > 1 ? `
+- Parola della CTA: ${(altraProfessione && ctaSulCampoAltrui(angolo.parola_cta) ? "" : angolo.parola_cta) || "scegline una legata a questo angolo"}` : quanti > 1 ? `
 Questo è lo script ${Number(variante) + 1} di ${quanti}: gli altri usano altri tipi di gancio. Scegli anche un angolo tuo sul tema (una causa, un errore, un segnale, un falso mito), non il più ovvio.` : ""}${altri.length ? `
 GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (gancio, azione e parola della CTA devono essere diversi):
 ${altri.map((a) => `- gancio «${a.gancio}» · azione «${a.azione}» · chiusura «${a.cta}»`).join("\n")}` : ""}
@@ -311,7 +330,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     { "nome": "AZIONE", "testo": "parlato", "testo_a_schermo": "max 7 parole", "inquadratura": "mostra il gesto" },
     { "nome": "CTA", "testo": "parlato", "testo_a_schermo": "Scrivi PAROLA nei commenti", "inquadratura": "Primo piano, tono caldo" }
   ],
-  "caption_instagram": "Gancio\\n\\nParagrafo breve\\n\\nL'azione da provare\\n\\n👉 la stessa CTA (niente hashtag qui)",
+  "caption_instagram": "Gancio\\n\\nParagrafo breve\\n\\nL'azione da provare e la frase di cautela\\n\\n👉 la stessa CTA (niente hashtag qui)",
   "hashtag_suggeriti": ["5-8 hashtag in minuscolo dall'elenco della nicchia, attaccati senza maiuscole"]
 }`;
 
@@ -334,16 +353,34 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     });
 
     if (!geminiResult.ok) {
+      console.error("generate-reel-script: Gemini", geminiResult.status);
       const userMsg = geminiResult.status === 503
-        ? "Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi."
+        ? "Il servizio di scrittura è sovraccarico in questo momento. Riprova tra 30 secondi."
         : geminiResult.status === 429
-        ? "Quota Gemini superata. Riprova tra qualche minuto."
-        : `Gemini API error: ${geminiResult.status}`;
+        ? "Il servizio di scrittura ha ricevuto troppe richieste. Riprova tra qualche minuto."
+        : "Il servizio di scrittura non ha risposto. Riprova tra poco.";
       return json({ error: userMsg });
     }
 
+    // Una risposta che non si legge si chiede una seconda volta, poi si dice
+    // cosa è successo (revisione v5: «al primo tentativo la pagina è tornata
+    // vuota senza messaggio»).
     let parsed: any = leggi(geminiResult);
-    if (!parsed) throw new Error("Failed to parse AI response");
+    if (!parsed) {
+      const ancora = await callGeminiWithRetry({
+        apiKey: GEMINI_API_KEY,
+        maxRetries: 1,
+        body: {
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.7, responseMimeType: "application/json" },
+        },
+      });
+      parsed = leggi(ancora);
+    }
+    if (!parsed) {
+      return json({ error: "Lo script è arrivato incompleto e non sono riuscito a leggerlo. Riprova: di solito al secondo tentativo esce." });
+    }
 
     // Controlli su quello che il modello non sa misurare da solo: il semaforo
     // (promesse, promozioni, fatti non nel Kit, cautele, date, già detto),
@@ -358,7 +395,10 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     // I numeri dell'AZIONE (es. «per un minuto») sono dosi del gesto, non fatti
     // sullo studio: stanno fra le fonti come il Kit e il tema.
     const fontiDi = (p: any) => [testoKit, topic, pezziDelloScript(sezioniDi(p)).azione].join("\n");
-    const semaforoDi = (p: any) => {
+    // `completo` aggiunge i dati chiesti che i Fatti dello studio non hanno
+    // (costo, parcheggio): vanno detti a chi registra, non fatti correggere al
+    // modello, che li inventerebbe.
+    const semaforoDi = (p: any, completo = false) => {
       const pezzi = pezziDelloScript(sezioniDi(p));
       return avvisiSemaforo(testoScript(p), {
         sanitario,
@@ -367,8 +407,10 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
         oggi,
         ultimi,
         nuovo: { titolo: p?.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta },
+        ...(completo ? { richiesta: topic, fattiStudio } : {}),
       });
     };
+    const ctaAltrui = (p: any) => (altraProfessione ? ctaSulCampoAltrui(pezziDelloScript(sezioniDi(p)).cta) : "");
     const problemi = (p: any) => {
       const fuori = semaforoDi(p);
       for (const f of frasiInsicure(parlato(p))) fuori.push(`frase che fa sembrare insicuro chi parla: «${f}»`);
@@ -383,6 +425,8 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
       for (const d of doppioneDi(pezziDelloScript(sezioniDi(p)), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      const w = ctaAltrui(p);
+      if (w) correggi.push(`la CTA usa «${w}», che è il lavoro di un'altra professione: chiudi con una parola chiave sul tuo lavoro (movimento, postura, abitudini), senza invito in studio per quella parte`);
       return { fuori, correggi };
     };
     let esito = problemi(parsed);
@@ -417,7 +461,10 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       testo_a_schermo: String(x?.testo_a_schermo || "").trim(),
       inquadratura: String(x?.inquadratura || "").trim(),
     }));
-    if (sanitario) sezioni = cautelaNellAzione(sezioni);
+    // Cautela su ogni AZIONE e rimando al medico se si parla di farmaci o
+    // presidi (revisione v5): si aggiungono qui, qualunque cosa abbia scritto il modello.
+    if (sanitario) sezioni = rimandoMedicoNelloScript(cautelaNellAzione(sezioni));
+    const conAzione = sezioni.some((x) => eSezione(x.nome, "AZIONE") && azionePerIlPaziente(x.testo));
     if (!isPlural) {
       sezioni = sezioni.map((x) => eSezione(x.nome, "CTA")
         ? { ...x, testo: alSingolare(x.testo), testo_a_schermo: alSingolare(x.testo_a_schermo) }
@@ -429,7 +476,7 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       paragrafi[paragrafi.length - 1] = alSingolare(paragrafi[paragrafi.length - 1]);
       caption = paragrafi.join("\n\n");
     }
-    if (sanitario) caption = captionConCautela(caption);
+    if (sanitario) caption = captionConRimandoMedico(captionConCautela(caption, { conAzione }));
     parsed.caption_instagram = caption;
 
     // Tempi, durata e script completo si ricavano dalle parole vere.
@@ -440,21 +487,28 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
     parsed.tipo_gancio = gancio.nome;
     if (angolo) parsed.angolo = angolo.titolo;
     parsed.avvisi = avvisi;
+    const parolaAltrui = ctaAltrui(parsed);
     parsed.da_rivedere = [
       ...new Set([
-        ...semaforoDi(parsed),
+        ...semaforoDi(parsed, true),
         ...frasiInsicure(parlato(parsed)).map((f) => `frase che fa sembrare insicuro chi parla: «${f}»`),
       ]),
       ...(secondi > durata * 1.1 ? [`dura circa ${secondi} secondi detti, più dei ${durata} scelti: taglia qualche frase`] : []),
       ...(secondi < durata * 0.9 ? [`dura circa ${secondi} secondi detti, meno dei ${durata} scelti: aggiungi una frase alla spiegazione`] : []),
+      ...(parolaAltrui ? [`la CTA invita su «${parolaAltrui}», che è il lavoro di un'altra professione: cambiala con una parola sul tuo lavoro`] : []),
     ];
+    // Gli ultimi script per la riga «Già detto» del semaforo sotto lo script.
+    parsed.ultimi = ultimi;
     parsed.hashtag_suggeriti = hashtagDiNicchia(parsed.hashtag_suggeriti, {
       kit: kitHashtag,
       tema: topic,
       coseDaNonDire,
       sanitario,
-      // Tema fuori mestiere confermato da chi scrive: le sue parole valgono.
-      paroleDelTema: confermaTema,
+      // Tema fuori mestiere confermato da chi scrive: le sue parole valgono
+      // (prima valevano in ogni lotto, perché il lotto manda sempre la conferma).
+      paroleDelTema: domanda?.motivo === "fuori_mestiere",
+      // Tema di un'altra professione: niente #dieta o #farmaci.
+      campoAltrui: altraProfessione,
     }).hashtag;
 
     if (resolvedUserId) {
@@ -476,10 +530,8 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
 
     return json(parsed);
   } catch (e) {
+    // Il messaggio tecnico resta nei log; a chi scrive arriva una frase in italiano.
     console.error("generate-reel-script error:", e);
-    return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return json({ error: "Qualcosa non ha funzionato nella scrittura dello script. Riprova tra poco." });
   }
 });
