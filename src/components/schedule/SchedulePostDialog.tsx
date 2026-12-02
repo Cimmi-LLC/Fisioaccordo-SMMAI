@@ -9,6 +9,11 @@ import { MetaService } from '@/services/metaService';
 import { markPublished } from '@/services/archiveService';
 import { useToast } from '@/hooks/use-toast';
 import { it } from 'date-fns/locale';
+import { useActiveBrand } from '@/hooks/useActiveBrand';
+import { useControlloSemaforo } from '@/components/semaforo/Semaforo';
+import { semaforoDelBrand } from '@/lib/semaforoBrand';
+import { messaggioErrore } from '@/lib/errors';
+import type { RigaSemaforo } from '@/lib/brand/semaforo';
 
 interface SchedulePostDialogProps {
   open: boolean;
@@ -24,6 +29,11 @@ interface SchedulePostDialogProps {
    */
   prepareImages: () => Promise<{ bucket: string; paths: string[] }>;
   onScheduled?: () => void;
+  /**
+   * Il semaforo del contenuto che si pubblica (testo delle immagini e
+   * caption), calcolato al clic. Senza, si controlla la caption col Brand Kit.
+   */
+  righeSemaforo?: () => RigaSemaforo[];
 }
 
 const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
@@ -33,7 +43,13 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
   hashtags,
   prepareImages,
   onScheduled,
+  righeSemaforo,
 }) => {
+  // Revisione v4: il semaforo prima di Pubblica e Programma, sul testo di
+  // adesso (anche dopo le modifiche a mano).
+  const { activeBrand } = useActiveBrand();
+  const { controlla, dialogo } = useControlloSemaforo();
+  const righe = () => (righeSemaforo ? righeSemaforo() : semaforoDelBrand([content, hashtags].filter(Boolean).join('\n\n'), activeBrand));
   const { schedulePost, scheduling, connections, loadConnections, loadingConnections } =
     useSchedulePost();
 
@@ -122,7 +138,7 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
         paths.length > 1 ? paths : undefined,
         { bucket, isPath: true },
       );
-      if (!res.success) throw new Error(res.error || 'Pubblicazione fallita');
+      if (!res.success) throw new Error(res.error || 'Pubblicazione non riuscita.');
 
       toast({ title: 'Pubblicato su Instagram' });
       try {
@@ -140,8 +156,8 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
       onClose();
     } catch (err) {
       toast({
-        title: 'Errore pubblicazione',
-        description: err instanceof Error ? err.message : 'Errore imprevisto',
+        title: 'Il post non è stato pubblicato',
+        description: messaggioErrore(err, 'Instagram non ha accettato il post. Riprova tra poco.'),
         variant: 'destructive',
       });
     } finally {
@@ -171,6 +187,11 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
       }
     } catch (err) {
       console.error('Schedule prepare error:', err);
+      toast({
+        title: 'Il post non è stato programmato',
+        description: messaggioErrore(err, 'Non sono riuscito a preparare le immagini. Riprova tra poco.'),
+        variant: 'destructive',
+      });
     } finally {
       setPreparing(false);
     }
@@ -310,7 +331,7 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
 
           {/* Pubblicazione immediata, senza scheduler */}
           <Button
-            onClick={handlePublishNow}
+            onClick={() => controlla('pubblicare', righe, () => { void handlePublishNow(); })}
             disabled={!connectionId || publishing || scheduling || preparing || noConnections}
             className="w-full text-white font-bold"
             style={{ backgroundColor: 'var(--rosa)' }}
@@ -329,7 +350,7 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
           {/* Lo stesso carosello come post di foto su TikTok */}
           <Button
             variant="outline"
-            onClick={() => setTiktokOpen(true)}
+            onClick={() => controlla('pubblicare', righe, () => setTiktokOpen(true))}
             disabled={publishing || scheduling || preparing}
             className="w-full font-bold"
           >
@@ -342,7 +363,7 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
               Annulla
             </Button>
             <Button
-              onClick={handleSubmit}
+              onClick={() => controlla('programmare', righe, () => { void handleSubmit(); })}
               disabled={!canSubmit}
               className="flex-1 text-white font-bold"
               style={{ backgroundColor: 'var(--rosa)' }}
@@ -361,6 +382,7 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
             </Button>
           </div>
         </div>
+        {dialogo}
       </DialogContent>
       <PublishSocialDialog
         open={tiktokOpen}

@@ -39,7 +39,11 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
   const [lastRawResponse, setLastRawResponse] = useState<any>(null);
   const [lastRawResponses, setLastRawResponses] = useState<any[]>([]);
 
-  const generateContent = useCallback(async () => {
+  // `opzioni.confermato`: il tema chiedeva conferma (fuori mestiere o di
+  // un'altra professione) e chi pubblica ha detto di sì. Un clic su un
+  // pulsante passa l'evento: si ignora.
+  const generateContent = useCallback(async (opzioni?: unknown) => {
+    const confermato = !!(opzioni && typeof opzioni === 'object' && (opzioni as { confermato?: unknown }).confermato === true);
     if (!formData.description.trim()) {
       toast({
         title: "Manca l'argomento",
@@ -105,6 +109,11 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
             brandId: activeBrandId,
             formato: ideas[i]?.formato,
             angolo: ideas[i]?.focus,
+            confermato,
+            // Revisione v5: il post lo salva il server appena è scritto, così
+            // compare in Archivio e nei contenuti salvati anche se la pagina
+            // si chiude prima (o se arriva dai Trend).
+            archivia: { audience: formData.audience, platform: formData.platform, tone: formData.tone, length: formData.length },
           }
         }, { gruppo: gruppoPost, nome: 'Post', tempoMassimoMs: TESTO_MAX_MS, messaggioTempo: TROPPO_LENTO })
       );
@@ -141,7 +150,8 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
 
       // Ogni variante finisce nei contenuti salvati: senza template le slide
       // non si producono e prima i testi si perdevano ricaricando la pagina.
-      const salvataggi = await Promise.all(successful.map((raw) => {
+      // Quelle che il server ha già salvato (contentId) non si salvano due volte.
+      const salvataggi = await Promise.all(successful.filter((raw) => !raw?.contentId).map((raw) => {
         const carosello = caroselloDaRisposta(raw, formData.description);
         return contentService.saveContent({
           brandId: activeBrandId,

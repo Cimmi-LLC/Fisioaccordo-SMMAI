@@ -24,11 +24,11 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
+import { messaggioErrore } from '@/lib/errors';
 import PublishVideoDialog from '@/components/social/PublishVideoDialog';
 import { PLATFORM_ICON } from '@/components/BrandSocialConnect';
 import { eliminaFileSeLiberi } from '@/services/reelService';
 
-import { messaggioErrore } from '@/lib/errors';
 interface PostRow {
   id: string;
   content: string;
@@ -80,7 +80,7 @@ const CalendarPage: React.FC = () => {
     } catch (err) {
       toast({
         title: 'Calendario non caricato',
-        description: messaggioErrore(err, 'Non sono riuscito a caricare il calendario. Ricarica la pagina.'),
+        description: messaggioErrore(err, 'Non riesco a leggere i post programmati. Riprova tra poco.'),
         variant: 'destructive',
       });
     } finally {
@@ -111,8 +111,8 @@ const CalendarPage: React.FC = () => {
       toast({ title: post?.status === 'failed' ? 'Tolto dal calendario' : 'Programmazione annullata' });
     } catch (err) {
       toast({
-        title: 'Eliminazione non riuscita',
-        description: messaggioErrore(err, 'Non sono riuscito a eliminare il contenuto. Riprova tra poco.'),
+        title: 'Non eliminato',
+        description: messaggioErrore(err, 'Non sono riuscito a toglierlo dal calendario. Riprova tra poco.'),
         variant: 'destructive',
       });
     } finally {
@@ -302,7 +302,7 @@ const CalendarPage: React.FC = () => {
                           className="mt-2 text-[11px] p-2 rounded"
                           style={{ backgroundColor: 'rgba(239,68,68,0.08)', color: '#ef4444' }}
                         >
-                          ⚠ {post.error_message}
+                          ⚠ {messaggioErrore(post.error_message, 'La pubblicazione non è riuscita: controlla il collegamento del social e programmalo di nuovo.')}
                           {post.attempts && post.attempts > 1 ? ` (tentativi: ${post.attempts})` : ''}
                         </div>
                       )}

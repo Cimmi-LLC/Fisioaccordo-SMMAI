@@ -2,6 +2,9 @@
 import React, { useId, useState } from 'react';
 import { stimaTempi } from "@/lib/brand/postCaroselli";
 import { numSlideCarosello } from "@/lib/carouselText";
+import CostoStimato from "@/components/settings/CostoStimato";
+import { costoStimato, immaginiAPagamento, immaginiDeiPost, rigaCostoPost } from "@/lib/costiImmagini";
+import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Sparkles, ChevronDown, ChevronUp } from "lucide-react";
@@ -54,6 +57,13 @@ const ContentForm: React.FC<ContentFormProps> = ({
   const nPost = parseInt(formData.numVariations || '1', 10) || 1;
   const nSlide = formData.postType === 'carosello' ? parseInt(formData.numSlides || '5', 10) || 5 : 1;
   const tempi = stimaTempi(nPost, nSlide);
+  // Revisione v4: il costo in crediti prima di generare (un'immagine per
+  // slide). Il saldo non c'è ancora nei dati: la riga lo dice.
+  const { activeBrand } = useActiveBrand();
+  // Si contano solo le immagini generate: le slide disegnate dal server sono gratis.
+  const brandCosto = activeBrand as { image_model?: string; genome?: unknown } | null;
+  const immagini = immaginiAPagamento(brandCosto, immaginiDeiPost(nPost, nSlide));
+  const rigaCosto = rigaCostoPost(costoStimato(brandCosto?.image_model, immagini));
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey && formData.description.trim()) {
@@ -76,6 +86,10 @@ const ContentForm: React.FC<ContentFormProps> = ({
               value={formData.description}
               onChange={(e) => onInputChange('description', e.target.value)}
               onKeyDown={handleKeyDown}
+              // Revisione v5: l'argomento resta visibile mentre il post si
+              // scrive (prima spariva sotto il caricamento), ma non si cambia.
+              readOnly={isGenerating}
+              aria-busy={isGenerating}
               placeholder="es. mal di schiena da scrivania, esercizi per la cervicale, come prevenire gli infortuni sportivi..."
               rows={3}
               style={{
@@ -145,6 +159,10 @@ const ContentForm: React.FC<ContentFormProps> = ({
           </button>
           <p className="text-[11px] -mt-2 text-center" style={{ color: 'var(--ink3)' }}>
             {tempi.frase}
+          </p>
+          <p className="text-[11px] -mt-2 text-center" style={{ color: 'var(--ink3)' }} data-testid="costo-post">
+            <CostoStimato immagini={immagini} />
+            {rigaCosto}
           </p>
 
           {/* Advanced options toggle */}

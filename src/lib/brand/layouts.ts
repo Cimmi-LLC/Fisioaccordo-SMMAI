@@ -203,6 +203,41 @@ export function testoPiano(s: string): string {
 
 type Famiglia = 'Inter' | 'Fraunces';
 
+type Pezzo = { p?: string; dentro?: boolean; capo?: boolean; attacca?: boolean };
+
+/**
+ * Come si spezza un titolo: gruppi di pezzi che vanno a capo insieme. Un pezzo
+ * è una parola o una frase evidenziata fra asterischi lunga al massimo 24
+ * caratteri; «L'» + «agenda» e «lunedì» + «?» restano attaccati. Lo usano sia
+ * il disegno (ricco) sia la stima delle righe (righeDi), così la stima va a
+ * capo dove va a capo la slide.
+ */
+function gruppiDel(testo: string): Pezzo[][] {
+  const pezzi: Pezzo[] = [];
+  let dentro = false;
+  let attaccato = false; // il pezzo prima finisce senza spazio
+  for (const parte of String(testo || '').split(/(\*|\n)/)) {
+    if (parte === '*') { dentro = !dentro; continue; }
+    if (parte === '\n') { pezzi.push({ capo: true }); attaccato = false; continue; }
+    if (!parte) continue;
+    const parole = dentro && parte.trim().length <= 24 ? [parte.trim()] : parte.split(/\s+/).filter(Boolean);
+    parole.forEach((p, k) => pezzi.push({ p, dentro, attacca: k === 0 && attaccato && !/^\s/.test(parte) }));
+    attaccato = !/\s$/.test(parte);
+  }
+  const gruppi: Pezzo[][] = [];
+  for (const x of pezzi) {
+    const ultimo = gruppi[gruppi.length - 1];
+    if (x.attacca && ultimo && !ultimo[0].capo) ultimo.push(x);
+    else gruppi.push([x]);
+  }
+  return gruppi;
+}
+
+/** Larghezza in em di un gruppo che non si spezza. */
+function larghezzaGruppo(g: Pezzo[], famiglia: Famiglia): number {
+  return g.reduce((w, x) => w + larghezzaEm(x.p || '', famiglia), 0);
+}
+
 /**
  * Larghezza stimata di un testo in em. Misure vere di Inter 800-900 (i
  * titoli) e di Fraunces 600, lette dai font il 01/12/2026: prima la stima
@@ -229,17 +264,19 @@ function larghezzaEm(t: string, famiglia: Famiglia): number {
  */
 /** Righe stimate del testo a quel corpo, su `larghezza` px, con gli a capo forzati. */
 export function righeDi(testo: string, corpo: number, larghezza: number, famiglia: Famiglia = 'Inter'): number {
-  const righeForzate = String(testo || '').replace(/\*/g, '').split('\n').map((r) => r.trim()).filter(Boolean);
+  // Si va a capo come in ricco(): una frase evidenziata corta o «L'» + «agenda»
+  // non si spezzano (revisione v5, 02/12/2026: «cosa serve al tuo collo?»
+  // evidenziata contava come cinque parole e il titolo usciva su 4 righe
+  // invece di 3, con la foto sopra il sottotitolo).
+  const spazio = 0.27 * corpo;
   let n = 0;
-  for (const r of righeForzate) {
-    let riga = 0;
-    n++;
-    for (const p of r.split(/\s+/)) {
-      const w = larghezzaEm(p, famiglia) * corpo;
-      const spazio = 0.27 * corpo;
-      if (riga > 0 && riga + spazio + w > larghezza * 0.97) { n++; riga = w; }
-      else riga += (riga > 0 ? spazio : 0) + w;
-    }
+  let riga = -1; // -1: nessuna riga aperta
+  for (const g of gruppiDel(testo)) {
+    if (g[0].capo) { riga = -1; continue; }
+    const w = larghezzaGruppo(g, famiglia) * corpo;
+    if (riga < 0) { n++; riga = w; }
+    else if (riga + spazio + w > larghezza * 0.97) { n++; riga = w; }
+    else riga += spazio + w;
   }
   return Math.max(1, n);
 }
@@ -272,12 +309,15 @@ export function spazioPerFoto(
 export function corpoAdatto(testo: string, base: number, maxRighe: number, larghezza: number, famiglia: Famiglia = 'Inter'): number {
   const righeForzate = String(testo || '').replace(/\*/g, '').split('\n').map((r) => r.trim()).filter(Boolean);
   const righe = (corpo: number) => righeDi(testo, corpo, larghezza, famiglia);
-  // Con gli a capo forzati ogni riga scelta deve restare una riga sola.
-  const limite = righeForzate.length > 1 ? Math.min(maxRighe, righeForzate.length) : maxRighe;
+  // Con gli a capo forzati ogni riga scelta deve restare una riga sola, anche
+  // se le righe scelte sono più di maxRighe (prima un titolo spezzato a mano
+  // su 4 righe in un posto da 3 finiva a 36 px).
+  const limite = righeForzate.length > 1 ? righeForzate.length : maxRighe;
   let corpo = base;
   while (corpo > 36 && righe(corpo) > limite) corpo -= 4;
-  // Una parola sola più larga della riga: si stringe finché ci sta.
-  const piuLunga = Math.max(0, ...righeForzate.flatMap((r) => r.split(/\s+/)).map((p) => larghezzaEm(p, famiglia)));
+  // Un pezzo che non si spezza (una parola, una frase evidenziata corta) più
+  // largo della riga: si stringe finché ci sta.
+  const piuLunga = Math.max(0, ...gruppiDel(testo).filter((g) => !g[0].capo).map((g) => larghezzaGruppo(g, famiglia)));
   while (corpo > 36 && piuLunga * corpo > larghezza * 0.97) corpo -= 4;
   return corpo;
 }
@@ -397,25 +437,7 @@ function ricco(
   testo: string,
   o: { size: number; weight: number; color: string; family?: Famiglia; lh?: number; ls?: number; hl?: Evidenza; extra?: Record<string, unknown> },
 ): Nodo {
-  type Pezzo = { p?: string; dentro?: boolean; capo?: boolean; attacca?: boolean };
-  const pezzi: Pezzo[] = [];
-  let dentro = false;
-  let attaccato = false; // il pezzo prima finisce senza spazio
-  for (const parte of String(testo || '').split(/(\*|\n)/)) {
-    if (parte === '*') { dentro = !dentro; continue; }
-    if (parte === '\n') { pezzi.push({ capo: true }); attaccato = false; continue; }
-    if (!parte) continue;
-    const parole = dentro && parte.trim().length <= 24 ? [parte.trim()] : parte.split(/\s+/).filter(Boolean);
-    parole.forEach((p, k) => pezzi.push({ p, dentro, attacca: k === 0 && attaccato && !/^\s/.test(parte) }));
-    attaccato = !/\s$/.test(parte);
-  }
-  // «L'» + «agenda», «lunedì» + «?»: pezzi attaccati vanno a capo insieme.
-  const gruppi: Pezzo[][] = [];
-  for (const x of pezzi) {
-    const ultimo = gruppi[gruppi.length - 1];
-    if (x.attacca && ultimo && !ultimo[0].capo) ultimo.push(x);
-    else gruppi.push([x]);
-  }
+  const gruppi = gruppiDel(testo);
   const hl = o.hl || {};
   const parola = ({ p, dentro: d }: Pezzo) => !d
     ? el('span', {}, p)

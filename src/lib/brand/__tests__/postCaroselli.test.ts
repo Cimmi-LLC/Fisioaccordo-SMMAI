@@ -184,8 +184,11 @@ describe('stima dei tempi', () => {
     const quattro = stimaTempi(4, 5);
     expect(quattro.testo[1]).toBeGreaterThanOrEqual(120);
     expect(quattro.testo[0]).toBeGreaterThan(uno.testo[0]);
-    expect(uno.slide).toEqual([200, 300]);
-    expect(stimaTempi(1, 1).slide).toEqual([40, 60]);
+    // Misure dall'01/12/2026 (slide disegnate dal server): 5 slide in 8-27 s, 10 in 33 s.
+    expect(uno.slide).toEqual([10, 30]);
+    expect(stimaTempi(1, 10).slide[1]).toBeGreaterThanOrEqual(33);
+    expect(stimaTempi(1, 1).slide).toEqual([5, 14]);
+    expect(uno.frase).toContain('circa 10-30 secondi');
     expect(quattro.frase).toMatch(/per ogni post/);
     expect(uno.frase).not.toMatch(/~10s/);
   });

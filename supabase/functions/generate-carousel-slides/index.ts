@@ -35,11 +35,12 @@ import type { SlideRole } from "../_shared/brand/archetypes.ts";
 import { COST_NB2_IMAGE_1K } from "../_shared/brand/costs.ts";
 import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { evidenziaAuto, isLayoutId, layoutDiBase, produceConNb2, vuoleFoto, type LayoutId } from "../_shared/brand/layouts.ts";
+import { messaggioBrand, messaggioLimite, messaggioLogin } from "../_shared/messaggiAccesso.ts";
 import { applicaSlide, chiudiProduzione, contaFatte, scriviSlides, statoFinale, type IoRiga, type RigaSlides } from "../_shared/brand/carouselSlides.ts";
 import {
   DISEGNI_IN_PARALLELO, caricaFoto, chiamaDisegno, coloriDelBrand, dimensioniFoto, disegnaLayout, fotoDelBrand, logoDelBrand,
 } from "../_shared/layoutRender.ts";
-import { fotoAbbastanzaGrande, fotoPerTema, paroleDelTema, postoFoto } from "../_shared/brand/postCaroselli.ts";
+import { chiaveFoto, fotoAbbastanzaGrande, fotoCopertinaEChiusura, fotoPerTema, paroleDelTema, postoFoto } from "../_shared/brand/postCaroselli.ts";
 
 const IMAGE_MODEL = "gemini-3.1-flash-image";
 const IMAGE_MODEL_FALLBACK = "nano-banana-pro-preview";
@@ -73,7 +74,30 @@ type SlideRecord = SlideInput & {
   path: string | null;
   error: string | null;
   status: "pending" | "done" | "failed";
+  /** La foto usata, per la riga Foto del semaforo nella pagina (revisione v5). */
+  foto?: { chiave: string; tags: string[]; larghezza: number | null; altezza: number | null } | null;
+  /** Solo copertina: le foto di copertina degli ultimi due caroselli del brand. */
+  foto_recenti?: string[];
 };
+
+/**
+ * Le foto di copertina degli ultimi due caroselli del brand prodotti prima di
+ * questo (revisione v5: la stessa foto in copertina su tre caroselli su tre).
+ * Copertina e chiusura, disegnate in due chiamate, leggono la stessa lista.
+ */
+async function copertineRecenti(supabase: ReturnType<typeof adminClient>, brandId: string, rowId: string, creato: string | null): Promise<string[]> {
+  try {
+    let q = supabase.from("produced_carousels").select("slides").eq("brand_id", brandId).neq("id", rowId);
+    if (creato) q = q.lt("created_at", creato);
+    const { data } = await q.order("created_at", { ascending: false }).limit(2);
+    return ((data || []) as Array<{ slides: SlideRecord[] | null }>)
+      .map((r) => (Array.isArray(r.slides) ? r.slides.find((x) => x?.index === 0)?.foto?.chiave : null) || "")
+      .filter(Boolean);
+  } catch (e) {
+    console.warn("copertine recenti non lette:", (e as Error).message);
+    return [];
+  }
+}
 
 type VariantRow = {
   slide_role: SlideRole;
@@ -344,6 +368,8 @@ async function disegnaSlideLayout(
     // l'avatar caricato, la copertina usa il volto del professionista.
     let foto = null;
     let fotoVolto = false;
+    let fotoUsata: SlideRecord["foto"] = null;
+    let recenti: string[] = [];
     const aTuttaPagina = layout === "foto_editoriale";
     if (vuoleFoto(layout, slide.role) !== "no") {
       const avatar = slide.role === "cover" && b.foto_mie_sempre === true && typeof b.avatar_url === "string" && b.avatar_url
@@ -355,7 +381,7 @@ async function disegnaSlideLayout(
         fotoVolto = !!foto;
       }
       if (!foto) {
-        const { data: riga } = await supabase.from("produced_carousels").select("title, copy").eq("id", rowId).maybeSingle();
+        const { data: riga } = await supabase.from("produced_carousels").select("title, copy, created_at").eq("id", rowId).maybeSingle();
         const copia = ((riga as { copy?: unknown } | null)?.copy || {}) as { titolo_carosello?: string; slides?: Array<Record<string, unknown>> };
         const copertina = Array.isArray(copia.slides) ? copia.slides[0] || {} : {};
         const kw = Array.isArray(copertina.keywords_stock) ? (copertina.keywords_stock as unknown[]).map(String).join(" ") : "";
@@ -364,9 +390,23 @@ async function disegnaSlideLayout(
           String(copertina.hook || copertina.titolo || ""), String(copertina.sottotitolo || ""), kw,
           slide.role === "cover" ? slide.title : "",
         );
-        const rif = fotoPerTema(tutte, parole)[postoFoto(slide.role)] ?? null;
-        if (rif && fotoAbbastanzaGrande(await dimensioniFoto(supabase, rif), aTuttaPagina)) {
+        const inTema = fotoPerTema(tutte, parole);
+        // Copertina: mai la foto di copertina degli ultimi due caroselli; con
+        // una sola foto in tema, senza foto. Chiusura: un'altra foto in tema,
+        // mai quella della copertina (revisione v5).
+        let rif: (typeof inTema)[number] | null;
+        if (slide.role === "cover" || slide.role === "cta") {
+          recenti = await copertineRecenti(supabase, brandId, rowId, (riga as { created_at?: string } | null)?.created_at ?? null);
+          const scelta = fotoCopertinaEChiusura(inTema, recenti);
+          rif = slide.role === "cover" ? scelta.copertina : scelta.chiusura;
+        } else {
+          rif = inTema[postoFoto(slide.role)] ?? null;
+        }
+        const dim = rif ? await dimensioniFoto(supabase, rif) : null;
+        if (rif && fotoAbbastanzaGrande(dim, aTuttaPagina)) {
           foto = await caricaFoto(supabase, rif);
+          const chiave = chiaveFoto(rif);
+          if (foto && chiave) fotoUsata = { chiave, tags: rif.tags, larghezza: dim?.w ?? null, altezza: dim?.h ?? null };
         } else if (rif) {
           console.log("foto scartata: troppo piccola per", layout, slide.role);
         }
@@ -396,11 +436,11 @@ async function disegnaSlideLayout(
     const { error: upErr } = await supabase.storage
       .from(OUTPUT_BUCKET)
       .upload(path, bytes, { contentType: "image/png", upsert: true });
-    if (upErr) return fallita(upErr.message);
-    return { ...slide, path, error: null, status: "done" };
+    if (upErr) { console.warn("slide non salvata:", upErr.message); return fallita("La slide non si è salvata: riprova."); }
+    return { ...slide, path, error: null, status: "done", foto: fotoUsata, ...(slide.role === "cover" ? { foto_recenti: recenti } : {}) };
   } catch (e) {
     console.error("disegno slide fallito:", e);
-    return fallita((e as Error).message || "disegno fallito");
+    return fallita("Il disegno della slide non è riuscito: riprova.");
   }
 }
 
@@ -413,12 +453,12 @@ serve(async (req) => {
 
   try {
     const auth = await requireAuth(req);
-    if (!auth.ok) return jsonResponse(req, { error: auth.error }, auth.status);
+    if (!auth.ok) { console.warn("accesso:", auth.error); return jsonResponse(req, { error: messaggioLogin(auth.status) }, auth.status); }
     const userId = auth.userId;
 
     const supabase = adminClient();
     const body = await req.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body) return jsonResponse(req, { error: "Body non valido" }, 400);
+    if (!body) return jsonResponse(req, { error: "Richiesta non valida: ricarica la pagina e riprova." }, 400);
 
     const action = String(body.action || "generate");
     const brandId = String(body.brandId || "");
@@ -431,13 +471,13 @@ serve(async (req) => {
       body_color: c0?.body_color || "#1a1a1a",
     };
 
-    if (!brandId) return jsonResponse(req, { error: "brandId obbligatorio" }, 400);
+    if (!brandId) return jsonResponse(req, { error: "Manca il brand: scegline uno e riprova." }, 400);
 
     // ─── DISEGNA_SLIDE: chiamata dal lavoro in background, una slide ───
     // Niente AI: fuori dal rate limit.
     if (action === "disegna_slide") {
       const own = await assertBrandOwnership(supabase, userId, brandId);
-      if (!own.ok) return jsonResponse(req, { error: own.error }, own.status);
+      if (!own.ok) return jsonResponse(req, { error: messaggioBrand(own.status) }, own.status);
       const rowId = String(body.carouselId || "");
       const slide = body.slide as SlideInput | undefined;
       const { data: row } = await supabase
@@ -446,24 +486,24 @@ serve(async (req) => {
         .eq("id", rowId)
         .maybeSingle();
       const r0 = row as { user_id: string; total: number } | null;
-      if (!r0 || r0.user_id !== userId || !slide) return jsonResponse(req, { error: "Carosello non trovato" }, 404);
+      if (!r0 || r0.user_id !== userId || !slide) return jsonResponse(req, { error: "Carosello non trovato: ricarica la pagina." }, 404);
       const result = await disegnaSlideLayout(supabase, userId, brandId, rowId, slide, r0.total || 1);
       await patchSlide(supabase, rowId, result);
       return result.path ? jsonResponse(req, { path: result.path }) : jsonResponse(req, { error: result.error }, 500);
     }
 
     if (action !== "riprendi" && (slides.length === 0 || slides.length > 12)) {
-      return jsonResponse(req, { error: "slides: da 1 a 12" }, 400);
+      return jsonResponse(req, { error: "Un carosello ha da 1 a 12 slide." }, 400);
     }
 
     const own = await assertBrandOwnership(supabase, userId, brandId);
-    if (!own.ok) return jsonResponse(req, { error: own.error }, own.status);
+    if (!own.ok) return jsonResponse(req, { error: messaggioBrand(own.status) }, own.status);
 
     const rl = await requireWithinRateLimit(supabase, userId, "generate-carousel-slides", 20, 60);
-    if (!rl.ok) return jsonResponse(req, { error: rl.error }, rl.status);
+    if (!rl.ok) return jsonResponse(req, { error: messaggioLimite("caroselli") }, rl.status);
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    if (!GEMINI_API_KEY) return jsonResponse(req, { error: "GEMINI_API_KEY non configurata" }, 500);
+    if (!GEMINI_API_KEY) return jsonResponse(req, { error: "Il servizio delle immagini non è configurato: avvisa l'assistenza." }, 500);
 
     // Template approvati del brand. Fino al 07/11/2026 senza i 3 ruoli la
     // produzione si fermava qui (409 template_not_locked) e chi non aveva
@@ -473,7 +513,7 @@ serve(async (req) => {
       .from("template_variants")
       .select("slide_role, storage_bucket, storage_path, prompt_skeleton, genome")
       .eq("brand_id", brandId);
-    if (varErr) return jsonResponse(req, { error: varErr.message }, 500);
+    if (varErr) { console.warn("template non letto:", varErr.message); return jsonResponse(req, { error: "Non riesco a leggere il template: riprova tra poco." }, 500); }
     const byRole = new Map<SlideRole, VariantRow>();
     for (const v of (variants || []) as VariantRow[]) byRole.set(v.slide_role, v);
     const templateCompleto = byRole.has("cover") && byRole.has("content") && byRole.has("cta");
@@ -516,7 +556,7 @@ serve(async (req) => {
     for (const role of (aLayout ? [] : ["cover", "content", "cta"]) as SlideRole[]) {
       const v = byRole.get(role)!;
       const b64 = await downloadAsBase64(supabase, v.storage_bucket, v.storage_path);
-      if (!b64) return jsonResponse(req, { error: `Reference ${role} non scaricabile` }, 500);
+      if (!b64) return jsonResponse(req, { error: "Il modello grafico di una slide non si apre: rifai il template in Brand Kit e riprova." }, 500);
       refCache.set(role, b64);
     }
 
@@ -554,7 +594,7 @@ serve(async (req) => {
       }
       if (!bytes) {
         const scaduto = scadenza !== undefined && tempoPerChiamata(scadenza) === null;
-        return { ...slide, path: null, error: scaduto ? MESSAGGIO_TEMPO_SCADUTO : "nessuna immagine dal modello", status: "failed" };
+        return { ...slide, path: null, error: scaduto ? MESSAGGIO_TEMPO_SCADUTO : "L'immagine non è arrivata: riprova.", status: "failed" };
       }
       if (problema) {
         // Due tentativi col testo rotto: meglio un errore chiaro col Riprova
@@ -565,21 +605,21 @@ serve(async (req) => {
       const { error: upErr } = await supabase.storage
         .from(OUTPUT_BUCKET)
         .upload(path, bytes, { contentType: "image/png", upsert: true });
-      if (upErr) return { ...slide, path: null, error: upErr.message, status: "failed" };
+      if (upErr) { console.warn("slide non salvata:", upErr.message); return { ...slide, path: null, error: "La slide non si è salvata: riprova.", status: "failed" }; }
       return { ...slide, path, error: null, status: "done" };
     };
 
     // ─── REGENERATE: una slide di una riga esistente, sincrona ───
     if (action === "regenerate") {
       const rowId = String(body.carouselId || "");
-      if (!rowId) return jsonResponse(req, { error: "carouselId obbligatorio" }, 400);
+      if (!rowId) return jsonResponse(req, { error: "Manca il carosello: ricarica la pagina e riprova." }, 400);
       const { data: row } = await supabase
         .from("produced_carousels")
         .select("id, user_id, total")
         .eq("id", rowId)
         .maybeSingle();
       if (!row || (row as { user_id: string }).user_id !== userId) {
-        return jsonResponse(req, { error: "Carosello non trovato" }, 404);
+        return jsonResponse(req, { error: "Carosello non trovato: ricarica la pagina." }, 404);
       }
       const totaleRiga = (row as { total?: number }).total || slides[0].index + 1;
 
@@ -596,7 +636,7 @@ serve(async (req) => {
       // Tempo scaduto: 200 con la frase in italiano, che il sito mostra così
       // com'è (con un 5xx il sito vedrebbe solo «non-2xx»).
       if (!result.path) {
-        return jsonResponse(req, { error: result.error || "generazione fallita" }, result.error === MESSAGGIO_TEMPO_SCADUTO ? 200 : 502);
+        return jsonResponse(req, { error: result.error || "La slide non è riuscita: riprova." }, result.error === MESSAGGIO_TEMPO_SCADUTO ? 200 : 502);
       }
       return jsonResponse(req, { bucket: OUTPUT_BUCKET, path: result.path, index: result.index });
     }
@@ -615,7 +655,7 @@ serve(async (req) => {
                 action: "disegna_slide", brandId, carouselId: rowId, slide: s,
               });
               if (r.ok) return { ...s, path: "", error: null, status: "done" } as SlideRecord;
-              const fallita: SlideRecord = { ...s, path: null, error: r.errore || "disegno fallito", status: "failed" };
+              const fallita: SlideRecord = { ...s, path: null, error: "Il disegno della slide non è riuscito: riprova.", status: "failed" };
               await patchSlide(supabase, rowId, fallita);
               return fallita;
             }
@@ -645,7 +685,7 @@ serve(async (req) => {
         console.error("Produzione background fallita:", e);
         await supabase
           .from("produced_carousels")
-          .update({ status: "failed", error: (e as Error).message, updated_at: new Date().toISOString() })
+          .update({ status: "failed", error: "La preparazione delle slide si è fermata: usa «Crea le slide» per riprendere.", updated_at: new Date().toISOString() })
           .eq("id", rowId);
       }
     };
@@ -662,7 +702,7 @@ serve(async (req) => {
         .eq("id", rowId)
         .maybeSingle();
       const r0 = row as { user_id: string; brand_id: string; status: string; slides: SlideRecord[] | null; updated_at: string } | null;
-      if (!r0 || r0.user_id !== userId || r0.brand_id !== brandId) return jsonResponse(req, { error: "Carosello non trovato" }, 404);
+      if (!r0 || r0.user_id !== userId || r0.brand_id !== brandId) return jsonResponse(req, { error: "Carosello non trovato: ricarica la pagina." }, 404);
       // Produzione viva (una slide arrivata da poco): non si lancia un doppione.
       const ferma = Date.now() - (Date.parse(r0.updated_at) || 0) > 3 * 60 * 1000;
       if (r0.status === "producing" && !ferma) return jsonResponse(req, { carouselId: rowId, giaInCorso: true }, 202);
@@ -676,7 +716,7 @@ serve(async (req) => {
         const lista = (riga.slides || []).map((x) => indici.has(x.index) ? { ...x, path: null, error: null, status: "pending" as const } : x);
         return { slides: lista, status: "producing", ok_count: contaFatte(lista), error: null };
       });
-      if (!riaperte) return jsonResponse(req, { error: "Non riesco a riaprire il carosello: riprova tra poco" }, 500);
+      if (!riaperte) return jsonResponse(req, { error: "Non riesco a riaprire il carosello: riprova tra poco." }, 500);
       // @ts-ignore EdgeRuntime disponibile nell'ambiente Supabase
       EdgeRuntime.waitUntil(produciInBackground(rowId, daFare, riaperte));
       return jsonResponse(req, { carouselId: rowId, bucket: OUTPUT_BUCKET, format, total: tutteLeSlide.length, daFare: daFare.length }, 202);
@@ -706,7 +746,8 @@ serve(async (req) => {
       .select("id")
       .single();
     if (insErr || !inserted) {
-      return jsonResponse(req, { error: "Creazione run fallita: " + (insErr?.message || "") }, 500);
+      console.warn("carosello non creato:", insErr?.message);
+      return jsonResponse(req, { error: "Non riesco a preparare il carosello: riprova tra poco." }, 500);
     }
     const rowId = (inserted as { id: string }).id;
 
@@ -723,6 +764,6 @@ serve(async (req) => {
     }, 202);
   } catch (e) {
     console.error("generate-carousel-slides error:", e);
-    return jsonResponse(req, { error: (e as Error).message || "Errore interno" }, 500);
+    return jsonResponse(req, { error: "Qualcosa non ha funzionato nella preparazione delle slide. Riprova tra poco." }, 500);
   }
 });

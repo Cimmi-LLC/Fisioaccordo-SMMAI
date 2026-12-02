@@ -13,11 +13,15 @@ import {
 import {
   avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, causeEscluse, anniSbagliati, hashtagSicuri, alSingolare,
   giaDetto, regolaUltimiContenuti, REGOLA_SEMAFORO, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
+  farmaciSenzaMedico, formuleDaVenditore, esempioToCopiato, fattiNonNelKit, giorniSbagliati, regolaAltraProfessione,
 } from "../_shared/brand/semaforo.ts";
 import {
   eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
   REGOLA_AFFERMAZIONI, ultimiContenuti, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
+  conDateSullImmagine, conGiorniGiusti, copertinaSenzaPromesse, senzaFormule, regolaFarmaci, captionConFraseMedico, testoDaArchiviare,
 } from "../_shared/brand/postCaroselli.ts";
+import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
+import { messaggioLimite } from "../_shared/messaggiAccesso.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -138,6 +142,28 @@ async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType
   }
 }
 
+/**
+ * Salva il post nei contenuti (Archivio e «I tuoi contenuti salvati") dal
+ * server, appena è scritto (revisione v5: i post finiti a pagina chiusa, anche
+ * quelli partiti dai Trend, non comparivano da nessuna parte perché li salvava
+ * solo la pagina, dopo che tutte le varianti erano tornate). Il carosello
+ * prodotto si lega con `images: [{ carousel_id }]`, così l'Archivio lo apre.
+ * La pagina non salva di nuovo le varianti che hanno `contentId`.
+ */
+async function salvaNeiContenuti(db: any, riga: Record<string, unknown>): Promise<string | null> {
+  try {
+    const { data, error } = await db.from("generated_contents").insert(riga).select("id").single();
+    if (error) {
+      console.warn("contenuto non salvato:", error.message);
+      return null;
+    }
+    return data?.id ?? null;
+  } catch (e) {
+    console.warn("contenuto non salvato:", (e as Error).message);
+    return null;
+  }
+}
+
 /** Ultimi contenuti del brand (caroselli, post, storie) per non ripeterli e non smentirli. */
 async function leggiUltimi(supabase: any, brandId: string): Promise<ContenutoPrecedente[]> {
   try {
@@ -188,16 +214,23 @@ serve(async (req) => {
       // Il tema scritto dallo studio: con più post il topic di ogni variante è
       // l'idea di expand-topic, qui resta quello che ha chiesto.
       temaRichiesto,
+      // Solo la pagina Post lo manda: il server salva il post nei contenuti.
+      // Gli altri chiamanti (rigenera una slide, servizi di copy) no.
+      archivia,
     } = await req.json();
 
     if (!topic || typeof topic !== "string" || topic.trim().length < 2) {
-      return new Response(JSON.stringify({ error: "Topic is required (min 2 chars)" }), {
+      return new Response(JSON.stringify({ error: "Scrivi l'argomento del post (almeno due lettere)." }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not configured");
+    if (!GEMINI_API_KEY) {
+      return new Response(JSON.stringify({ error: "Il servizio di scrittura non è configurato: avvisa l'assistenza." }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const slidesCount = Math.min(Math.max(parseInt(numSlides) || 5, 2), 10);
 
@@ -205,6 +238,8 @@ serve(async (req) => {
     let brandData: any = null;
     let resolvedUserId: string | null = null;
     let ultimi: ContenutoPrecedente[] = [];
+    // deno-lint-ignore no-explicit-any
+    let db: any = null;
     const authHeader = req.headers.get("authorization");
     const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -217,11 +252,12 @@ serve(async (req) => {
 
         if (user) {
           resolvedUserId = user.id;
+          db = supabase;
 
           // Rate limit: max 20 content generations per minute per user
           const rl = await requireWithinRateLimit(supabase, user.id, "generate-content", 20, 60);
           if (!rl.ok) {
-            return new Response(JSON.stringify({ error: rl.error }), {
+            return new Response(JSON.stringify({ error: messaggioLimite("post") }), {
               status: 429,
               headers: { ...corsHeaders, "Content-Type": "application/json", "Retry-After": String(rl.retryAfter ?? 60) },
             });
@@ -347,6 +383,13 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
 → Si parla di situazioni concrete ${delLuogo(P)} e della vita di ${chiLegge}, con le sue parole.`;
     }
 
+    // Tema di un'altra professione confermato dalla pagina (revisione v5: «La
+    // dieta giusta per dimagrire dopo le feste»): si resta sul proprio campo.
+    const kitTesto = `${prof.label}\n${testoDelKit(brandData)}`;
+    const regolaTemaAltrui = metodo.sanitario ? regolaAltraProfessione(tema, kitTesto) : "";
+    // Farmaci e presidi (revisione v5, bloccante): frase fissa, niente confronto.
+    const regolaFarmaciTema = regolaFarmaci(tema, topic, angolo);
+
     const isSinglePost = postType === "post-singolo" || postType === "reel";
     // L'avviso non segue un format del metodo: ha il suo schema.
     const formato = avviso ? null : formatoPerId(formatoRichiesto);
@@ -363,7 +406,7 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
 - È l'UNICO invito del contenuto: nella slide finale e nella caption non aggiungere altri inviti (chiama, prenota, scrivi, link in bio, salva, segui).${avviso ? "" : `\n- La frase prima del pulsante lega la CTA al valore appena dato, senza ripeterla.`}`;
 
     const sceltaFormato = avviso
-      ? regolaAvvisoServizio()
+      ? regolaAvvisoServizio(oggi)
       : formato
       ? bloccoFormato(formato, nSlide)
       : `=== FORMAT: SCEGLILO TU PER PRIMO ===
@@ -383,7 +426,7 @@ ${regolaData(oggi)}
 ${brandData ? regolaFattiStudio(brandData.fatti_studio) : ""}
 
 ${regolaUltimiContenuti(ultimi)}
-
+${regolaTemaAltrui ? `\n${regolaTemaAltrui}\n` : ""}${metodo.sanitario && regolaFarmaciTema ? `\n${regolaFarmaciTema}\n` : ""}
 ${sceltaFormato}
 
 ${regolaCta}
@@ -480,12 +523,12 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       const userMsg = ultimoErrore?.tempo
         ? MESSAGGIO_TEMPO_SCADUTO
         : status === 503
-        ? "Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi."
+        ? "Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi."
         : status === 429
-        ? "Quota Gemini superata. Riprova tra qualche minuto."
+        ? "Abbiamo fatto troppe richieste di scrittura in poco tempo. Riprova tra qualche minuto."
         : status
-        ? `Gemini API error: ${status}`
-        : "Il copy non è uscito in un formato leggibile. Riprova.";
+        ? "Il servizio di scrittura non ha risposto. Riprova tra poco."
+        : "Il testo non è uscito in un formato leggibile. Riprova.";
       return new Response(JSON.stringify({ error: userMsg }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -521,11 +564,17 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       const t = testoDi(c);
       const out: string[] = [];
       if (metodo.sanitario) {
-        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t)]) {
+        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t), ...formuleDaVenditore(t)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }
-      for (const v of anniSbagliati(t, oggi)) out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
+      // Fatti: anni e giorni della settimana sbagliati, date e numeri che né
+      // il Kit né la richiesta danno (revisione v5: «martedì 7 gennaio», data
+      // di riapertura inventata, «45 minuti» della prima visita usati per ogni
+      // appuntamento). Tono: l'esempio del Kit copiato parola per parola.
+      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...esempioToCopiato(t)]) {
+        out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
+      }
       if (personaIo && !fornitore) {
         for (const f of pluraleConIo(t).slice(0, 4)) out.push(`persona sbagliata: chi pubblica parla in prima persona singolare, qui c'è il plurale («${f}»). Riscrivi con io, mio, verbi al singolare.`);
       }
@@ -594,6 +643,26 @@ Riscrivi il JSON completo, stessa struttura.`;
     // Una sola CTA, la stessa nella slide finale e nella caption.
     parsed = unaSolaCta(parsed, ctaFinale, !avviso);
 
+    // Revisione v5: quello che non deve uscire mai si sistema qui, dopo la
+    // riscrittura, invece di sperare che il modello lo abbia corretto.
+    // Formule da venditore («Il segreto è…», «recupero vero»).
+    if (metodo.sanitario) parsed = suOgniTesto(parsed, senzaFormule);
+    // Copertina senza promesse («Risolvi il dolore al collo o lo nascondi?»).
+    const copertinaTolta = (() => {
+      const r = copertinaSenzaPromesse(parsed, metodo.sanitario);
+      parsed = r.copia;
+      return r.tolta;
+    })();
+    // Avviso: giorno della settimana giusto e date sull'immagine.
+    if (avviso) {
+      parsed = suOgniTesto(parsed, (t: string) => conGiorniGiusti(t, oggi));
+      parsed = conDateSullImmagine(parsed, tema);
+    }
+    // Farmaci e presidi: la frase fissa del medico nella caption.
+    if (metodo.sanitario && typeof parsed.caption_instagram === "string") {
+      parsed.caption_instagram = captionConFraseMedico(parsed.caption_instagram, `${tema}\n${testoDi(parsed)}`);
+    }
+
     // Hashtag dallo stesso filtro dei testi: «postura» fra le cose da non dire
     // rientrava come #postura (note revisione v4).
     const hashtag = hashtagSicuri(parsed.hashtag_suggeriti, { coseDaNonDire: paroleEvitare, sanitario: metodo.sanitario });
@@ -613,7 +682,12 @@ Riscrivi il JSON completo, stessa struttura.`;
       oggi,
       ultimi,
       nuovo: nuovoDi(parsed),
+      // La richiesta: le sue date e i suoi numeri non sono «inventati»; coi
+      // Fatti dello studio dice quali dati chiesti mancano (revisione v5).
+      richiesta: tema,
+      fattiStudio,
     });
+    if (copertinaTolta) avvisi.push(`Copertina cambiata: «${copertinaTolta}» prometteva un risultato, ho messo un'alternativa del brief.`);
     if (personaIo && !fornitore) {
       for (const f of pluraleConIo(testoFinale).slice(0, 3)) avvisi.push(`Persona: hai scelto «io» ma qui c'è il plurale «${f}» → riscrivila al singolare.`);
     }
@@ -669,8 +743,27 @@ Riscrivi il JSON completo, stessa struttura.`;
 
     // Slide subito in produzione sul server, per ogni variante: continuano
     // anche se chi le ha chieste chiude la pagina.
+    const copia = copiaCarosello(parsed, topic.trim().slice(0, 80), avvisi);
     const carouselId = resolvedUserId && brandData && authHeader
-      ? await avviaProduzione(authHeader, brandData, copiaCarosello(parsed, topic.trim().slice(0, 80), avvisi))
+      ? await avviaProduzione(authHeader, brandData, copia)
+      : null;
+
+    // Il post nei contenuti salvati e in Archivio, anche a pagina chiusa.
+    const opzSalva = archivia && typeof archivia === "object" ? archivia as Record<string, unknown> : {};
+    const contentId = archivia && db && resolvedUserId && brandData
+      ? await salvaNeiContenuti(db, {
+        user_id: resolvedUserId,
+        brand_id: brandData.id,
+        title: String(copia.titolo_carosello).slice(0, 200),
+        content_text: testoDaArchiviare(copia),
+        topic: tema.slice(0, 500),
+        audience: typeof opzSalva.audience === "string" ? opzSalva.audience : "",
+        platform: typeof opzSalva.platform === "string" && opzSalva.platform ? opzSalva.platform : "instagram",
+        post_type: isSinglePost ? "post-singolo" : "carosello",
+        tone: typeof opzSalva.tone === "string" ? opzSalva.tone : "",
+        length: typeof opzSalva.length === "string" ? opzSalva.length : "",
+        images: carouselId ? [{ carousel_id: carouselId }] : [],
+      })
       : null;
 
     return new Response(JSON.stringify({
@@ -679,13 +772,16 @@ Riscrivi il JSON completo, stessa struttura.`;
       da_rivedere: avvisi,
       content: parsed.caption_instagram || "",
       carouselId,
+      contentId,
+      // Per il «già detto» del semaforo nella pagina.
+      ultimi,
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
     console.error("generate-content error:", e);
     return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }),
+      JSON.stringify({ error: "Qualcosa non ha funzionato nella scrittura del post. Riprova tra poco." }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
