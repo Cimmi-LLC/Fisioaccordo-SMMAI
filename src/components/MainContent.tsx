@@ -30,7 +30,8 @@ import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { resolveProfession } from "@/lib/brand/profession";
 import { templateVecchio } from "@/lib/brand/layouts";
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, Coins, Lightbulb, Sparkles } from 'lucide-react';
+import { ChevronDown, Coins, Lightbulb } from 'lucide-react';
+import { BannerTemplate, ricordaBanner, ricordoBanner, testiSegnaposto } from '@/components/BannerTemplate';
 
 interface MainContentProps {
   user: any;
@@ -44,15 +45,7 @@ interface MainContentProps {
 export type { MainContentProps };
 
 // Revisione v4: il riquadro del template arriva dopo il brand e spostava giù
-// la pagina. Si ricorda se l'ultima volta c'era, così il posto si tiene
-// solo quando serve (un ricordo per browser: se manca, si tiene il posto).
-const CHIAVE_BANNER = 'smm:post-banner-template';
-function bannerVistoPrima(): boolean {
-  try { return window.localStorage.getItem(CHIAVE_BANNER) !== '0'; } catch { return true; }
-}
-function ricordaBanner(c: boolean) {
-  try { window.localStorage.setItem(CHIAVE_BANNER, c ? '1' : '0'); } catch { /* niente memoria: si tiene il posto */ }
-}
+// la pagina. Il segnaposto e il ricordo stanno in BannerTemplate.tsx.
 
 const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSaved }) => {
   const loadingState = useGlobalLoading();
@@ -259,8 +252,13 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   const goToGenesis = () => brandRecord && navigate(`/onboarding/template?brand=${brandRecord.id}`);
   const testiTpl = testiTemplate(brandRecord?.genesis_status, { templateVecchio: tplVecchio });
   const conBanner = !!brandRecord && (!genesisLocked || tplVecchio);
-  const [postoBanner] = useState(bannerVistoPrima);
-  useEffect(() => { if (brandRecord) ricordaBanner(conBanner); }, [brandRecord, conBanner]);
+  // Il riquadro dell'ultima volta (testi compresi): il segnaposto ha la sua
+  // stessa altezza, così quando il brand arriva la pagina non si sposta.
+  const [postoBanner] = useState(ricordoBanner);
+  const statoTemplate = brandRecord?.genesis_status ?? null;
+  useEffect(() => {
+    if (brandRecord) ricordaBanner(conBanner ? { stato: statoTemplate, vecchio: tplVecchio } : null);
+  }, [brandRecord, conBanner, statoTemplate, tplVecchio]);
   const caricandoBrand = !brandRecord && brandLoading;
 
   const attivo = carouselDataList[activeVariant];
@@ -310,37 +308,10 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
         </h1>
       </div>
 
-      {/* Mentre il brand si carica il posto del riquadro resta tenuto: prima
-          compariva dopo e spostava giù tutta la pagina. */}
-      {caricandoBrand && postoBanner && (
-        <div className="panel-card mb-6 rounded-xl animate-pulse" style={{ minHeight: 92, backgroundColor: 'var(--surface)' }} aria-hidden="true" data-testid="posto-banner" />
-      )}
-      {conBanner && (
-        <Card className="panel-card mb-6">
-          <CardContent style={{ padding: 20 }}>
-            <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-              <Sparkles className="h-8 w-8 shrink-0" style={{ color: 'var(--rosa)' }} />
-              <div className="flex-1">
-                <p className="text-[14px] font-black" style={{ color: 'var(--ink)' }}>
-                  {testiTpl.titolo}
-                </p>
-                <p className="text-[12px]" style={{ color: 'var(--ink3)' }}>
-                  {testiTpl.testo}
-                </p>
-              </div>
-              {testiTpl.bottone && (
-                <button
-                  onClick={goToGenesis}
-                  className="text-white text-[12px] font-black uppercase px-6 py-3 rounded-xl shrink-0"
-                  style={{ backgroundColor: 'var(--rosa)', border: 'none', cursor: 'pointer', letterSpacing: '0.5px' }}
-                >
-                  {testiTpl.bottone}
-                </button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {/* Mentre il brand si carica si tiene il posto del riquadro, con la sua
+          stessa altezza: prima compariva dopo e spostava giù tutta la pagina. */}
+      {caricandoBrand && postoBanner && <BannerTemplate testi={testiSegnaposto(postoBanner)} segnaposto />}
+      {conBanner && <BannerTemplate testi={testiTpl} onApri={goToGenesis} />}
 
       {/* Loading progress */}
       {loadingState.isLoading && (
