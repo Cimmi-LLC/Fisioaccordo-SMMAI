@@ -9,6 +9,8 @@ import { PROMPT_ETICHETTE, assegnaFoto, daGuardare, leggiEtichette, tagDaEtichet
 import { assegnaFotoStorie } from "../_shared/brand/fotoStorie.ts";
 import { resolveProfession, getProfession, DEFAULT_PROFESSION_ID, type ProfessionBrandLike, type ProfessionProfile, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { messaggioBrand, messaggioLimite, messaggioLogin } from "../_shared/messaggiAccesso.ts";
+import { logGeneration } from "../_shared/historyLogger.ts";
+import { COST_NB2_IMAGE_1K } from "../_shared/brand/costs.ts";
 import {
   AI_MODEL_SETS,
   buildAiPrompt,
@@ -262,6 +264,8 @@ serve(async (req) => {
     const OPENAI_IMG_KEY = Deno.env.get("OPENAI_API_KEY") || "";
     const aiAspect = typeof (body as any).aspectRatio === "string" ? (body as any).aspectRatio : "4:5";
     let aiModels: string[] = AI_MODEL_SETS["nano-2"];
+    // Il motore che paga le immagini (listino crediti): finisce nello storico.
+    let motoreScelto = "nano-2";
     let aiStyle = "foto";
     // Opzione del brand kit: «usa prima le mie foto, sempre». Senza flag le
     // foto caricate entrano solo quando combaciano con le keyword della slide.
@@ -281,7 +285,10 @@ serve(async (req) => {
           .eq("id", brandId)
           .maybeSingle();
         const modelKey = String((prefs as any)?.image_model || "nano-2");
-        if (AI_MODEL_SETS[modelKey]) aiModels = AI_MODEL_SETS[modelKey];
+        if (AI_MODEL_SETS[modelKey]) {
+          aiModels = AI_MODEL_SETS[modelKey];
+          motoreScelto = modelKey;
+        }
         aiStyle = String((prefs as any)?.slide_style || "foto");
         fotoMieSempre = (prefs as any)?.foto_mie_sempre === true;
         if (prefs) prof = resolveProfession(prefs as unknown as ProfessionBrandLike, slidesTopic);
@@ -385,6 +392,31 @@ serve(async (req) => {
       }));
       console.log("Immagini AI generate: " + aiMap.size + " su " + daGenerare.length);
       console.log("AI dettaglio tentativi: " + aiErrors.slice(-8).join("  ///  "));
+    }
+
+    // Foto generate per le storie: entrano nello storico (e da lì nel registro
+    // dei crediti, revisione v7 del 03/12/2026). Fino a oggi le storie non
+    // lasciavano nessuna riga: le foto del brand e quelle di repertorio sono
+    // gratis e non si registrano.
+    if ((body as Record<string, unknown>).origine === "storie" && aiMap.size > 0) {
+      const parole = slidesToProcess
+        .flatMap(({ slide }: any) => (Array.isArray(slide?.keywords_stock) ? slide.keywords_stock : []))
+        .map((k: unknown) => String(k ?? ""))
+        .join(" ")
+        .slice(0, 120);
+      await logGeneration({
+        userId: verifiedUserId,
+        brandId: brandId ? String(brandId) : null,
+        type: "story",
+        topic: parole || null,
+        title: aiMap.size === 1 ? "Foto generata per una storia" : "Foto generate per le storie (" + aiMap.size + ")",
+        metadata: {
+          phase: "foto-storie",
+          immagini: aiMap.size,
+          image_model: motoreScelto,
+          estimated_cost_usd: aiMap.size * COST_NB2_IMAGE_1K,
+        },
+      });
     }
 
     for (const { slide, originalIndex } of slidesToProcess) {

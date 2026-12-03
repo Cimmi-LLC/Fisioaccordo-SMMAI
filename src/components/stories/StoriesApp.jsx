@@ -361,6 +361,8 @@ const cercaFotoStoria=creaCercaFoto({
       const data=await invocaConTempo('generate-carousel-images',{
         slides:[{tipo:'content',keywords_stock:[q],numero:1}],
         singleIndex:0,
+        // Le foto generate per le storie finiscono nello storico e nei crediti.
+        origine:'storie',
         brandId:brandId||undefined,
         // Le query di tutte le storie con foto e il posto di questa: il
         // server spartisce le foto del brand sull'intera generazione.
@@ -1357,7 +1359,7 @@ export default function StoriesApp({ client: clientProp }){
             {stories.length>0&&<SBtn sx={{padding:"14px 20px"}} onClick={()=>controlla("scaricare",righeTutte,dlAll)} disabled={!!genMsg||preparingSchedule}>{genMsg&&!preparingSchedule?"...":"Scarica Tutte"}</SBtn>}
             {stories.length>0&&<button onClick={()=>controlla("programmare",righeTutte,handleSchedule)} disabled={!!genMsg||preparingSchedule} style={{padding:"14px 20px",borderRadius:12,border:"none",cursor:preparingSchedule?"wait":"pointer",background:"linear-gradient(135deg, var(--viola) 0%, var(--rosa) 100%)",color:"#fff",fontSize:13,fontWeight:800,letterSpacing:"0.5px",textTransform:"uppercase",boxShadow:"0 4px 12px rgba(230,0,126,0.25)",opacity:(!!genMsg||preparingSchedule)?0.6:1}}>{preparingSchedule?"Preparo...":"⏰ Programma"}</button>}
             {withPhotos&&immaginiMassime>0&&<div style={{flexBasis:"100%",display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",fontSize:11,color:"var(--ink3)",fontFamily:"Montserrat,sans-serif"}}>
-              <CostoStimato immagini={immaginiMassime}/>
+              <CostoStimato immagini={immaginiMassime} almassimo/>
               <span>al massimo: le foto della tua Galleria che c'entrano con la storia non costano.</span>
             </div>}
           </div>
