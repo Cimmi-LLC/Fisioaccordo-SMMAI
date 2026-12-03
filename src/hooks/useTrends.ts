@@ -4,7 +4,7 @@ import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { messaggioErrore } from '@/lib/errors';
-import { fraseTolte, type EsempioTema } from '@/lib/brand/ideeSicure';
+import { RIGA_ULTIMA_RICERCA, eRigaUltimaRicerca, fraseTolte, leggiUltimaRicerca, rigaUltimaRicerca, type EsempioTema, type UltimaRicercaSalvata } from '@/lib/brand/ideeSicure';
 
 export interface TrendingTopic {
   id: string;
@@ -26,11 +26,17 @@ export interface TemaTolto {
   motivo: string;
 }
 
-/** L'ultima ricerca salvata in database: temi della stessa nicchia, cercati insieme. */
+/**
+ * L'ultima ricerca salvata in database. Revisione v6: per brand, con
+ * piattaforma, avviso e temi tolti (riga di riepilogo, vedi ideeSicure).
+ */
 export interface RicercaDalDatabase {
   niche: string;
   quando: string;
   trends: TrendingTopic[];
+  platform?: string;
+  avviso?: string | null;
+  tolte?: TemaTolto[];
 }
 
 export const useTrends = () => {
@@ -51,9 +57,10 @@ export const useTrends = () => {
         .from('trending_topics')
         .select('*')
         .gte('expires_at', new Date().toISOString())
+        .neq('topic', RIGA_ULTIMA_RICERCA)
         .order('trend_score', { ascending: false });
       if (error) throw error;
-      if (!ripristinato.current) setTrends((data as any[]) || []);
+      if (!ripristinato.current) setTrends(((data as any[]) || []).filter((r) => !eRigaUltimaRicerca(r)));
     } catch (err) {
       console.error('Error fetching trends:', err);
     } finally {
@@ -154,26 +161,66 @@ export const useTrends = () => {
   }, []);
 
   /**
-   * L'ultima ricerca salvata in database (note revisione v5: rientrando la
-   * pagina era vuota). Le righe di trending_topics non hanno il brand: la
-   * si usa solo per chi ha un brand solo. Temi della stessa nicchia salvati
-   * entro 10 minuti dall'ultimo.
+   * Salva in database l'ultima ricerca del brand (revisione v6): toglie il
+   * riepilogo di prima di quel brand e scrive quello nuovo. Se non riesce si
+   * perde solo il ripiego: la ricerca resta nel browser.
    */
-  const ultimaDalDatabase = useCallback(async (): Promise<RicercaDalDatabase | null> => {
+  const salvaUltimaRicerca = useCallback(async (brandId: string | null, u: Omit<UltimaRicercaSalvata<TrendingTopic>, 'brand_id'>): Promise<boolean> => {
+    if (!user || !brandId) return false;
+    try {
+      const { error: errCanc } = await supabase
+        .from('trending_topics')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('topic', RIGA_ULTIMA_RICERCA)
+        .eq('source', brandId);
+      if (errCanc) throw errCanc;
+      const { error } = await supabase.from('trending_topics').insert(rigaUltimaRicerca(user.id, { ...u, brand_id: brandId }) as any);
+      if (error) throw error;
+      return true;
+    } catch (err) {
+      console.warn('Ultima ricerca dei trend non salvata in database:', err);
+      return false;
+    }
+  }, [user]);
+
+  /**
+   * L'ultima ricerca salvata in database (note revisione v5: rientrando la
+   * pagina era vuota). Revisione v6: prima il riepilogo del brand attivo, con
+   * avviso e temi tolti; se non c'è (ricerche fatte prima del 03/12/2026) e
+   * c'è un brand solo, le righe dei temi come prima: della stessa nicchia,
+   * salvate entro 10 minuti dall'ultima.
+   */
+  const ultimaDalDatabase = useCallback(async (brandId: string | null = null, unBrandSolo = false): Promise<RicercaDalDatabase | null> => {
     if (!user) return null;
+    if (brandId) {
+      const { data } = await supabase
+        .from('trending_topics')
+        .select('topic, source, suggested_content, created_at')
+        .eq('user_id', user.id)
+        .eq('topic', RIGA_ULTIMA_RICERCA)
+        .eq('source', brandId)
+        .order('created_at', { ascending: false })
+        .limit(3);
+      const u = leggiUltimaRicerca<TrendingTopic>(data as any[], brandId);
+      if (u && u.trends.length) return { niche: u.niche, quando: u.quando, trends: u.trends, platform: u.platform, avviso: u.avviso, tolte: u.tolte };
+    }
+    if (!unBrandSolo) return null;
     const { data, error } = await supabase
       .from('trending_topics')
       .select('*')
       .eq('user_id', user.id)
+      .neq('topic', RIGA_ULTIMA_RICERCA)
       .order('created_at', { ascending: false })
       .limit(40);
     if (error || !data?.length) return null;
-    const righe = data as TrendingTopic[];
+    const righe = (data as TrendingTopic[]).filter((r) => !eRigaUltimaRicerca(r));
+    if (!righe.length) return null;
     const prima = righe[0];
     const ultimo = Date.parse(prima.created_at);
     const stessa = righe.filter((r) => r.category === prima.category && ultimo - Date.parse(r.created_at) <= 10 * 60_000);
     return { niche: prima.category, quando: prima.created_at, trends: stessa.reverse() };
   }, [user]);
 
-  return { trends, loading, searching, findTrends, removeTrend, ripristina, ultimaDalDatabase, refetch: fetchTrends };
+  return { trends, loading, searching, findTrends, removeTrend, ripristina, ultimaDalDatabase, salvaUltimaRicerca, refetch: fetchTrends };
 };

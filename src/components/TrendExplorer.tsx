@@ -50,7 +50,7 @@ function salvaUltima(brandId: string | null, u: UltimaRicerca) {
 }
 
 const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
-  const { trends, searching, findTrends, removeTrend, ripristina, ultimaDalDatabase } = useTrends();
+  const { trends, searching, findTrends, removeTrend, ripristina, ultimaDalDatabase, salvaUltimaRicerca } = useTrends();
   const { activeBrand, activeBrandId, brands } = useActiveBrand();
   const { toast } = useToast();
   const kit = activeBrand as (KitPerIdee & Parameters<typeof resolveProfession>[0]) | null;
@@ -65,6 +65,8 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
   const [tolte, setTolte] = useState<TemaTolto[]>([]);
   // Una ricerca partita dopo l'apertura: la lettura dal database non la sovrascrive.
   const cercatoQui = useRef(false);
+  // L'ultima ricerca già scritta in database, per brand: non si riscrive uguale.
+  const salvataNelDb = useRef<Record<string, string>>({});
   const idCampo = useId();
   const idAvviso = useId();
 
@@ -96,27 +98,47 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       ripristina([]);
       // Note revisione v5 (02/12/2026): rientrando, la pagina era vuota.
       // Nel browser non c'era niente (ricerca fatta prima del salvataggio nel
-      // browser, o da un altro computer): chi ha un brand solo ritrova
-      // l'ultima ricerca dal database, con la sua data.
-      if (brands.length === 1) {
-        const brandAllaRichiesta = activeBrandId;
-        void ultimaDalDatabase().then((r) => {
-          if (!r || !r.trends.length || cercatoQui.current || brandAllaRichiesta !== activeBrandId) return;
-          setNiche(r.niche);
-          setLastNiche(r.niche);
-          setLastPlatform('instagram');
-          setQuando(r.quando);
-          ripristina(r.trends);
-        });
-      }
+      // browser, o da un altro computer): si riprende l'ultima ricerca dal
+      // database. Revisione v6: per il brand attivo, con qualunque numero di
+      // brand, e con avviso e temi tolti. Le ricerche salvate prima del
+      // 03/12/2026 non hanno il brand: quelle valgono solo con un brand solo.
+      const brandAllaRichiesta = activeBrandId;
+      void ultimaDalDatabase(activeBrandId, brands.length === 1).then((r) => {
+        if (!r || !r.trends.length || cercatoQui.current || brandAllaRichiesta !== activeBrandId) return;
+        const piattaforma = r.platform || 'instagram';
+        if (brandAllaRichiesta) {
+          salvataNelDb.current[brandAllaRichiesta] = JSON.stringify({ niche: r.niche, platform: piattaforma, avviso: r.avviso ?? null, quando: r.quando, tolte: r.tolte || [], trends: r.trends });
+        }
+        setNiche(r.niche);
+        setPlatform(piattaforma);
+        setLastNiche(r.niche);
+        setLastPlatform(piattaforma);
+        setAvviso(r.avviso ?? null);
+        setQuando(r.quando);
+        setTolte(r.tolte || []);
+        ripristina(r.trends);
+      });
     }
   }, [activeBrand, activeBrandId, brands.length, kit, settore, pronto, ripristina, ultimaDalDatabase]);
 
-  // Ogni cambio della lista (ricerca, «Generane altri», tema tolto) si salva.
+  // Ogni cambio della lista (ricerca, «Generane altri», tema tolto) si salva
+  // nel browser e, poco dopo, in database (revisione v6: così si ritrova da
+  // un altro computer e con più brand).
   useEffect(() => {
     if (!lastNiche || pronto !== activeBrandId) return;
-    salvaUltima(activeBrandId, { niche: lastNiche, platform: lastPlatform || platform, avviso, trends, quando: quando || undefined, tolte });
-  }, [trends, lastNiche, lastPlatform, platform, avviso, activeBrandId, pronto, quando, tolte]);
+    const u = { niche: lastNiche, platform: lastPlatform || platform, avviso, trends, quando: quando || undefined, tolte };
+    salvaUltima(activeBrandId, u);
+    if (!activeBrandId) return;
+    const perDb = { niche: u.niche, platform: u.platform, avviso: avviso ?? null, quando: quando || '', tolte, trends };
+    const json = JSON.stringify(perDb);
+    if (salvataNelDb.current[activeBrandId] === json) return;
+    const brand = activeBrandId;
+    const t = window.setTimeout(() => {
+      salvataNelDb.current[brand] = json;
+      void salvaUltimaRicerca(brand, perDb).then((ok) => { if (!ok) delete salvataNelDb.current[brand]; });
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [trends, lastNiche, lastPlatform, platform, avviso, activeBrandId, pronto, quando, tolte, salvaUltimaRicerca]);
 
   const cerca = async (testo: string, piattaforma: string, append: boolean, chiesto = testo) => {
     cercatoQui.current = true;

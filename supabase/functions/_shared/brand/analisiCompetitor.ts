@@ -148,7 +148,30 @@ export function notaLetti(a: unknown): string | null {
   if (r.data_source === 'virali') {
     return `Basata su ${quanti} video della libreria Video virali: didascalie, parlato e numeri. Storie, profilo e immagini non si leggono.`;
   }
+  if (quanti === 1) return 'Basata sull\'ultimo post: didascalia e numeri (like, commenti, visualizzazioni). Storie, profilo e immagini non si leggono.';
   return `Basata sugli ultimi ${quanti} post: didascalie e numeri (like, commenti, visualizzazioni). Storie, profilo e immagini non si leggono.`;
+}
+
+// ── Profilo inesistente, detto subito (revisione v6, 03/12/2026) ─────────
+//
+// Note v6: con un profilo inesistente il messaggio arrivava solo dopo la
+// lettura dei post (fino a ~60 s). La prima chiamata (i dati del profilo,
+// tempo massimo 30 s) per un profilo che non c'è torna quasi sempre come
+// lista vuota in pochi secondi: se arriva vuota prima di 25 s il profilo
+// non c'è; vuota vicino al tempo massimo resta «non so» (giro finito per
+// tempo) e si aspettano i post come prima.
+
+export const MS_PROFILO_VUOTO = 25_000;
+
+export type EsitoProfilo = 'letto' | 'errore' | 'vuoto' | 'non_so';
+
+/** Com'è andata la lettura dei dati del profilo, dalla risposta e dai millisecondi che ci ha messo. */
+export function esitoProfiloLetto(items: unknown, ms: number, limite = MS_PROFILO_VUOTO): EsitoProfilo {
+  if (!Array.isArray(items)) return 'non_so';
+  if (items.length === 0) return Number.isFinite(ms) && ms >= 0 && ms < limite ? 'vuoto' : 'non_so';
+  const p = items[0] as Record<string, unknown> | null;
+  if (!p || typeof p !== 'object') return 'non_so';
+  return p.error ? 'errore' : 'letto';
 }
 
 /**

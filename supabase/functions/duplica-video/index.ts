@@ -16,11 +16,13 @@ import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, TempoScaduto, eTempoScaduto, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
 import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
-import { FRASE_CAUTELA, REGOLA_SEMAFORO, conCautela, quantiGialli, regolaData, regolaFattiStudio, regolaTono, semaforo, type OpzioniSemaforo, type RigaSemaforo } from "../_shared/brand/semaforo.ts";
+import { REGOLA_SEMAFORO, quantiGialli, regolaData, regolaFattiStudio, regolaTono, semaforo, type OpzioniSemaforo, type RigaSemaforo } from "../_shared/brand/semaforo.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import {
   SISTEMA_ANALISI,
-  durataDalleFrasi,
+  copioneConCautela,
+  messaggioPerLePersone,
+  messaggioServizio,
   videoAdatto,
   SISTEMA_COPIONE,
   leggiAnalisi,
@@ -79,7 +81,7 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const azione = String(body?.azione || "");
     const gemini = Deno.env.get("GEMINI_API_KEY");
-    if (!gemini) return jsonResponse(req, { error: "GEMINI_API_KEY non configurata" }, 500);
+    if (!gemini) return jsonResponse(req, { error: "Questa funzione non è ancora attiva: scrivici per attivarla." }, 500);
 
     const origine = await caricaOrigine(auth.authHeader, body);
     if (!origine) return jsonResponse(req, { error: "Video non trovato" }, 404);
@@ -124,7 +126,9 @@ serve(async (req) => {
     }
     const msg = e instanceof Error ? e.message : "Errore sconosciuto";
     console.error("duplica-video:", msg);
-    return jsonResponse(req, { error: msg }, 500);
+    // Revisione v6: niente nomi tecnici a vista («Gemini non ha scritto il
+    // copione (503)»): una frase italiana con cosa fare.
+    return jsonResponse(req, { error: messaggioPerLePersone(msg) }, 500);
   }
 });
 
@@ -204,7 +208,10 @@ async function analizza(admin: Admin, gemini: string, o: Origine, scadenza?: num
     },
   });
   if (res.tempo) throw new TempoScaduto();
-  if (!res.ok) throw new Error(`Gemini non ha guardato il video (${res.status})`);
+  if (!res.ok) {
+    console.error("duplica-video: analisi del video non riuscita", res.status);
+    throw new Error(messaggioServizio(res.status, "Il servizio che guarda il video"));
+  }
   const analisi = leggiAnalisi(testoGemini(res.data));
   await admin.from(o.tabella).update({ analisi, analisi_il: new Date().toISOString() }).eq("id", o.id);
   return analisi;
@@ -315,7 +322,10 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
       },
     });
     if (res.tempo) throw new TempoScaduto();
-    if (!res.ok) throw new Error(`Gemini non ha scritto il copione (${res.status})`);
+    if (!res.ok) {
+      console.error("duplica-video: copione non scritto", res.status);
+      throw new Error(messaggioServizio(res.status));
+    }
     return leggiCopione(testoGemini(res.data), tipo);
   };
 
@@ -335,20 +345,20 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     fattiStudio,
     ...(argomento ? { richiesta: argomento } : {}),
   };
+  // Il tema dell'originale: topic e seed (revisione v6: «mal di schiena»
+  // da solo non diceva la zona, il seed sì).
+  const temaOriginale = [analisi.topic, analisi.seed].map((x) => String(x || "").trim()).filter(Boolean).join(" · ");
   const conTema = (c: Copione): Copione => ({
     ...c,
     ...(argomento ? { argomento } : {}),
-    ...(analisi.topic ? { tema_originale: analisi.topic } : {}),
+    ...(temaOriginale ? { tema_originale: temaOriginale } : {}),
   });
-  // Autotest o esercizio a chi ha vertigini, formicolii, dolore che scende:
-  // la frase di cautela si aggiunge prima dell'invito finale, se manca.
-  const conFraseDiCautela = (c: Copione): Copione => {
-    if (!sanitario || conCautela(testoDelCopione(c)) === testoDelCopione(c).trim()) return c;
-    const frasi = [...c.frasi];
-    frasi.splice(Math.max(frasi.length - 1, 0), 0, FRASE_CAUTELA);
-    return { ...c, frasi, durata_stimata_s: durataDalleFrasi(frasi) };
-  };
-  const righeDi = (c: Copione): RigaSemaforo[] => conVociInPiu(semaforo(testoPerSemaforo(c), opz), vociDelCopione(c, { kit: fonti }));
+  // Ogni gesto chiesto al paziente vuole la frase di cautela, prima
+  // dell'invito finale (revisione v6: la stessa regola dei reel,
+  // azionePerIlPaziente; prima valeva solo per autotest ed esercizi a chi ha
+  // vertigini, formicolii, dolore che scende).
+  const conFraseDiCautela = (c: Copione): Copione => copioneConCautela(c, sanitario);
+  const righeDi = (c: Copione): RigaSemaforo[] => conVociInPiu(semaforo(testoPerSemaforo(c), opz), vociDelCopione(c, { kit: fonti, sanitario }));
   const vietateDi = (c: Copione) => paroleVietateIn(testoDelCopione(c), brand.parole_da_evitare || []);
   const problemiDi = (c: Copione) => quantiGialli(righeDi(c)) + vietateDi(c).length;
 

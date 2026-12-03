@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
-import { eFuoriNicchia, handleValido, normalizzaHandle, numeroBreve, piattaformaDaLink, urlProfilo, type Paese, type Piattaforma } from '@/lib/brand/virali';
+import { eFuoriNicchia, handleValido, letturaRiuscita, normalizzaHandle, numeroBreve, piattaformaDaLink, riepilogoNicchie, urlProfilo, videoLetti, type Paese, type Piattaforma } from '@/lib/brand/virali';
 import { messaggioErrore } from '@/lib/errors';
 import {
   accendiRicerca, aggiornaLibreria, ricontrollaNicchie, aggiungiAccount, aggiungiRicerca, contoApify, eliminaAccount, eliminaRicerca, modificaAccount, raccogliAccount, verificaProfilo,
@@ -30,7 +30,7 @@ const RigaAccount: React.FC<{
     setLavoro(true);
     try {
       const r = await raccogliAccount(a.id);
-      toast({ title: r.errore ? `@${a.handle}: ${r.errore}` : `@${a.handle}: ${r.video ?? 0} video letti` });
+      toast({ title: r.errore ? `@${a.handle}: ${r.errore}` : `@${a.handle}: ${videoLetti(r.video)}` });
       onCambia();
     } catch (e) {
       toast({ title: 'Lettura non riuscita', description: messaggioErrore(e), variant: 'destructive' });
@@ -60,7 +60,8 @@ const RigaAccount: React.FC<{
         {a.follower ? ` · ${numeroBreve(a.follower)} follower` : ''}
         {a.media_views ? ` · media ${numeroBreve(a.media_views)} visualizzazioni` : ''}
         {a.vende ? ` · vende: ${a.vende}` : ''}
-        {a.ultimo_giro ? ` · letto il ${dataBreve(a.ultimo_giro)}` : ' · mai letto'}
+        {/* Revisione v6: la data è quella di una lettura riuscita; un giro in errore non conta. */}
+        {letturaRiuscita(a) ? ` · letto il ${dataBreve(letturaRiuscita(a))}` : a.ultimo_giro ? ' · ultima lettura non riuscita' : ' · mai letto'}
       </span>
       {a.ultimo_errore && (
         // «Fuori nicchia» è un avviso, non un errore: i suoi video escono dalla classifica.
@@ -166,7 +167,7 @@ const AccountSeguitiTab: React.FC<{
       onCambia();
       toast({ title: `@${handle} aggiunto`, description: 'Leggo i suoi video, ci vuole circa un minuto…' });
       const r = await raccogliAccount(nuovo.id);
-      toast({ title: r.errore ? `@${handle}: ${r.errore}` : `@${handle}: ${r.video ?? 0} video letti` });
+      toast({ title: r.errore ? `@${handle}: ${r.errore}` : `@${handle}: ${videoLetti(r.video)}` });
       onCambia();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -181,7 +182,7 @@ const AccountSeguitiTab: React.FC<{
     setAggiornoTutto(true);
     try {
       const r = await aggiornaLibreria();
-      toast({ title: r.messaggio || `Messi in coda ${r.giri ?? 0} giri`, description: 'I video arrivano nei prossimi 10-30 minuti.' });
+      toast({ title: r.messaggio || (!r.giri ? 'Nessun giro messo in coda' : r.giri === 1 ? 'Messo in coda 1 giro' : `Messi in coda ${r.giri} giri`), description: 'I video arrivano nei prossimi 10-30 minuti.' });
     } catch (e) {
       toast({ title: 'Non avviato', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
@@ -195,7 +196,7 @@ const AccountSeguitiTab: React.FC<{
     try {
       const r = await ricontrollaNicchie();
       toast({
-        title: r.segnati || r.tolti ? `Nicchia ricontrollata: ${r.segnati} ${r.segnati === 1 ? 'account segnato' : 'account segnati'}, ${r.tolti} ${r.tolti === 1 ? 'tolto' : 'tolti'}` : 'Nicchia ricontrollata: nessun cambiamento',
+        title: riepilogoNicchie(r.segnati, r.tolti),
         description: `Dai video già salvati di ${r.account} account, senza usare Apify.`,
       });
       onCambia();

@@ -116,7 +116,7 @@ describe('account fuori nicchia', () => {
   ];
   it('un profilo di running non è da fisioterapista', () => {
     const r = fuoriNicchia({ nome: 'Giulia Runs', bio: 'Runner · lifestyle · Roma', didascalie: running }, 'fisioterapista');
-    expect(r).toMatch(/^Fuori nicchia: solo 0 video su 6/);
+    expect(r).toMatch(/^Fuori nicchia: nessuno dei 6 video parla/);
     expect(eFuoriNicchia(r)).toBe(true);
     expect(eFuoriNicchia('Profilo non trovato o privato')).toBe(false);
   });

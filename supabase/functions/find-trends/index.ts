@@ -4,7 +4,7 @@ import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/pr
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE, esempiPerTema, filtraIdee, temaFuoriDaiServizi, testoDelKit, type KitPerIdee, type VideoPerEsempio } from "../_shared/brand/ideeSicure.ts";
-import { eFuoriNicchia } from "../_shared/brand/virali.ts";
+import { eFuoriNicchia, messaggioPerLePersone, messaggioServizio } from "../_shared/brand/virali.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, fetchEntro } from "../_shared/durata.ts";
 
 const corsHeaders = {
@@ -94,7 +94,7 @@ serve(async (req) => {
     }
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not configured");
+    if (!GEMINI_API_KEY) throw new Error("Questa funzione non è ancora attiva: scrivici per attivarla.");
 
     const today = new Date().toISOString().split("T")[0];
 
@@ -146,7 +146,11 @@ Rispondi SOLO con JSON valido:
       }
     );
 
-    if (!geminiResponse.ok) throw new Error(`Gemini API error: ${geminiResponse.status}`);
+    if (!geminiResponse.ok) {
+      // Revisione v6: niente nomi tecnici a vista («Gemini API error: 503»).
+      console.error("find-trends: servizio di scrittura", geminiResponse.status);
+      throw new Error(messaggioServizio(geminiResponse.status));
+    }
 
     const geminiData = await geminiResponse.json();
     const raw = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -185,7 +189,7 @@ Rispondi SOLO con JSON valido:
     });
   } catch (e) {
     console.error("find-trends error:", e);
-    return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : e instanceof Error ? e.message : "Unknown error" }), {
+    return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : messaggioPerLePersone(e) }), {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

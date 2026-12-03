@@ -8,7 +8,7 @@ import {
   type Copione,
 } from '@/lib/brand/virali';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
-import { semaforoDelBrand } from '@/lib/semaforoBrand';
+import { brandSanitario, semaforoDelBrand } from '@/lib/semaforoBrand';
 import { SemaforoPannello, useControlloSemaforo } from '@/components/semaforo/Semaforo';
 import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
@@ -63,7 +63,9 @@ const CopioneView: React.FC<{ copione: Copione; brand?: Partial<BrandProfile> | 
   const testo = useMemo(() => testoPerSemaforo(copione), [copione]);
   const righe = useMemo(() => conVociInPiu(
     semaforoDelBrand(testo, brand, { oggi: new Date(), ...(copione.argomento ? { richiesta: copione.argomento } : {}) }),
-    vociDelCopione(copione, { kit: brand ? testoDelKit(brand as never) : undefined }),
+    // Revisione v6: anche qui la cautela segue la regola dei reel (ogni gesto
+    // chiesto al paziente), solo per i profili sanitari come il semaforo.
+    vociDelCopione(copione, { kit: brand ? testoDelKit(brand as never) : undefined, sanitario: brandSanitario(brand) }),
   ), [testo, brand, copione]);
 
   const copia = async (testoDaCopiare: string, cosa: string) => {

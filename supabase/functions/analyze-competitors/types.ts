@@ -22,6 +22,11 @@ export interface ApifyProfile {
   privato: boolean;
   /** Apify dice che il profilo non esiste (note revisione v5). */
   inesistente?: boolean;
+  /**
+   * La lettura del profilo è finita presto senza niente (revisione v6): di
+   * solito il profilo non esiste. Si dice subito, senza aspettare i post.
+   */
+  vuoto?: boolean;
 }
 
 export interface ScrapedRaw {

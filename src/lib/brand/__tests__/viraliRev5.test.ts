@@ -210,7 +210,7 @@ describe('v5 · profilo fuori nicchia e video motivazionale in classifica', () =
   ];
   it('il profilo di corsa e lifestyle è fuori nicchia per un fisioterapista (0 su 5)', () => {
     const r = fuoriNicchia({ nome: 'Runner di fantasia', bio: 'Run. Travel. Repeat.', didascalie: corsa }, 'fisioterapista');
-    expect(r).toMatch(/^Fuori nicchia: solo 0 video su 5/);
+    expect(r).toMatch(/^Fuori nicchia: nessuno dei 5 video parla/);
   });
 
   it('un fisioterapista con nome nel profilo resta in nicchia', () => {
@@ -327,7 +327,7 @@ describe('v5 · Competitor: profilo fuori nicchia analizzato come collega', () =
       ],
       temi: ['maratone', 'scarpe da corsa'],
     }, KIT, 'fisioterapista');
-    expect(a).toMatch(/^@runner\.di\.fantasia parla d'altro rispetto al tuo lavoro: solo 0 post su 4/);
+    expect(a).toMatch(/^@runner\.di\.fantasia parla d'altro rispetto al tuo lavoro: nessuno dei 4 post parla/);
     expect(a).not.toMatch(/\.\./);
   });
 

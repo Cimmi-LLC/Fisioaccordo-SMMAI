@@ -3,7 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
-import { listaAccount, listaRicerche, type AccountSeguito, type RicercaInserzioni } from '@/services/virali';
+import { listaAccount, listaRicerche, ultimoVideoLetto, type AccountSeguito, type RicercaInserzioni } from '@/services/virali';
 import VideoViraliTab from '@/components/virali/VideoViraliTab';
 import InserzioniTab from '@/components/virali/InserzioniTab';
 import AccountSeguitiTab from '@/components/virali/AccountSeguitiTab';
@@ -43,9 +43,19 @@ const ViraliPage = () => {
   const escludiHandle = useMemo(() => (chiaveFuori ? chiaveFuori.split(',') : null), [chiaveFuori]);
   // Data dell'ultima lettura riuscita della libreria (note revisione v5:
   // «Libreria ferma»): se è vecchia lo si dice, con la prossima lettura.
+  // Revisione v6: solo i giri riusciti (un account in errore non conta) e
+  // la data dell'ultimo video salvato, che c'è solo se una lettura è riuscita.
+  const handleLibreria = account.filter((a) => a.brand_id === null).map((a) => a.handle).sort().join(',');
+  const [ultimoVideo, setUltimoVideo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!handleLibreria) { setUltimoVideo(null); return; }
+    let vivo = true;
+    void ultimoVideoLetto(handleLibreria.split(',')).then((d) => { if (vivo) setUltimoVideo(d); }).catch(() => { /* resta la data degli account */ });
+    return () => { vivo = false; };
+  }, [handleLibreria]);
   const lettura = useMemo(
-    () => letturaLibreria(account.filter((a) => a.brand_id === null).map((a) => a.ultimo_giro), new Date()),
-    [account],
+    () => letturaLibreria(account.filter((a) => a.brand_id === null), new Date(), ultimoVideo),
+    [account, ultimoVideo],
   );
   const giorno = (d: Date) => d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 
