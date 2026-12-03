@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import type { StoryBatch, StoryBatchSource } from '@/types/storyBatch';
+import { messaggioLottoNonEliminato } from '@/lib/storieMessaggi';
 
 export const useStoryBatches = () => {
   const { user } = useAuth();
@@ -70,13 +71,10 @@ export const useStoryBatches = () => {
       const { error } = await supabase.from('generated_story_batches').delete().eq('id', id);
       if (error) throw error;
       setBatches(prev => prev.filter(b => b.id !== id));
-      toast({ title: 'Batch eliminato' });
+      toast({ title: 'Lotto eliminato dallo Storico' });
     } catch (err) {
-      toast({
-        title: 'Errore eliminazione',
-        description: err instanceof Error ? err.message : 'Errore',
-        variant: 'destructive',
-      });
+      console.error('[storico storie] eliminazione:', err);
+      toast({ ...messaggioLottoNonEliminato(err), variant: 'destructive' });
     }
   }, [toast]);
 

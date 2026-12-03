@@ -7,7 +7,7 @@ import { regolaAltraProfessione, richiestaRiscritta, soloIniziali, temaDaConferm
 import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
 import { fuocoDaTag } from "@/lib/brand/fotoBrand";
 import { messaggioErrore } from "@/lib/errors";
-import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, RIGA_CURSORE, STORIE_CURSORE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi, unaRecensionePerStoria } from "@/lib/storie";
+import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, RIGA_CURSORE, STORIE_CURSORE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, conNumero, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, fraseStorieArrivate, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nRecensioni, nStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi, unaRecensionePerStoria } from "@/lib/storie";
 import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, rifinisciStorie, testoDelKit } from "@/lib/storiePrompt";
 import { invocaConTempo } from "@/lib/storieChiamate";
 import { caricaArchivioBrand, caricaFotoDelBrand, salvaFuocoFoto } from "@/lib/storieCarica";
@@ -1013,10 +1013,10 @@ export default function StoriesApp({ client: clientProp }){
       setMancanti(r.mancanti);
       if(r.mancanti>0){
         const arrivate=quante-r.mancanti;
-        setErr("Sono arrivate "+arrivate+" storie su "+quante+". "+r.mancanti+" non sono arrivate: "+messaggioErroreStorie(r.errori[0])+" Le altre restano qui sotto.");
+        setErr(fraseStorieArrivate(arrivate,quante,r.mancanti,messaggioErroreStorie(r.errori[0])));
       }
       // Salvataggio nello Storico (non blocca)
-      saveBatch('topic', { qty: contaContenuti(lista), types: tipiLotto, tema: argomento||undefined, label: (genClient.name||'') + ' — ' + contaContenuti(lista) + ' storie' + (argomento?' su «'+argomento+'»':'') }, lista);
+      saveBatch('topic', { qty: contaContenuti(lista), types: tipiLotto, tema: argomento||undefined, label: (genClient.name||'') + ' — ' + nStorie(contaContenuti(lista)) + (argomento?' su «'+argomento+'»':'') }, lista);
     }
     catch(e){setErr(messaggioErroreStorie(e));console.error(e);}
     setLoading(false);setGenMsg("");setAvanzamento(null);
@@ -1136,7 +1136,7 @@ export default function StoriesApp({ client: clientProp }){
       a.download="storie_"+(genClient.name||"studio").replace(/\s/g,"_")+".zip";
       document.body.appendChild(a);a.click();document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setGenMsg(stories.length+" storie scaricate!");
+      setGenMsg(conNumero(stories.length,"storia scaricata!","storie scaricate!"));
     }catch(e){
       console.error(e);setGenMsg("Download non riuscito. "+messaggioErrore(e));
     }
@@ -1147,8 +1147,8 @@ export default function StoriesApp({ client: clientProp }){
     try{
       const r=await parseManualText(manualText);
       if(Array.isArray(r)&&r.length>0){
-        setReviews(r);setRMsg(r.length+" recensioni!");setUltimoLotto({auto:false});
-        saveBatch('manual', { label: r.length+' recensioni manuali' }, r);
+        setReviews(r);setRMsg(conNumero(r.length,"recensione letta!","recensioni lette!"));setUltimoLotto({auto:false});
+        saveBatch('manual', { label: conNumero(r.length,'recensione manuale','recensioni manuali') }, r);
       }
       else setRErr("Nessuna recensione trovata nel testo.");
     }catch(e){setRErr("Non riesco a leggere le recensioni in questo testo. "+messaggioErrore(e));console.error(e);}
@@ -1162,8 +1162,8 @@ export default function StoriesApp({ client: clientProp }){
       const data=await invocaConTempo('scrape-reviews',{ url },210_000);
       if(data?.error)throw new Error(data.error);
       if(data?.reviews&&data.reviews.length>0){
-        setReviews(pulisciRecensioni(data.reviews));setRMsg(data.reviews.length+" recensioni trovate su Google Maps!");setUltimoLotto({auto:false});
-        saveBatch('reviews', { url, label: data.reviews.length+' recensioni da Google Maps' }, data.reviews);
+        setReviews(pulisciRecensioni(data.reviews));setRMsg(conNumero(data.reviews.length,"recensione trovata su Google Maps!","recensioni trovate su Google Maps!"));setUltimoLotto({auto:false});
+        saveBatch('reviews', { url, label: nRecensioni(data.reviews.length)+' da Google Maps' }, data.reviews);
       }
       else setRErr("Nessuna recensione trovata per questo link.");
     }catch(e){setRErr(messaggioErrore(e));console.error("[gmaps scrape]",e);}
@@ -1175,8 +1175,8 @@ export default function StoriesApp({ client: clientProp }){
     try{
       const r=await parseFileReviews(file);
       if(Array.isArray(r)&&r.length>0){
-        setReviews(r);setRMsg(r.length+" recensioni da "+file.name+"!");setUltimoLotto({auto:false});
-        saveBatch('file', { label: r.length+' recensioni da '+file.name, fileName: file.name }, r);
+        setReviews(r);setRMsg(nRecensioni(r.length)+" da "+file.name+"!");setUltimoLotto({auto:false});
+        saveBatch('file', { label: nRecensioni(r.length)+' da '+file.name, fileName: file.name }, r);
       }
       else setRErr("Nessuna recensione trovata nel file.");
     }catch(e){setRErr(messaggioErrore(e));console.error("[parseFileReviews]",e);}
@@ -1233,7 +1233,7 @@ export default function StoriesApp({ client: clientProp }){
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setRMsg(groups.length+" storie scaricate!");
+      setRMsg(conNumero(groups.length,"storia scaricata!","storie scaricate!"));
     }catch(e){
       console.error(e);
       setRMsg("Download non riuscito. "+messaggioErrore(e));
@@ -1318,7 +1318,7 @@ export default function StoriesApp({ client: clientProp }){
             </div>
             <div>
               <Lbl c={"Numero di storie: "+qty} htmlFor="storie-numero"/>
-              <input id="storie-numero" type="range" min={1} max={STORIE_CURSORE_MASSIMO} step={1} value={Math.min(qty,STORIE_CURSORE_MASSIMO)} onChange={e=>setQty(+e.target.value)} aria-valuetext={qty+" storie"} style={{width:"100%",accentColor:"var(--rosa)"}}/>
+              <input id="storie-numero" type="range" min={1} max={STORIE_CURSORE_MASSIMO} step={1} value={Math.min(qty,STORIE_CURSORE_MASSIMO)} onChange={e=>setQty(+e.target.value)} aria-valuetext={nStorie(qty)} style={{width:"100%",accentColor:"var(--rosa)"}}/>
               <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>{RIGA_CURSORE} I quiz generano 2 storie ciascuno. Ci vogliono circa {stimaTempo(qty).testo}.</div>
             </div>
             <div>
@@ -1343,12 +1343,12 @@ export default function StoriesApp({ client: clientProp }){
           </div>
           {err&&<div role="alert" style={{color:"#c2410c",fontSize:12,marginBottom:14,padding:"10px 14px",background:"#FF6B6B10",borderRadius:10,display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
             <span style={{flex:"1 1 240px"}}>{err}</span>
-            {mancanti>0&&!loading&&stories.length>0&&<SBtn sx={{padding:"7px 12px",color:"var(--ink)"}} onClick={()=>generate(true)}>Genera le {mancanti} mancanti</SBtn>}
+            {mancanti>0&&!loading&&stories.length>0&&<SBtn sx={{padding:"7px 12px",color:"var(--ink)"}} onClick={()=>generate(true)}>{mancanti===1?"Genera quella mancante":"Genera le "+mancanti+" mancanti"}</SBtn>}
           </div>}
           {loading&&<div role="status" style={{display:"flex",alignItems:"center",gap:10,marginBottom:14,padding:"12px 14px",background:"var(--viola-dim)",border:"1px solid rgba(85,70,151,0.2)",borderRadius:10}}>
             <div aria-hidden="true" style={{width:18,height:18,border:"3px solid rgba(85,70,151,0.25)",borderTop:"3px solid var(--viola)",borderRadius:"50%",animation:"spin 1s linear infinite",flexShrink:0}}/>
             <span style={{fontSize:12,fontWeight:600,color:"var(--ink)"}}>
-              Scrivo {avanzamento?.quante||qty} storie per {genClient.name||"il brand"}: ci vogliono circa {stimaTempo(avanzamento?.quante||qty).testo}, resta su questa pagina.
+              Scrivo {nStorie(avanzamento?.quante||qty)} per {genClient.name||"il brand"}: ci vogliono circa {stimaTempo(avanzamento?.quante||qty).testo}, resta su questa pagina.
               {avanzamento&&avanzamento.totale>1?" Blocchi da 6 pronti: "+avanzamento.pronti+" di "+avanzamento.totale+".":""}
             </span>
           </div>}
@@ -1372,7 +1372,7 @@ export default function StoriesApp({ client: clientProp }){
             if(!stati.length)return null;
             const pronte=stati.filter(x=>x==="ok").length, senza=stati.filter(x=>x==="senza").length, cerco=stati.filter(x=>x==="cerco").length;
             return <div style={{fontSize:12,fontWeight:600,color:"var(--ink2)",marginBottom:10}}>
-              Foto: {pronte} di {stati.length} pronte{cerco>0?" · ne cerco ancora "+cerco+" (fino a un minuto l'una)":""}{senza>0?" · "+senza+" senza foto: su quelle storie c'è «Riprova la foto»":""}
+              Foto pronte: {pronte} di {stati.length}{cerco>0?" · ne cerco ancora "+cerco+" (fino a un minuto l'una)":""}{senza>0?(senza===1?" · 1 senza foto: su quella storia c'è «Riprova la foto»":" · "+senza+" senza foto: su quelle storie c'è «Riprova la foto»"):""}
             </div>;
           })()}
           {stories.length>0&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(165px,1fr))",gap:12}}>
@@ -1449,7 +1449,7 @@ export default function StoriesApp({ client: clientProp }){
           </div>}
           {reviews.length>0&&<div>
             <div style={{display:"flex",gap:10,marginBottom:14,alignItems:"center",flexWrap:"wrap"}}>
-              <div style={{flex:1,fontSize:12,color:M,fontFamily:"monospace"}}>{reviews.length} recensioni, una per storia{recGialle?" · "+recGialle+" da rivedere (in giallo)":""}</div>
+              <div style={{flex:1,fontSize:12,color:M,fontFamily:"monospace"}}>{nRecensioni(reviews.length)+(reviews.length===1?", in una storia":", una per storia")}{recGialle?" · "+recGialle+" da rivedere (in giallo)":""}</div>
               <label style={{display:"flex",gap:6,alignItems:"center",fontSize:12,fontWeight:600,color:"var(--ink2)",cursor:"pointer"}}>
                 <input type="checkbox" checked={soloIn} onChange={e=>setSoloIn(e.target.checked)}/>
                 Solo iniziali del paziente
@@ -1551,7 +1551,7 @@ export default function StoriesApp({ client: clientProp }){
                     <div style={{flex:1,minWidth:0}}>
                       <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:4}}>
                         <span style={{fontSize:10,fontWeight:800,color:sourceColor,letterSpacing:"0.5px",textTransform:"uppercase"}}>{sourceLabel}</span>
-                        <span style={{fontSize:11,fontWeight:700,color:"var(--ink)"}}>{b.story_count} {isStories?"storie":"recensioni"}</span>
+                        <span style={{fontSize:11,fontWeight:700,color:"var(--ink)"}}>{isStories?nStorie(b.story_count):nRecensioni(b.story_count)}</span>
                         <span style={{fontSize:10,color:"var(--ink3)",fontFamily:"monospace"}}>{date.toLocaleString("it-IT",{dateStyle:"short",timeStyle:"short"})}</span>
                       </div>
                       <div style={{fontSize:12,color:"var(--ink2)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
