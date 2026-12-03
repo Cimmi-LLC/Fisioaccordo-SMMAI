@@ -57,14 +57,25 @@ const EFFICACIA = /\befficac\p{L}*|\bfunzion(?:a|ano)\s+davvero(?![\p{L}])/iu;
 // Riscritture fisse che salvano la frase intera invece di tagliarla:
 // «come funziona e perché è efficace per il tuo benessere» → «come funziona e
 // quando si usa».
-const RICUCITURE: [RegExp, string][] = [
+// Revisione del 03/12/2026: senza la riscrittura del modello la Mission del
+// test v5 («…mirata alla risoluzione definitiva della cervicalgia, le
+// vertigini e problematiche correlate…») perdeva la nicchia. Si tiene per chi
+// è il lavoro e si toglie la promessa: «…, per chi soffre di cervicalgia,
+// vertigini e problematiche correlate».
+const SENZA_ARTICOLI = (elenco: string) =>
+  elenco.replace(/(^|,\s*|\s+e\s+)(?:il|lo|la|i|gli|le|l['’])\s*/giu, '$1');
+const RICUCITURE: [RegExp, string | ((...m: string[]) => string)][] = [
   [/\bperch[ée]\s+(?:è|e'|sono)\s+(?:così\s+|davvero\s+|molto\s+|tanto\s+)?efficac\p{L}*(?:\s+(?:per|nel|nella|nei|nelle|contro|sul|sulla|sui)\s+[^,.;:!?]*)?/iu, 'quando si usa'],
+  [/\b(?:mirat|finalizzat|orientat|dedicat|volt)[oaie]\s+(?:alla|al|a)\s+(?:(?:risoluzion|guarigion|eliminazion|soluzion|scomparsa|cura)\p{L}*)\s+(?:(?:definitiv|complet|duratur|total|rapid|veloc)\p{L}*\s+)?(?:della|del|dello|dei|degli|delle|di|dall['’]|della?)\s*([^.;:!?]*?)(?=,\s+(?:migliorand|garantend|assicurand|restituend|ridonand)\p{L}*|[.;:!?]|$)/iu,
+    (_t: string, elenco: string) => `per chi soffre di ${SENZA_ARTICOLI(elenco.trim())}`],
+  [/,\s+(?:migliorand|garantend|assicurand|restituend|ridonand)\p{L}*\s+[^.;:!?]*/iu, ''],
 ];
 
 /** La frase con le riscritture fisse (vuota se nessuna si applica). */
 function ricucita(frase: string): string {
   let r = frase;
-  for (const [re, con] of RICUCITURE) r = r.replace(re, con);
+  // deno-lint-ignore no-explicit-any
+  for (const [re, con] of RICUCITURE) r = r.replace(re, con as any);
   return r === frase ? '' : r.replace(/[ \t]{2,}/g, ' ').trim();
 }
 

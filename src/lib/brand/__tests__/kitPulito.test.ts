@@ -82,10 +82,16 @@ describe('kitPulito', () => {
 describe('kitPulito, revisione v5', () => {
   const mission = 'Offrire una fisioterapia altamente specializzata e aggiornata, mirata alla risoluzione definitiva della cervicalgia, le vertigini e problematiche correlate, migliorando la qualità della vita dei pazienti.';
 
-  it('la proposta veloce di un testo non lascia pezzi di elenco dopo il taglio', () => {
+  it('la proposta veloce ricuce la frase e tiene la nicchia (03/12: senza modello si perdevano cervicalgia e vertigini)', () => {
     const p = propostaSenzaPromessa(mission, 'mission');
-    expect(p).toBe('Offrire una fisioterapia altamente specializzata e aggiornata.');
-    expect(p).not.toMatch(/le vertigini e problematiche correlate/);
+    expect(p).toBe('Offrire una fisioterapia altamente specializzata e aggiornata, per chi soffre di cervicalgia, vertigini e problematiche correlate.');
+    expect(p).not.toMatch(/risoluzione|definitiva|le vertigini/);
+    expect(propostaSenzaPromessa('Trattamenti mirati alla risoluzione rapida del mal di schiena.', 'descrizione')).toBe('Trattamenti per chi soffre di mal di schiena.');
+  });
+
+  it('senza una ricucitura fissa il taglio non lascia pezzi di elenco', () => {
+    expect(propostaSenzaPromessa('Offrire una fisioterapia aggiornata, che ti fa guarire per sempre, le vertigini e problematiche correlate.', 'mission'))
+      .not.toMatch(/le vertigini e problematiche correlate/);
   });
 
   it('dopo due punti la frase che segue resta, se è pulita', () => {
@@ -122,7 +128,7 @@ describe('kitPulito, revisione v5', () => {
       'temi_chiave|Terapia manuale: come funziona e perché è efficace per il tuo benessere',
     ]);
     const { profilo } = kitSenzaPromesse(kit, { sanitario: true });
-    expect(profilo.mission).toBe('Offrire una fisioterapia altamente specializzata e aggiornata.');
+    expect(profilo.mission).toBe('Offrire una fisioterapia altamente specializzata e aggiornata, per chi soffre di cervicalgia, vertigini e problematiche correlate.');
     expect(profilo.vantaggi_competitivi).toEqual(['Specializzazione in cervicale e vertigini']);
     expect(profilo.temi_chiave).toEqual(['Terapia manuale: come funziona e quando si usa', 'Postura al lavoro']);
   });

@@ -82,7 +82,7 @@ function conMaiuscola(originale: string, nuovo: string): string {
   return /^\p{Lu}/u.test(originale) ? nuovo.charAt(0).toUpperCase() + nuovo.slice(1) : nuovo;
 }
 
-function traduci(p: Parola, prima: string, termine: string, dopo: string): string {
+function traduci(p: Parola, prima: string, termine: string, dopo: string, aInizio = false): string {
   const davanti = prima.trim().replace(/’/g, "'").toLowerCase().replace(/'\s*$/, "'");
   let plurale = /s$/i.test(termine);
   if (!plurale) {
@@ -98,7 +98,9 @@ function traduci(p: Parola, prima: string, termine: string, dopo: string): strin
     if (giusto) nuovoPrima = conMaiuscola(prima.trim(), giusto) + ' ';
   }
   const parola = plurale ? p.tanti : p.uno;
-  return nuovoPrima + conMaiuscola(termine, parola);
+  // La maiuscola solo a inizio frase: «Il B-roll» diventa «Il materiale di
+  // copertura», non «Il Materiale…» (revisione del 03/12/2026).
+  return nuovoPrima + (!prima && aInizio ? conMaiuscola(termine, parola) : parola);
 }
 
 /**
@@ -109,8 +111,10 @@ function traduci(p: Parola, prima: string, termine: string, dopo: string): strin
 export function inItaliano(testo: unknown): string {
   let t = String(testo ?? '');
   for (const { p, re } of RE_PAROLE) {
-    t = t.replace(re, (tutto: string, inizio: string, prima: string | undefined, termine: string, pos: number, intero: string) =>
-      inizio + traduci(p, prima || '', termine, intero.slice(pos + tutto.length)));
+    t = t.replace(re, (tutto: string, inizio: string, prima: string | undefined, termine: string, pos: number, intero: string) => {
+      const aInizio = /(?:^|[.!?:]\s*|\n\s*)$/.test(intero.slice(0, pos + inizio.length));
+      return inizio + traduci(p, prima || '', termine, intero.slice(pos + tutto.length), aInizio);
+    });
   }
   return t.replace(/\bon[\s-]?screen\b/gi, 'a schermo');
 }

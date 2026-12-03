@@ -30,7 +30,9 @@ describe('inItaliano: niente gergo inglese nel risultato (v5)', () => {
     expect(inItaliano('gli overlay')).toBe('i testi sovrapposti');
   });
   it('tiene il plurale e la maiuscola', () => {
-    expect(inItaliano('Hooks e Triggers')).toBe('Ganci e Richiami');
+    // In italiano la maiuscola va solo a inizio frase (03/12: «Il Materiale di copertura»).
+    expect(inItaliano('Hooks e Triggers')).toBe('Ganci e richiami');
+    expect(inItaliano('Il B-roll è curato. B-roll lento.')).toBe('Il materiale di copertura è curato. Materiale di copertura lento.');
     expect(inItaliano('due voice-overs')).toBe('due parlati fuori campo');
   });
   it('lascia stare CTA e hashtag, e le parole italiane che contengono le inglesi', () => {
