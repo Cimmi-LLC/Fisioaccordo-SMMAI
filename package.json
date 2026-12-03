@@ -15,6 +15,7 @@
     "check:undef": "tsc --noEmit -p tsconfig.app.json 2>&1 | grep -E 'TS2304|TS2552|TS2307' && echo 'IDENTIFICATORI/IMPORT MANCANTI' && exit 1 || echo 'ok: nessun identificatore mancante'"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.35",
     "@radix-ui/react-alert-dialog": "^1.1.1",
     "@radix-ui/react-checkbox": "^1.1.1",
     "@radix-ui/react-collapsible": "^1.1.0",

@@ -41,6 +41,7 @@ import {
   DISEGNI_IN_PARALLELO, caricaFoto, chiamaDisegno, coloriDelBrand, dimensioniFoto, disegnaLayout, fotoDelBrand, logoDelBrand,
 } from "../_shared/layoutRender.ts";
 import { chiaveFoto, fotoAbbastanzaGrande, fotoCopertinaEChiusura, fotoPerTema, paroleDelTema, postoFoto } from "../_shared/brand/postCaroselli.ts";
+import { fuocoDaTag } from "../_shared/brand/fotoBrand.ts";
 
 const IMAGE_MODEL = "gemini-3.1-flash-image";
 const IMAGE_MODEL_FALLBACK = "nano-banana-pro-preview";
@@ -368,6 +369,11 @@ async function disegnaSlideLayout(
     // l'avatar caricato, la copertina usa il volto del professionista.
     let foto = null;
     let fotoVolto = false;
+    // Punto focale della foto del brand (revisione v7, volto tagliato anche
+    // in copertina): quello scelto a mano in Galleria, altrimenti quello
+    // calcolato al caricamento. Senza, il ritaglio resta al centro. Il
+    // riconoscitore di volti delle storie gira nel browser: qui non c'è.
+    let fotoFuoco: { x: number; y: number } | null = null;
     let fotoUsata: SlideRecord["foto"] = null;
     let recenti: string[] = [];
     const aTuttaPagina = layout === "foto_editoriale";
@@ -408,6 +414,8 @@ async function disegnaSlideLayout(
         const dim = rif ? await dimensioniFoto(supabase, rif) : null;
         if (rif && fotoAbbastanzaGrande(dim, aTuttaPagina)) {
           foto = await caricaFoto(supabase, rif);
+          const salvato = foto ? fuocoDaTag(rif.tags) : null;
+          fotoFuoco = salvato ? { x: salvato.x, y: salvato.y } : null;
           const chiave = chiaveFoto(rif);
           if (foto && chiave) fotoUsata = { chiave, tags: rif.tags, larghezza: dim?.w ?? null, altezza: dim?.h ?? null };
         } else if (rif) {
@@ -427,6 +435,7 @@ async function disegnaSlideLayout(
       foto: foto?.src ?? null,
       fotoVolto,
       fotoDim: foto ? { w: foto.w, h: foto.h } : undefined,
+      fotoFuoco,
       etichetta,
       titolo: evidenziaAuto(slide.title || ""),
       testo: slide.body || "",
