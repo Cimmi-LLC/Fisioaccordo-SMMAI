@@ -361,13 +361,53 @@ function img(src: string, w: number, h: number, style: Record<string, unknown> =
   return { type: 'img', props: { src, width: w, height: h, style: { width: w, height: h, objectFit: 'cover', ...style } } };
 }
 
+type FotoDellaSlide = Pick<InputSlide, 'foto' | 'fotoVolto' | 'fotoDim' | 'fotoFuoco'>;
+
 /**
- * La foto della slide nel suo riquadro. Di norma si ritaglia al centro; un
- * volto (avatar a mezzo busto) si ritaglia dall'alto, se no il taglio porta
- * via la testa. Satori non applica objectPosition: la foto si disegna alla
- * sua altezza vera dentro un riquadro che taglia quello che avanza sotto.
+ * Dove disegnare una foto fw×fh perché copra un riquadro w×h col punto
+ * focale (0-1) il più vicino possibile al centro, senza lasciare vuoti:
+ * misure della foto ingrandita e spostamento (sempre ≤ 0). Null se mancano
+ * le misure o il punto.
  */
-function fotoSlide(i: Pick<InputSlide, 'foto' | 'fotoVolto' | 'fotoDim'>, w: number, h: number, style: Record<string, unknown> = {}): Nodo {
+export function posizioneFoto(fw: number, fh: number, w: number, h: number, fuoco: { x: number; y: number } | null | undefined): { larga: number; alta: number; sx: number; sy: number } | null {
+  if (!fuoco || !(fw > 0) || !(fh > 0) || !(w > 0) || !(h > 0)) return null;
+  const fx = Number(fuoco.x), fy = Number(fuoco.y);
+  if (!Number.isFinite(fx) || !Number.isFinite(fy)) return null;
+  const scala = Math.max(w / fw, h / fh);
+  const larga = Math.ceil(fw * scala - 1e-6);
+  const alta = Math.ceil(fh * scala - 1e-6);
+  const dentro = (v: number, min: number) => Math.round(Math.min(0, Math.max(min, v)));
+  return {
+    larga,
+    alta,
+    sx: dentro(w / 2 - Math.min(1, Math.max(0, fx)) * larga, w - larga),
+    sy: dentro(h / 2 - Math.min(1, Math.max(0, fy)) * alta, h - alta),
+  };
+}
+
+/**
+ * Foto spostata sul suo punto focale (scelto a mano in Galleria o calcolato
+ * al caricamento): va dentro un riquadro w×h che taglia quello che avanza e
+ * allinea in alto a sinistra. Null = nessun punto, ritaglio come prima.
+ */
+function fotoSulFuoco(i: FotoDellaSlide, w: number, h: number): Nodo | null {
+  const d = i.fotoDim;
+  const p = d ? posizioneFoto(d.w, d.h, w, h, i.fotoFuoco) : null;
+  if (!p) return null;
+  return img(i.foto!, p.larga, p.alta, { flexShrink: 0, marginLeft: p.sx, marginTop: p.sy });
+}
+
+/**
+ * La foto della slide nel suo riquadro. Revisione v7 (volto tagliato anche
+ * nei caroselli): con un punto focale salvato sulla foto il ritaglio si
+ * centra lì. Senza, di norma si ritaglia al centro; un volto (avatar a mezzo
+ * busto) si ritaglia dall'alto, se no il taglio porta via la testa. Satori
+ * non applica objectPosition: la foto si disegna alla sua misura vera dentro
+ * un riquadro che taglia quello che avanza.
+ */
+function fotoSlide(i: FotoDellaSlide, w: number, h: number, style: Record<string, unknown> = {}): Nodo {
+  const sulFuoco = fotoSulFuoco(i, w, h);
+  if (sulFuoco) return el('div', { width: w, height: h, overflow: 'hidden', alignItems: 'flex-start', ...style }, sulFuoco);
   const alta = altezzaVolto(i, w, h);
   if (alta) {
     return el('div', { width: w, height: h, overflow: 'hidden', alignItems: 'flex-start', ...style },
@@ -385,7 +425,9 @@ function altezzaVolto(i: Pick<InputSlide, 'fotoVolto' | 'fotoDim'>, w: number, h
 }
 
 /** Foto dentro un riquadro che ha già le sue misure e taglia quello che avanza (alignItems: flex-start). */
-function fotoNelRiquadro(i: Pick<InputSlide, 'foto' | 'fotoVolto' | 'fotoDim'>, w: number, h: number): Nodo {
+function fotoNelRiquadro(i: FotoDellaSlide, w: number, h: number): Nodo {
+  const sulFuoco = fotoSulFuoco(i, w, h);
+  if (sulFuoco) return sulFuoco;
   const alta = altezzaVolto(i, w, h);
   return alta ? img(i.foto!, w, alta, { flexShrink: 0 }) : img(i.foto!, w, h);
 }
@@ -469,8 +511,14 @@ export type InputSlide = {
   foto: string | null;
   /** La foto è il volto del professionista (avatar): il ritaglio tiene la parte alta, dove sta la faccia. */
   fotoVolto?: boolean;
-  /** Misure vere della foto: servono a ritagliare un volto dall'alto. */
+  /** Misure vere della foto: servono a ritagliare un volto dall'alto o sul punto focale. */
   fotoDim?: { w: number; h: number };
+  /**
+   * Punto della foto da tenere al centro del ritaglio (0-1 da sinistra e
+   * dall'alto): scelto a mano in Galleria o calcolato al caricamento, dai tag
+   * della foto del brand. Vince sul ritaglio dall'alto dell'avatar.
+   */
+  fotoFuoco?: { x: number; y: number } | null;
   /** Etichetta di copertina (es. «Studi e centri sanitari»). */
   etichetta: string;
   titolo: string;
@@ -719,7 +767,7 @@ function layoutB(i: InputSlide): Figlio[] {
   const alto = i.foto ? 690 : 0;
   return [
     el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: c.carta }),
-    i.foto ? img(i.foto, LARGHEZZA, 760, { position: 'absolute', left: 0, top: 0 }) : null,
+    i.foto ? fotoSlide(i, LARGHEZZA, 760, { position: 'absolute', left: 0, top: 0 }) : null,
     el('div', { position: 'absolute', left: M, top: 70 }, marchio(i, i.foto ? '#ffffff' : null)),
     i.foto ? el('div', { position: 'absolute', left: 0, top: alto, width: LARGHEZZA, height: ALTEZZA - alto, backgroundColor: c.carta, borderRadius: '48px 48px 0 0' }) : null,
     el('div', { position: 'absolute', left: M, top: i.foto ? 760 : 340, width: CONTENUTO, flexDirection: 'column', gap: 26 },
