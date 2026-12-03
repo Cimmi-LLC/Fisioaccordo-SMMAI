@@ -296,10 +296,10 @@ describe('v6 Storie, 6. recensioni: la card usa il filtro del nucleo', () => {
     expect(app).toMatch(/righeRecensione\(testoRecensione\(r\?\.text\),genClient\)/);
   });
 
-  // Si attiva dopo l'unione di fix/rev6-nucleo: lì il filtro delle recensioni
+  // Il filtro delle recensioni del semaforo comune (fix/rev6-nucleo, 03/12)
   // si allarga ai confronti con «qualsiasi altro fisioterapista» e con i
-  // professionisti visti prima «senza risultati». Oggi questi due passano.
-  it.skip('«Meglio di qualsiasi altro fisioterapista. Ora sto bene.» e «Ero stata da due osteopati senza risultati.» (si attiva dopo l\'unione di fix/rev6-nucleo)', () => {
+  // professionisti visti prima «senza risultati».
+  it('«Meglio di qualsiasi altro fisioterapista. Ora sto bene.» e «Ero stata da due osteopati senza risultati.»', () => {
     const uno = 'Personale gentile e studio pulito. Meglio di qualsiasi altro fisioterapista. Ora sto bene.';
     const due = 'Ero stata da due osteopati senza risultati. Qui mi hanno ascoltata con pazienza e spiegato tutto.';
     for (const [t, confronto] of [[uno, /qualsiasi altro fisioterapista/], [due, /osteopati senza risultati/]] as const) {

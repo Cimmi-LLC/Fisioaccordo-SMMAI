@@ -4,7 +4,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { applicaVoce, quantiGialli, tuttoVerde, type RigaSemaforo, type Voce } from '@/lib/brand/semaforo';
+import { applicaVoce, contaDaRivedere, quantiGialli, tuttoVerde, type RigaSemaforo, type Voce } from '@/lib/brand/semaforo';
 import { riscriviFrase } from '@/lib/semaforoBrand';
 
 /**
@@ -67,7 +67,7 @@ export const SemaforoPannello: React.FC<SemaforoPannelloProps> = ({
       >
         <span className="flex items-center gap-2">
           {gialli ? <AlertTriangle className="w-4 h-4 text-amber-500" aria-hidden /> : <CheckCircle2 className="w-4 h-4 text-green-600" aria-hidden />}
-          {titolo}: {gialli ? `${gialli} ${gialli === 1 ? 'cosa' : 'cose'} da rivedere` : 'tutto verde'}
+          {titolo}: {gialli ? contaDaRivedere(gialli) : 'tutto verde'}
         </span>
         {aperto ? <ChevronUp className="w-4 h-4" aria-hidden /> : <ChevronDown className="w-4 h-4" aria-hidden />}
       </button>
@@ -152,7 +152,7 @@ export function useControlloSemaforo() {
     <AlertDialog open={!!stato} onOpenChange={(o) => { if (!o) setStato(null); }}>
       <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
-          <AlertDialogTitle>Prima di {stato?.azione}: {stato ? quantiGialli(stato.righe) : 0} cose da rivedere</AlertDialogTitle>
+          <AlertDialogTitle>Prima di {stato?.azione}: {contaDaRivedere(stato ? quantiGialli(stato.righe) : 0)}</AlertDialogTitle>
           <AlertDialogDescription>
             Il semaforo ha trovato delle frasi da controllare. Puoi tornare a correggerle o procedere lo stesso.
           </AlertDialogDescription>

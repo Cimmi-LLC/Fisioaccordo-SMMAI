@@ -161,7 +161,10 @@ describe('già detto', () => {
   });
 
   it('stessa chiusura', () => {
-    const v = giaDetto({ titolo: 'Vertigini al risveglio', cta: 'Scrivimi COLLO' }, [{ titolo: 'Collo e pc', cta: 'scrivimi collo' }]);
+    // Revisione v6: «Scrivimi COLLO» da solo è la chiusura che impone lo
+    // strumento, non si conta; conta se è uguale tutto il resto della frase.
+    expect(giaDetto({ titolo: 'Vertigini al risveglio', cta: 'Scrivimi COLLO' }, [{ titolo: 'Collo e pc', cta: 'scrivimi collo' }])).toEqual([]);
+    const v = giaDetto({ titolo: 'Vertigini al risveglio', cta: 'Scrivimi COLLO e ti mando lo schema degli esercizi' }, [{ titolo: 'Collo e pc', cta: 'scrivimi collo e ti mando lo schema degli esercizi' }]);
     expect(v.some((x) => /Stessa chiusura/.test(x.perche))).toBe(true);
   });
 });

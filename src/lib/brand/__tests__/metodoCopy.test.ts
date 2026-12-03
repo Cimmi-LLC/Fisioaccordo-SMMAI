@@ -290,7 +290,8 @@ describe('cose da non dire del brand', () => {
 describe('daRivedere e senzaClaim', () => {
   it('per un profilo sanitario unisce promesse e voci del brand', () => {
     const a = daRivedere('Dolore sparito in 3 sedute col nostro metodo esclusivo', { sanitario: true, coseDaNonDire: ['metodo esclusivo'] });
-    expect(a).toEqual(['tempi o numero di sedute promessi: «in 3 sedute»', 'il brand non lo dice: «metodo esclusivo»']);
+    // Revisione v6: anche «sparito» al passato è una promessa.
+    expect(a).toEqual(['sintomi che spariscono: «sparito»', 'tempi o numero di sedute promessi: «in 3 sedute»', 'il brand non lo dice: «metodo esclusivo»']);
   });
 
   it('per chi non è sanitario (GestioMed) valgono solo le voci del brand', () => {

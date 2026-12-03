@@ -32,18 +32,31 @@ export function extractErrorMessage(err: unknown, fallback = 'Errore sconosciuto
 // inglese di Gemini, del login e del database; un messaggio già scritto in
 // italiano per le persone («Video troppo grande. Max 20 MB…») resta com'è. ──
 
+// Revisione v6: «Gemini non ha scritto il copione (503)» e «Gemini è
+// temporaneamente sovraccarico. Riprova tra 30 secondi.» passavano com'erano,
+// perché sembravano italiano. Il servizio carico e le troppe richieste hanno
+// una frase loro; ogni altro messaggio che nomina un fornitore o un codice
+// tecnico diventa «Il servizio non ha risposto, riprova tra poco.».
+export const ERRORE_SERVIZIO_CARICO = 'Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi.';
+export const ERRORE_TROPPE_RICHIESTE = 'Troppe richieste in poco tempo: riprova tra qualche minuto.';
+export const ERRORE_SERVIZIO = 'Il servizio non ha risposto, riprova tra poco.';
+
+/** Nomi di fornitori e sigle che le persone non devono mai leggere. */
+const NOMI_TECNICI = /\b(?:gemini|apify|supabase|freepik|lovable|openai|edge\s?functions?)\b|\(\s*\d{3}\s*\)|non-2xx/i;
+
 /** Errori tecnici: si traducono sempre, anche dentro una frase italiana. */
 const TECNICI: [RegExp, string][] = [
+  [/\b503\b|overload|sovraccaric|service unavailable|\bunavailable\b|molto carico/i, ERRORE_SERVIZIO_CARICO],
   [/invalid login credentials|invalid email or password/i, 'Email o password non corrette. Controllale e riprova, oppure recupera la password.'],
   [/email not confirmed/i, "Devi ancora confermare l'email: apri il messaggio che ti abbiamo mandato e premi il link, poi accedi."],
   [/user already registered|already been registered|already exists.*user|email.*already.*(?:use|registered)/i, "Con questa email c'è già un account: accedi, oppure recupera la password."],
   [/password should be at least|password.*(?:too short|at least \d+ characters)|weak.?password/i, 'La password è troppo corta o troppo semplice: allungala, con lettere e numeri, e riprova.'],
   [/lovable|payment required|\b402\b|insufficient.*(?:credit|fund|quota)|billing/i, 'Il servizio che genera i testi ha raggiunto il limite di spesa. Scrivici: lo riattiviamo noi.'],
   [/unsupported (?:mime|file|media)|mime.?type|invalid argument|could not (?:process|decode|read) (?:the )?(?:file|video|image|media)|no pages|corrupt/i, "Non riesco a leggere questo file. Controlla che sia un video o un'immagine che si apre sul tuo telefono, poi riprova."],
-  [/non-2xx|edge function|functionshttperror|functionsrelayerror|functionsfetcherror|status code 5\d\d|internal server error|(?:api error|status|http|error|code)\D{0,12}5\d\d|bad gateway|service unavailable|overloaded|unavailable/i, 'Il server non è riuscito a finire il lavoro. Riprova tra un minuto; se succede ancora, scrivici.'],
+  [/non-2xx|edge function|functionshttperror|functionsrelayerror|functionsfetcherror|status code 5\d\d|internal server error|(?:api error|status|http|error|code)\D{0,12}5\d\d|bad gateway/i, 'Il server non è riuscito a finire il lavoro. Riprova tra un minuto; se succede ancora, scrivici.'],
   [/timed? ?out|timeout|deadline|aborted|aborterror|\b504\b|gateway/i, 'Il server non ha risposto in tempo. Riprova; se chiedi molti contenuti insieme, prova con meno.'],
   [/failed to fetch|networkerror|network request failed|load failed|err_network|err_internet|fetch failed|the internet connection appears to be offline/i, 'Non riusciamo a collegarci. Controlla la connessione e riprova.'],
-  [/rate.?limit|too many requests|\b429\b|quota|resource_exhausted/i, 'Hai fatto molte richieste di fila. Aspetta un minuto e riprova.'],
+  [/rate.?limit|too many requests|\b429\b|quota|resource_exhausted|troppe richieste/i, ERRORE_TROPPE_RICHIESTE],
   [/jwt|not authenticated|unauthori[sz]ed|\b401\b|invalid.*token|refresh.?token|session.*(?:expired|missing|not found)|auth session missing/i, 'La sessione è scaduta. Esci e rientra, poi riprova.'],
   [/forbidden|\b403\b|permission denied|not allowed|row-level security|violates.*policy/i, 'Non hai il permesso per questa operazione su questo brand.'],
   [/openai|api.?key|apikey|chiave .*configurat|non configurat[ao]/i, 'Questa funzione non è ancora attiva sul tuo account. Scrivici per attivarla.'],
@@ -73,6 +86,9 @@ export function messaggioErrore(err: unknown, fallback = 'Qualcosa non è andato
   const m = extractErrorMessage(err, '');
   if (!m) return fallback;
   for (const [re, frase] of TECNICI) if (re.test(m)) return frase;
+  // Un fornitore o un codice tecnico nel messaggio: mai a vista, anche se il
+  // resto della frase è in italiano.
+  if (NOMI_TECNICI.test(m)) return ERRORE_SERVIZIO;
   if (giaInItaliano(m)) return m;
   for (const [re, frase] of ITALIANI) if (re.test(m)) return frase;
   return fallback;

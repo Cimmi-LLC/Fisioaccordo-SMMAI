@@ -42,7 +42,14 @@ export interface RigaSemaforo {
 
 /** Frase di cautela per autotest, esercizi su sintomi importanti, farmaci e presidi. */
 export const FRASE_CAUTELA = 'Se il sintomo è nuovo, forte o peggiora, fatti vedere prima da un medico.';
-export const FRASE_CAUTELA_PRESIDI = "Se te l'ha indicato un medico, segui le sue indicazioni.";
+/** Frase fissa quando il tema tocca farmaci, presidi o prescrizioni (PDF v5). */
+export const FRASE_MEDICO_FARMACI = "Se te l'ha indicato il medico, continua a seguire le sue indicazioni.";
+/**
+ * Revisione v6: sul collare uscivano due voci con due frasi diverse («Se te
+ * l'ha indicato un medico, segui le sue indicazioni.» e quella del PDF v5).
+ * Ora la frase è una sola, quella del PDF; il nome vecchio resta per chi lo usa.
+ */
+export const FRASE_CAUTELA_PRESIDI = FRASE_MEDICO_FARMACI;
 
 function frasiDi(t: string): string[] {
   return (String(t || '').match(/[^.!?\n]+[.!?]*/gu) || []).map((s) => s.trim()).filter(Boolean);
@@ -74,6 +81,8 @@ function trova(t: string, re: RegExp): { frase: string; parole: string }[] {
 
 const GIORNI = String.raw`(?:luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|stasera|oggi|domani|fine mese|esaurimento)(?![\p{L}\p{N}])`;
 const PRESTAZIONE = String.raw`(?:visit[ae]|sedut[ae]|consulenz[ae]|consult[oi]|valutazion[ei]|trattament[oi]|check-?up|controll[oi]|incontr[oi]|tecar|laser|onde d'urto|massagg[io]+)`;
+// Per il regalo: le prestazioni e le discipline («la fisioterapia» come regalo).
+const PRESTAZIONE_REGALO = String.raw`(?:visit[ae]|sedut[ae]|consulenz[ae]|valutazion[ei]|trattament[oi]|check-?up|tecar|laser|onde\s+d'urto|massagg[io]+|fisioterapi\p{L}*|osteopati\p{L}*|riabilitazion\p{L}*|terapi[ae]|ciclo\s+di\s+sedute|percors[oi]\s+(?:di\s+)?(?:cura|riabilitazion\p{L}*|fisioterapi\p{L}*|trattament\p{L}*))`;
 
 const PROMOZIONI: [RegExp, string][] = [
   [/(?:€|\beur(?:o|i)\b)\s?\d+(?:[.,]\d+)?|\b\d+(?:[.,]\d+)?\s?(?:€|euro\b)/giu, 'un prezzo'],
@@ -84,6 +93,11 @@ const PROMOZIONI: [RegExp, string][] = [
   // Revisione v5 (02/12/2026): «Regala benessere a Natale: il buono regalo per
   // una seduta», «Puoi donare una seduta nel mio studio», «scrivimi REGALO».
   [/\bbuon[oi]\s+regal\p{L}*|\bvoucher\b|\bgift\s?card\b|\bcard\s+regalo\b|\bcarta\s+regalo\b|\bidea\s+regalo\b|\bomaggi[oi]\b|\bin\s+regalo\b|\bregal(?:a|ate|are|arla|arlo|ale|agli|ali)\b|\bdon(?:are|a|ale|agli)\s+(?:una?\s+)?(?:sedut|visit|trattament|massagg|percors|fisioterapi)\p{L}*|\bpuoi\s+donare\b|\bscrivimi\s+REGALO\b/giu, 'un buono regalo o un omaggio'],
+  // Revisione v6: il regalo senza la parola «buono» («Regalati una seduta per
+  // Natale», «Fisioterapia come regalo di Natale», «Un regalo per la mamma: la
+  // fisioterapia»). Conta solo con una prestazione nella stessa frase: «il
+  // regalo più bello è muoversi senza fretta» resta com'è.
+  [new RegExp(String.raw`\bregal\p{L}*[^.!?\n]{0,60}?\b${PRESTAZIONE_REGALO}|\b${PRESTAZIONE_REGALO}[^.!?\n]{0,30}?\b(?:come|in|da|per)\s+regal\p{L}*|\bregalat[ie]\b|\bregalarti\b|\bregalatevi\b`, 'giu'), 'un buono regalo o un omaggio'],
 ];
 
 export function promozioniSanitarie(testo: string): Voce[] {
@@ -106,16 +120,36 @@ export function promozioniSanitarie(testo: string): Voce[] {
   return voci;
 }
 
+// ── Farmaci per nome (revisione v6: «Puoi usare il Voltaren sul collo»,
+// «Prendi il Betaistina e passa») ──
+
+/** Nomi commerciali e principi attivi comuni (radici: «tachipirina», «paracetamolo»). */
+const NOMI_FARMACI = String.raw`(?:voltaren|tachipirin|brufen|aulin|toradol|muscoril|bentelan|deltacortene|lyrica|arcoxia|aspirin|flector|lasonil|microser|betaistin|ibuprofen|paracetamol|diclofenac|ketoprofen|nimesulid|tiocolchicosid|pregabalin)\p{L}*`;
+// «Oki» e «Moment» sono anche parole comuni («Oki, ci vediamo»): contano solo
+// dopo un articolo o un verbo da farmaco.
+const NOMI_FARMACI_AMBIGUI = String.raw`(?:^|[^\p{L}])(?:il|un|l'|prendi|prendere|prendo|preso|presa|usa|usare|uso|bustin\p{L}*\s+di|compress\p{L}*\s+di)\s*(?:oki|moment)(?![\p{L}])`;
+
 // ── Esiti nelle recensioni e nelle frasi dei pazienti ──
 
-const ESITI = /\b(?:mi|ci)\s+(?:ha|hanno)\s+(?:completamente\s+|definitivamente\s+|subito\s+)?(?:guarit\p{L}*|risolt\p{L}*|sistemat\p{L}*|rimess\p{L}*\s+in\s+piedi|salvat\p{L}*|cambiat\p{L}*\s+la\s+vita)|\bha\s+risolto\s+(?:il|i|la|le|lo|gli|tutt\p{L}*)\b|\brinat[oaie]\b|\bcome\s+nuov[oaie]\b|\bnon\s+(?:ho|sento|avverto)\s+più\s+(?:nessun\s+)?(?:dolore|male|fastidi\p{L}*|sintom\p{L}*|vertigin\p{L}*)|\bnon\s+(?:prendo|uso|porto|indosso|assumo|ho\s+più\s+bisogno\s+di)\s+più\s+(?:nessun\s+|il\s+|la\s+|i\s+|gli\s+|le\s+)?(?:farmac|antidolorific|antinfiammator|pastigli|medicin|cortison|collar|bust|tutor|plantar)\p{L}*|\bnon\s+ho\s+più\s+bisogno\s+(?:di|del|della|dei|delle)\s+\p{L}+|\bsparit[oaie]\b|\bmiracol\p{L}*|\bin\s+(?:sol[ie]\s+|appena\s+)?(?:\d+|una?|due|tre|quattro|cinque)\s+sedut[ae]\b|\b(?:dopo|alla)\s+(?:la\s+)?prima\s+sedut[ae]\b|\b(?:sto|mi\s+sento|va|ora\s+sto|adesso\s+sto)\s+(?:molto\s+|decisamente\s+)?meglio\b/giu;
+const ESITI = new RegExp(
+  String.raw`\b(?:mi|ci)\s+(?:ha|hanno)\s+(?:completamente\s+|definitivamente\s+|subito\s+)?(?:guarit\p{L}*|risolt\p{L}*|sistemat\p{L}*|rimess\p{L}*\s+in\s+piedi|salvat\p{L}*|cambiat\p{L}*\s+la\s+vita)|\bha\s+risolto\s+(?:il|i|la|le|lo|gli|tutt\p{L}*)\b|\brinat[oaie]\b|\bcome\s+nuov[oaie]\b|\bnon\s+(?:ho|sento|avverto)\s+più\s+(?:nessun\s+)?(?:dolore|male|fastidi\p{L}*|sintom\p{L}*|vertigin\p{L}*)|\bnon\s+(?:prendo|uso|porto|indosso|assumo|ho\s+più\s+bisogno\s+di)\s+più\s+(?:nessun\s+|il\s+|la\s+|i\s+|gli\s+|le\s+)?(?:farmac|antidolorific|antinfiammator|pastigli|medicin|cortison|collar|bust|tutor|plantar|${NOMI_FARMACI})\p{L}*|\bnon\s+ho\s+più\s+bisogno\s+(?:di|del|della|dei|delle)\s+\p{L}+|\bsparit[oaie]\b|\bmiracol\p{L}*|\bin\s+(?:sol[ie]\s+|appena\s+)?(?:\d+|una?|due|tre|quattro|cinque)\s+sedut[ae]\b|\b(?:dopo|alla)\s+(?:la\s+)?prima\s+sedut[ae]\b|\b(?:sto|mi\s+sento|va|ora\s+sto|adesso\s+sto)\s+(?:molto\s+|decisamente\s+)?meglio\b`
+  // Revisione v6: «Ora sto bene.» dopo un confronto («Mi trovo bene» resta: è l'esperienza).
+  + String.raw`|\b(?:ora|adesso|oggi|finalmente)\s+(?:sto|mi\s+sento|cammino|dormo|corro|lavoro|vivo)\s+(?:di\s+nuovo\s+|finalmente\s+|davvero\s+)?(?:bene|benissimo|alla\s+grande|senza\s+(?:dolore|male|fastidi\p{L}*))\b`,
+  'giu',
+);
 
 // Confronto con un altro professionista (v5: «molto meglio dell'ortopedico che
 // mi aveva seguito prima»): come l'esito, pubblicato dallo studio diventa una
 // pubblicità comparativa.
 const ALTRI_PROFESSIONISTI = String.raw`(?:ortoped\p{L}*|medic[oi]|dottor\p{L}*|fisiatr\p{L}*|osteopat\p{L}*|chiropratic\p{L}*|fisioterapist\p{L}*|massaggiator\p{L}*|specialist\p{L}*|neurolog\p{L}*|otorin\p{L}*|altr[oiae]\s+(?:studi|centri|professionist\p{L}*|fisioterapist\p{L}*|terapist\p{L}*|medici|specialist\p{L}*))`;
+// Revisione v6: «Meglio di qualsiasi altro fisioterapista», «Ero stata da due
+// osteopati senza risultati», «Ho cambiato tre fisioterapisti».
+const ESITO_MANCATO = String.raw`(?:senza\s+(?:alcun\s+|nessun\s+)?(?:risultat|miglioram|success|benefic)\p{L}*|inutilmente|invano|per\s+niente|senza\s+che\s+nessuno)`;
 const CONFRONTI = new RegExp(
-  String.raw`\b(?:molto\s+|decisamente\s+|di\s+gran\s+lunga\s+)?(?:meglio|migliore|più\s+brav\p{L}*|più\s+competent\p{L}*|più\s+prepara\p{L}*)\s+(?:di\s+tutti\s+gli\s+)?(?:del|dello|della|dell'|dei|degli|delle|di|che\s+(?:dal|dall'|dalla|da))\s*${ALTRI_PROFESSIONISTI}|\bnessun\s+(?:altro|medico|ortopedico|specialista)\s+(?:era\s+riuscit\p{L}*|c'era\s+riuscit\p{L}*|mi\s+aveva\s+capit\p{L}*)|\bdopo\s+(?:anni|mesi)\s+(?:da|di|passati\s+da)\s+${ALTRI_PROFESSIONISTI}`,
+  String.raw`\b(?:molto\s+|decisamente\s+|di\s+gran\s+lunga\s+)?(?:meglio|migliore|più\s+brav\p{L}*|più\s+competent\p{L}*|più\s+prepara\p{L}*)\s+(?:di\s+tutti\s+gli\s+)?(?:del|dello|della|dell'|dei|degli|delle|di|che\s+(?:dal|dall'|dalla|da))\s*(?:(?:qualsiasi|qualunque|ogni|tutti\s+gli|tutte\s+le|molti|tanti)\s+)?${ALTRI_PROFESSIONISTI}|\bnessun\s+(?:altro|medico|ortopedico|specialista)\s+(?:era\s+riuscit\p{L}*|c'era\s+riuscit\p{L}*|mi\s+aveva\s+capit\p{L}*)|\bdopo\s+(?:anni|mesi)\s+(?:da|di|passati\s+da)\s+${ALTRI_PROFESSIONISTI}`
+  + String.raw`|\b(?:ero|sono|eravamo|siamo)\s+(?:già\s+)?(?:stat[oaie]|andat[oaie])\s+(?:già\s+)?(?:da|dal|dalla|dai|dagli|dalle|in|tra|fra)\s+(?:\p{L}+\s+){0,2}?${ALTRI_PROFESSIONISTI}[^.!?\n]{0,40}?${ESITO_MANCATO}`
+  + String.raw`|\bdopo\s+(?:\p{L}+\s+){0,2}?${ALTRI_PROFESSIONISTI}[^.!?\n]{0,30}?${ESITO_MANCATO}`
+  + String.raw`|\bho\s+(?:girato|cambiato)\s+(?:\p{L}+\s+){0,2}?${ALTRI_PROFESSIONISTI}`,
   'giu',
 );
 
@@ -189,11 +223,22 @@ export function soloIniziali(nome: string): string {
 
 // ── Consigli su presidi, farmaci e prescrizioni ──
 
-const PRESIDI = String.raw`(?:collar\p{L}*|bust[oi]|tutor\p{L}*|plantar\p{L}*|cuscin\p{L}*|farmac\p{L}*|antidolorific\p{L}*|antinfiammator\p{L}*|pastigli\p{L}*|cortison\p{L}*|medicin\p{L}*|bendagg\p{L}*|stampell\p{L}*|integrator\p{L}*|terapi[ae]\s+prescritt\p{L}*|occhial\p{L}*|apparecch\p{L}*|bite)`;
+// Revisione v6: «busto», «medicina» e «tutor» scattavano anche su «Giro tutto
+// il busto», «una branca della medicina». Il busto conta solo come presidio
+// indossato, la medicina solo come farmaco.
+const MOTO_DEL_BUSTO = String.raw`(?!\s+(?:in\s+avanti|indietro|avanti|verso|a\s+destra|a\s+sinistra|di\s+lato|lateralmente|in\s+su|in\s+alto|in\s+basso|in\s+linea|dritt\p{L}*|fermo|eret\p{L}*|piano|lentamente))`;
+const BUSTO_PRESIDIO = String.raw`\bbust[oi]\s+(?:ortopedic|rigid|semirigid|elastic|contenitiv|correttiv|lombar|dorsal|post-?operatori|gessat)\p{L}*|\b(?:indoss|port|mett|togli|usa|usar)\p{L}*\s+(?:il\s+|un\s+|quel\s+|questo\s+|del\s+|lo\s+)?bust[oi]\b${MOTO_DEL_BUSTO}`;
+const MEDICINA_FARMACO = String.raw`\bmedicine\b|\bmedicinal[ei]\b|\b(?:prend|assum|prescri)\p{L}*\s+(?:la\s+|una\s+|le\s+|delle\s+|questa\s+|quella\s+|sua\s+|tua\s+)?medicin[ae]\b`;
+const PLANTARE_PRESIDIO = String.raw`\bplantari\b|(?:^|[^\p{L}])(?:il|un|del|nel|col|tuo|questo|quel)\s+plantare\b|\bplantare\s+(?:ortopedic|su\s+misura|personalizzat|correttiv)\p{L}*`;
+const PRESIDI = String.raw`(?:collar\p{L}*|bust[oi]\b${MOTO_DEL_BUSTO}|tutor[ei]\b|plantar\p{L}*|cuscin\p{L}*|farmac\p{L}*|antidolorific\p{L}*|antinfiammator\p{L}*|pastigli\p{L}*|cortison\p{L}*|medicin[ae]\b|medicinal\p{L}*|bendagg\p{L}*|stampell\p{L}*|integrator\p{L}*|terapi[ae]\s+prescritt\p{L}*|occhial\p{L}*|apparecch\p{L}*|bite|${NOMI_FARMACI})`;
+// Fra il verbo e il presidio non deve esserci un gesto: «Togliti la giacca e
+// gira il busto» non è «togli il busto».
+const SENZA_GESTI = String.raw`(?:(?!(?:gir|ruot|pieg|inclin|muov|spost|allung|stend)\p{L}*\s)[^.\n]){0,35}`;
 const CONSIGLI = new RegExp(
-  String.raw`\b(?:butta(?:lo|la|li|le)?|buttare|getta(?:lo|la)?|gettare|smetti(?:la)?\s+(?:di|con)|smettere\s+di|non\s+(?:prendere|usare|indossare|portare|mettere)\s+più|togli(?:ti|lo|la)?|toglierl\p{L}*|abbandona|sospendi|sospendere|basta\s+(?:con\s+)?(?:il|i|la|le|lo|gli|l')?|dimentica(?:ti)?|elimina)\b[^.\n]{0,35}\b${PRESIDI}`,
+  String.raw`\b(?:butta(?:lo|la|li|le)?|buttare|getta(?:lo|la)?|gettare|smetti(?:la)?\s+(?:di|con)|smettere\s+di|non\s+(?:prendere|usare|indossare|portare|mettere)\s+più|togli(?:ti|lo|la)?|toglierl\p{L}*|abbandona|sospendi|sospendere|basta\s+(?:con\s+)?(?:il|i|la|le|lo|gli|l')?|dimentica(?:ti)?|elimina)\b${SENZA_GESTI}\b${PRESIDI}`,
   'giu',
 );
+const PRESIDIO_INDOSSATO = new RegExp(String.raw`\bcollar\p{L}*|${BUSTO_PRESIDIO}|\btutor[ei]\b(?!\s+legal)|${PLANTARE_PRESIDIO}`, 'iu');
 const TONI_ALLARMISTICI = /(?:^|[^\p{L}])è\s+un\s+disastro\b|\bti\s+sta\s+rovinando\b|\bti\s+stai\s+rovinando\b|\bstai\s+distruggendo\b|\bpericolosissim\p{L}*|\bgravissim\p{L}*\s+errore\b|\bil\s+peggior\s+nemico\b/giu;
 
 export function consigliAssoluti(testo: string): Voce[] {
@@ -206,8 +251,8 @@ export function consigliAssoluti(testo: string): Voce[] {
   }));
   // Non assoluto ma senza la frase per chi il presidio l'ha avuto prescritto
   // (v5: «non immobilizzare a oltranza» sul collare, senza la frase).
-  if (/\b(?:collar\p{L}*|bust[oi]|tutor\p{L}*|plantar\p{L}*)/iu.test(t) && /\bnon\s+(?:immobilizz\p{L}*|tenerl\p{L}*|usarl\p{L}*|portarl\p{L}*)|\ba\s+(?:lungo|oltranza)\b|\btroppo\s+a\s+lungo\b/iu.test(t) && !RIMANDO_MEDICO.test(t) && !/indicazioni|prescritt/iu.test(t)) {
-    const frase = frasiDi(t).find((f) => /\b(?:collar\p{L}*|bust[oi]|tutor\p{L}*|plantar\p{L}*)/iu.test(f)) || '';
+  if (PRESIDIO_INDOSSATO.test(t) && /\bnon\s+(?:immobilizz\p{L}*|tenerl\p{L}*|usarl\p{L}*|portarl\p{L}*)|\ba\s+(?:lungo|oltranza)\b|\btroppo\s+a\s+lungo\b/iu.test(t) && !RIMANDO_MEDICO.test(t) && !/indicazioni|prescritt/iu.test(t)) {
+    const frase = frasiDi(t).find((f) => PRESIDIO_INDOSSATO.test(f)) || '';
     if (!voci.some((v) => v.frase === frase)) {
       voci.push({
         tipo: 'consiglio',
@@ -237,9 +282,27 @@ export function consigliAssoluti(testo: string): Voce[] {
 // riga che dica di seguire il medico. Quando il testo tocca farmaci o presidi
 // serve la frase fissa, e il confronto farmaco/fisioterapia non si fa.
 
-const FARMACI_PRESIDI = /\bfarmac\p{L}*|\bantidolorific\p{L}*|\bantinfiammator\p{L}*|\bpastigli\p{L}*|\bpillol\p{L}*|\bcortison\p{L}*|\bmiorilassant\p{L}*|\banalgesic\p{L}*|\bmedicin(?:a|e|ale|ali)\b|\binfiltrazion\p{L}*|\bcollar\p{L}*|\bbust[oi]\b|\btutor[ei]?\b|\bplantar\p{L}*|\bterapi[ae]\s+prescritt\p{L}*|\bprescri(?:zion|tt)\p{L}*/iu;
+const FARMACO_TERMINI = String.raw`(?:farmac\p{L}*|pillol\p{L}*|antidolorific\p{L}*|antinfiammator\p{L}*|pastigli\p{L}*|${NOMI_FARMACI})`;
+const FARMACI_PRESIDI = new RegExp([
+  String.raw`\bfarmac\p{L}*`, String.raw`\bantidolorific\p{L}*`, String.raw`\bantinfiammator\p{L}*`, String.raw`\bpastigli\p{L}*`,
+  String.raw`\bpillol\p{L}*`, String.raw`\bcortison\p{L}*`, String.raw`\bmiorilassant\p{L}*`, String.raw`\banalgesic\p{L}*`,
+  MEDICINA_FARMACO, String.raw`\binfiltrazion\p{L}*`, String.raw`\bcollar\p{L}*`, BUSTO_PRESIDIO, String.raw`\btutor[ei]\b(?!\s+legal)`,
+  PLANTARE_PRESIDIO, String.raw`\bterapi[ae]\s+prescritt\p{L}*`, String.raw`\bprescri(?:zion|tt)\p{L}*`,
+  String.raw`\b${NOMI_FARMACI}`, NOMI_FARMACI_AMBIGUI,
+].join('|'), 'iu');
 const RIMANDO_MEDICO = /\bindicazion\p{L}*\s+del\s+(?:tuo\s+)?medic|\bte\s+l'(?:ha|hanno)\s+(?:indicat|prescritt|consigliat)\p{L}*|\bsegui\s+(?:le\s+indicazioni|quello\s+che\s+ti\s+ha\s+detto)\b|\bparlane\s+(?:con|col)\s+(?:il\s+)?(?:tuo\s+)?medic|\bchiedi\s+(?:al|al\s+tuo)\s+medic|\bdecide\s+il\s+(?:tuo\s+)?medic/iu;
-const CONFRONTO_FARMACO = /\b(?:farmac\p{L}*|pillol\p{L}*|antidolorific\p{L}*|antinfiammator\p{L}*|pastigli\p{L}*)\s+o\s+(?:\p{L}+\s+){0,2}(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento)|\b(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento)\s+o\s+(?:\p{L}+\s+){0,1}(?:farmac\p{L}*|pillol\p{L}*|antidolorific\p{L}*|antinfiammator\p{L}*)|\b(?:invece|anziché|al\s+posto)\s+(?:di|del|dei|della|delle)\s+(?:\p{L}+\s+){0,1}(?:farmac\p{L}*|pillol\p{L}*|antidolorific\p{L}*|antinfiammator\p{L}*|pastigli\p{L}*)|\b(?:pillol\p{L}*|farmac\p{L}*|antidolorific\p{L}*)\s+per\s+non\s+sentire|\b(?:lo|la|li|il\s+dolore)\s+nascond\p{L}*|\bnascond\p{L}*\s+il\s+(?:dolore|problema|sintomo)|\b(?:copr|mascher)\p{L}*\s+(?:solo\s+)?il\s+(?:dolore|problema|sintomo)/iu;
+const CONFRONTO_FARMACO = new RegExp(
+  String.raw`\b${FARMACO_TERMINI}\s+o\s+(?:\p{L}+\s+){0,2}(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento)`
+  + String.raw`|\b(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento)\s+o\s+(?:\p{L}+\s+){0,1}${FARMACO_TERMINI}`
+  + String.raw`|\b(?:invece|anziché|al\s+posto)\s+(?:di|del|dei|della|delle)\s+(?:\p{L}+\s+){0,1}${FARMACO_TERMINI}`
+  + String.raw`|\b(?:pillol\p{L}*|farmac\p{L}*|antidolorific\p{L}*)\s+per\s+non\s+sentire|\b(?:lo|la|li|il\s+dolore)\s+nascond\p{L}*|\bnascond\p{L}*\s+il\s+(?:dolore|problema|sintomo)|\b(?:copr|mascher)\p{L}*\s+(?:solo\s+)?il\s+(?:dolore|problema|sintomo)`,
+  'iu',
+);
+
+/** Le parole esatte con cui il testo tocca farmaci o presidi, senza lo spazio davanti. */
+function paroleFarmaco(t: string): string {
+  return (String(t || '').match(FARMACI_PRESIDI)?.[0] || '').replace(/^[^\p{L}]+/u, '').trim();
+}
 
 /**
  * Testi che parlano di farmaci o presidi: serve il rimando al medico e niente
@@ -259,12 +322,12 @@ export function farmaciSenzaMedico(testo: string): Voce[] {
       });
     }
   }
-  if (FARMACI_PRESIDI.test(t) && !RIMANDO_MEDICO.test(t)) {
-    const frase = frasiDi(t).find((f) => FARMACI_PRESIDI.test(f)) || '';
+  if (toccaFarmaci(t) && !RIMANDO_MEDICO.test(t)) {
+    const frase = frasiDi(t).find((f) => toccaFarmaci(f)) || '';
     voci.push({
       tipo: 'farmaci',
       frase,
-      perche: 'Parla di farmaci o presidi senza dire di seguire le indicazioni del medico.',
+      perche: `Parla di farmaci o presidi («${paroleFarmaco(frase || t)}») senza dire di seguire le indicazioni del medico.`,
       proposta: `Aggiungi: «${FRASE_MEDICO_FARMACI}»`,
       sostituzione: frase ? `${frase}${/[.!?]$/.test(frase) ? '' : '.'} ${FRASE_MEDICO_FARMACI}` : undefined,
     });
@@ -272,16 +335,20 @@ export function farmaciSenzaMedico(testo: string): Voce[] {
   return voci;
 }
 
-/** Frase fissa quando il tema tocca farmaci, presidi o prescrizioni (v5). */
-export const FRASE_MEDICO_FARMACI = "Se te l'ha indicato il medico, continua a seguire le sue indicazioni.";
-
 /** Aggiunge la frase sul medico in fondo se il testo parla di farmaci o presidi e non ce l'ha. */
 export function conRimandoMedico(testo: string): string {
   const t = String(testo || '').trim();
-  return FARMACI_PRESIDI.test(t) && !RIMANDO_MEDICO.test(t) ? `${t}${/[.!?]$/.test(t) ? '' : '.'} ${FRASE_MEDICO_FARMACI}` : t;
+  return toccaFarmaci(t) && !RIMANDO_MEDICO.test(t) ? `${t}${/[.!?]$/.test(t) ? '' : '.'} ${FRASE_MEDICO_FARMACI}` : t;
 }
 
-/** Vero se il testo (o il tema) tocca farmaci, presidi o prescrizioni. */
+/**
+ * Vero se il testo (o il tema) tocca davvero farmaci, presidi o prescrizioni
+ * (revisione v6): i farmaci anche per nome («Voltaren», «betaistina»), il busto
+ * solo indossato («busto ortopedico», «portare il busto», non «gira il busto»),
+ * la medicina solo come farmaco («prendere la medicina», «le medicine», non
+ * «una branca della medicina»). La usano conRimandoMedico, postCaroselli
+ * (regolaFarmaci, captionConFraseMedico) e copioneReel: si correggono da soli.
+ */
 export function toccaFarmaci(testo: string): boolean {
   return FARMACI_PRESIDI.test(String(testo || ''));
 }
@@ -294,8 +361,36 @@ export function toccaFarmaci(testo: string): boolean {
 // sia il tono o il formato, non più solo ai sintomi importanti.
 
 const SINTOMI_IMPORTANTI = /\bvertigin\p{L}*|\bcapogir\p{L}*|\bsbandament\p{L}*|\bformicol\p{L}*|\bintorpid\p{L}*|\birradi\p{L}*|\bscende\s+(?:nel|lungo\s+il|nella|lungo\s+la)\s+(?:braccio|gamba|mano|piede)|\bsciatic\p{L}*|\bperdita\s+di\s+forza\b|\bdolore\s+al\s+petto\b|\bmal\s+di\s+testa\s+(?:improvviso|fortissimo)|\bscoss\p{L}*\s+(?:nel|lungo)\b/iu;
-const PROVA = /\bautotest\p{L}*|\bmini\s+esercizi\p{L}*|\bprova\s+(?:questo|questa|a|così|adesso|ora|subito)\b|\bfai\s+(?:questa\s+prova|questo\s+esercizio|così|\d+)|\b(?:gira|ruota|piega|inclina|abbassa|solleva|spingi|appoggia|allunga|stendi|stringi)\s+(?:piano\s+|lentamente\s+|delicatamente\s+)?(?:la|il|le|i|lo|gli|l'|tutto|tutta)\b|\bporta\s+l'orecchio|\b(?:mantieni|tieni)\s+(?:la\s+posizione|per|così)\b|\bripeti\b|\b(?:inspira|espira|respira\s+(?:profondamente|lentamente|col))\b|\bsiediti\b|\bsdraiati\b|\bmettiti\s+(?:in\s+piedi|seduto|sdraiat\p{L}*|supin\p{L}*)|\b\d+\s+(?:volte|ripetizioni|serie)\b|\bper\s+\d+\s+(?:secondi|respiri)\b/iu;
-const CAUTELA_PRESENTE = /\bmedic[oi]\b|\bfatti\s+vedere|\bfatti\s+visitare|\bvisita\s+(?:medica|specialistica)|\bprima\s+(?:di\s+tutto\s+)?(?:senti|chiedi|parla)|\bse\s+il\s+(?:sintomo|dolore)\s+è\s+nuovo|\bpronto\s+soccorso\b|\bil\s+tuo\s+(?:medico|curante)\b/iu;
+const NUMERO_DOSE = String.raw`(?:\d+|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|venti|trenta)`;
+const GESTI_TECNICI = String.raw`(?:rotazion|retrazion|flession|estension|inclinazion|circonduzion|piegament|affond|squat|allungament)\p{L}*`;
+const PROVA = new RegExp([
+  String.raw`\bautotest\p{L}*|\bmini\s+esercizi\p{L}*|\bprova\s+(?:questo|questa|a|così|adesso|ora|subito)\b|\bfai\s+(?:questa\s+prova|questo\s+esercizio|così|\d+)`,
+  String.raw`\b(?:gira|ruota|piega|inclina|abbassa|solleva|spingi|appoggia|allunga|stendi|stringi)\s+(?:piano\s+|lentamente\s+|delicatamente\s+)?(?:la|il|le|i|lo|gli|l'|tutto|tutta)\b|\bporta\s+l'orecchio|\b(?:mantieni|tieni)\s+(?:la\s+posizione|per|così)\b`,
+  // Revisione v6: «Ripeti con me: il dolore non è un nemico.» non è un esercizio.
+  String.raw`\bripeti\b(?!\s+(?:con\s+me|dopo\s+di\s+me|insieme\s+a\s+me|a\s+te\s+stess\p{L}*|questa\s+frase|la\s+frase|ad\s+alta\s+voce))`,
+  String.raw`\b(?:inspira|espira|respira\s+(?:profondamente|lentamente|col))\b|\bsiediti\b|\bsdraiati\b|\bmettiti\s+(?:in\s+piedi|seduto|sdraiat\p{L}*|supin\p{L}*)|\b\d+\s+(?:volte|ripetizioni|serie)\b|\bper\s+\d+\s+(?:secondi|respiri)\b`,
+  // Revisione v6: il tono Tecnico e l'impersonale («Eseguire 10 rotazioni lente
+  // del capo», «Si eseguono dieci retrazioni del mento»).
+  String.raw`\b(?:eseguire|effettuare|esegui|si\s+esegu\p{L}*|si\s+effettu\p{L}*)\s+(?:\p{L}+\s+){0,2}?(?:${NUMERO_DOSE}\s+(?:\p{L}+\s+)?)?(?:${GESTI_TECNICI}|esercizi\p{L}*|l'esercizio|ripetizion\p{L}*|serie\b|respir\p{L}*|moviment[oi]\b)`,
+  String.raw`\b${NUMERO_DOSE}\s+(?:\p{L}+\s+)?${GESTI_TECNICI}`,
+  // «Per il nuovo anno, ogni mattina dedica dieci minuti a una camminata»: un
+  // consiglio non all'imperativo classico, ma è un'azione per il paziente.
+  // «Lo studio dedica 45 minuti alla visita» no: serve l'inizio della frase o
+  // un momento della giornata davanti.
+  String.raw`(?:^|[,;:.!?(]\s*|\b(?:ogni|la|alla|di)\s+(?:mattina|giorno|sera|pomeriggio|settimana)\s+|\boggi\s+|\bdomani\s+|\be\s+)dedica(?:ti|re)?\s+(?:almeno\s+|solo\s+|anche\s+)?(?:${NUMERO_DOSE}|qualche|pochi)\s+minut\p{L}*`,
+].join('|'), 'iu');
+// Revisione v6: la sola parola «medico» non è una cautela («Il medico ti ha
+// detto che è stress?», «Lo consiglia anche il medico»). Vale solo una frase
+// che manda dal medico: «fatti vedere», «senti/chiedi al tuo medico», «se il
+// sintomo è nuovo…», «pronto soccorso», la FRASE_CAUTELA.
+const CAUTELA_PRESENTE = new RegExp([
+  String.raw`\bfatti\s+(?:prima\s+|subito\s+)?(?:vedere|visitare|valutare|controllare)\b`,
+  String.raw`\b(?:senti|sentire|chiedi|chiedere|consulta|consultare|parlane|parlarne|parla|rivolgiti|rivolgersi|chiama|chiamare|contatta|vai|interpella)\s+(?:prima\s+|subito\s+|sempre\s+)?(?:(?:con|col|al|allo|dal|dallo|da|a)\s+)?(?:(?:il|lo|un|uno)\s+|l')?(?:tuo\s+)?(?:medic[oi]|curante|dottor\p{L}*|specialist\p{L}*|fisiatr\p{L}*|ortoped\p{L}*)`,
+  String.raw`\b(?:serve|servirà|fai\s+prima)\s+una\s+visita\s+(?:medica|specialistica)`,
+  String.raw`\bprima\s+(?:di\s+tutto\s+)?(?:senti|chiedi|parla)\b`,
+  String.raw`\bse\s+il\s+(?:sintomo|dolore|fastidio)\s+è\s+(?:nuovo|forte)`,
+  String.raw`\bpronto\s+soccorso\b|\bguardia\s+medica\b|\b118\b`,
+].join('|'), 'iu');
 
 // «Ti gira la testa», «quando gira il collo», «non piega il ginocchio»: lo
 // stesso verbo descrive un sintomo, non chiede un gesto (segnalato dal ramo
@@ -387,12 +482,25 @@ const DATE_FATTO = new RegExp(String.raw`\b\d{1,2}\s+(?:${MESI.join('|')})\b`, '
 
 // Esperienza dello studio raccontata come fatto (v5: «Ogni settimana in studio
 // vedo persone...»): è un numero sullo studio anche senza cifre.
-const ESPERIENZA_INVENTATA = /\bogni\s+(?:giorno|settimana|mese|anno)\s+(?:in\s+studio\s+|nel\s+mio\s+studio\s+|in\s+ambulatorio\s+)?(?:vedo|visito|tratto|incontro|ricevo|seguo|arrivano|vengono)\b|\b(?:centinaia|migliaia|decine)\s+di\s+(?:pazienti|persone|casi)\b|\bin\s+(?:\d+|tanti|molti)\s+anni\s+di\s+(?:lavoro|esperienza|carriera)\b/giu;
+const ESPERIENZA_INVENTATA = new RegExp(
+  String.raw`\bogni\s+(?:giorno|settimana|mese|anno)\s+(?:in\s+studio\s+|nel\s+mio\s+studio\s+|in\s+ambulatorio\s+)?(?:vedo|visito|tratto|incontro|ricevo|seguo|arrivano|vengono)\b|\b(?:centinaia|migliaia|decine)\s+di\s+(?:pazienti|persone|casi)\b|\bin\s+(?:\d+|tanti|molti)\s+anni\s+di\s+(?:lavoro|esperienza|carriera)\b`
+  // Revisione v6: «Vedo spesso pazienti che…», «Nel mio studio arrivano ogni
+  // settimana…»: esperienza dichiarata anche senza numeri.
+  + String.raw`|\b(?:vedo|visito|tratto|incontro|ricevo|seguo)\s+(?:spesso|sempre\s+più|regolarmente|continuamente|quotidianamente|di\s+continuo|tutti\s+i\s+giorni|ogni\s+(?:giorno|settimana|mese))\b`
+  + String.raw`|\b(?:nel\s+mio\s+studio|nel\s+nostro\s+studio|in\s+studio|in\s+ambulatorio|da\s+me)\s+(?:arrivano|vengono|vedo|ricevo|tratto|seguo|incontro)\s+(?:spesso|sempre|ogni|tutti\s+i|di\s+continuo|tant\p{L}*|molt\p{L}*|decine|centinaia)`,
+  'giu',
+);
 
 // Parole che non dicono «di cosa» è un numero: il confronto del contesto le salta.
-const PAROLE_DEBOLI = new Set(['minuti', 'minuto', 'ore', 'ora', 'giorni', 'giorno', 'settimane', 'settimana', 'mesi', 'mese', 'anni', 'anno', 'euro', 'circa', 'dura', 'durata', 'durano', 'costa', 'costo', 'costano', 'sono', 'della', 'delle', 'dello', 'degli', 'nella', 'nelle', 'sulla', 'questa', 'questo', 'quella', 'quello', 'ogni', 'prima', 'sedute', 'seduta']);
+// Revisione v6: anche le parole generiche dello studio («studio», «nostro»,
+// «durerà»), che non dicono di cosa parla il numero.
+const PAROLE_DEBOLI = new Set(['minuti', 'minuto', 'ore', 'ora', 'giorni', 'giorno', 'settimane', 'settimana', 'mesi', 'mese', 'anni', 'anno', 'euro', 'circa', 'dura', 'durata', 'durano', 'durera', 'durare', 'costa', 'costo', 'costano', 'sono', 'della', 'delle', 'dello', 'degli', 'nella', 'nelle', 'sulla', 'questa', 'questo', 'quella', 'quello', 'ogni', 'prima', 'sedute', 'seduta', 'studio', 'studi', 'fatti', 'fatto', 'nostro', 'nostra', 'nostri', 'nostre', 'presso', 'dentro']);
+// Le etichette del testo del Kit (testoDelKit: «Fatti dello studio: …»,
+// «Servizi: …») non sono contesto: «Fatti dello studio: la prima visita dura
+// 45 minuti» faceva passare «Nel mio studio il tuo appuntamento durerà 45 minuti».
+const ETICHETTA_KIT = /^\s*(?:studio|descrizione|mission|identit[àa]|pazienti|servizi|categorie|temi|vantaggi|inviti|fatti\s+dello\s+studio)\s*:\s*/iu;
 function paroleDiContesto(s: string): string[] {
-  return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it')
+  return String(s || '').replace(ETICHETTA_KIT, '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it')
     .split(/[^\p{L}]+/u).filter((w) => w.length >= 4 && !PAROLE_DEBOLI.has(w)).map((w) => w.slice(0, 5));
 }
 
@@ -404,7 +512,7 @@ function paroleDiContesto(s: string): string[] {
  * cosa (v5: il Kit dice «la prima visita dura 45 minuti», il post scrive «il
  * tuo appuntamento durerà circa 45 minuti»). Non blocca: chiede «è vero?».
  */
-export function fattiNonNelKit(testo: string, fonti: string): Voce[] {
+export function fattiNonNelKit(testo: string, fonti: string, opz: { soloContraddizioni?: boolean } = {}): Voce[] {
   const t = String(testo || '');
   const kit = normalizzaNumeri(fonti);
   const frasiKit = frasiDi(String(fonti || ''));
@@ -415,6 +523,9 @@ export function fattiNonNelKit(testo: string, fonti: string): Voce[] {
     const cifra = p.match(/\d+(?:[.,]\d+)?/)?.[0];
     const nelKit = kit.includes(p) || (cifra && new RegExp(`(^|[^\\d])${cifra.replace('.', '\\.')}([^\\d]|$)`).test(kit));
     if (!nelKit) {
+      // Senza la richiesta (Archivio, Contenuti salvati, Programma) un numero o
+      // una data può averli scritti il terapista: non si dice «l'ho scritto io».
+      if (opz.soloContraddizioni) continue;
       voci.push({
         tipo: 'fatto',
         frase,
@@ -677,6 +788,20 @@ function stampo(s: unknown): string {
   return String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it').split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 3).join(' ');
 }
 
+// Revisione v6: tre temi sulle vertigini chiudono tutti con «Commenta
+// VERTIGINI» perché la parola la sceglie lo strumento, e «Già detto» li
+// segnava. Il pezzo «Commenta/Scrivimi/Scrivi + PAROLA» non conta: la chiusura
+// è già detta solo se è uguale tutto il resto della frase.
+const CTA_PAROLA = /^\s*(?:commenta|scrivimi|scrivi|scrivici|rispondi|mandami|manda|lascia)\s+(?:(?:qui\s+)?sotto\s+|nei\s+commenti\s+|in\s+(?:dm|direct|privato)\s+|con\s+)?(?:la\s+parola\s+|un\s+commento\s+con\s+)?[«"'“]?[\p{L}\p{N}]+[»"'”]?/iu;
+
+/** Vero se due chiusure sono uguali oltre la parola da commentare. */
+export function stessaChiusura(a: unknown, b: unknown): boolean {
+  const resto = (s: unknown) => compatta(String(s ?? '').replace(CTA_PAROLA, ''));
+  const ra = resto(a);
+  const rb = resto(b);
+  return ra.length > 0 && ra === rb;
+}
+
 export function giaDetto(nuovo: ContenutoPrecedente, ultimi: ContenutoPrecedente[]): Voce[] {
   const voci: Voce[] = [];
   for (const u of Array.isArray(ultimi) ? ultimi : []) {
@@ -686,7 +811,7 @@ export function giaDetto(nuovo: ContenutoPrecedente, ultimi: ContenutoPrecedente
     } else if (nuovo.titolo && u.titolo && somiglianza(nuovo.titolo, u.titolo) >= 0.75) {
       voci.push({ tipo: 'gia_detto', frase: String(nuovo.titolo), perche: `Titolo quasi uguale a «${u.titolo}»${quando}.` });
     }
-    if (nuovo.cta && u.cta && compatta(nuovo.cta) === compatta(u.cta)) {
+    if (nuovo.cta && u.cta && stessaChiusura(nuovo.cta, u.cta)) {
       voci.push({ tipo: 'gia_detto', frase: String(nuovo.cta), perche: `Stessa chiusura di «${u.titolo || u.gancio || 'un contenuto recente'}»${quando}.` });
     }
   }
@@ -811,22 +936,41 @@ export function esempioTono(tono: unknown): { regole: string[]; esempio: string 
 }
 
 /**
- * Le frasi d'esempio dei toni copiate nel contenuto (sei parole di fila uguali):
- * dopo dieci contenuti il terapista avrebbe dieci volte la stessa frase.
+ * Le frasi d'esempio dei toni copiate nel contenuto (sei parole di fila uguali,
+ * anche in una copia parziale): dopo dieci contenuti il terapista avrebbe dieci
+ * volte la stessa frase. Revisione v6: la voce porta la frase DEL TESTO che
+ * copia l'esempio (prima portava l'esempio intero, che nel testo non c'è, e i
+ * tasti per correggerla sparivano).
  */
+const PAROLE_COPIA = 6;
 export function esempioToCopiato(testo: string): Voce[] {
-  const t = compattaParole(String(testo || '')).join(' ');
-  if (!t) return [];
+  const frasi = frasiDi(String(testo || ''));
+  const parole: { w: string; f: number }[] = [];
+  frasi.forEach((f, i) => { for (const w of compattaParole(f)) parole.push({ w, f: i }); });
+  if (parole.length < PAROLE_COPIA) return [];
   const voci: Voce[] = [];
+  const viste = new Set<number>();
   for (const { esempi } of Object.values(ESEMPI_TONO)) {
     for (const e of esempi) {
       const p = compattaParole(e);
-      for (let i = 0; i + 6 <= p.length; i += 1) {
-        if (t.includes(p.slice(i, i + 6).join(' '))) {
-          voci.push({ tipo: 'gia_detto', frase: e, perche: 'È la frase d\'esempio del tono di voce, copiata: compare uguale in altri contenuti.', proposta: 'Riscrivila con parole tue, sul tema del contenuto.' });
-          break;
+      let inizio = -1;
+      for (let i = 0; i + PAROLE_COPIA <= p.length && inizio < 0; i += 1) {
+        for (let j = 0; j + PAROLE_COPIA <= parole.length; j += 1) {
+          let uguale = true;
+          for (let k = 0; k < PAROLE_COPIA && uguale; k += 1) uguale = parole[j + k].w === p[i + k];
+          if (uguale) { inizio = j; break; }
         }
       }
+      if (inizio < 0) continue;
+      const f = parole[inizio].f;
+      if (viste.has(f)) continue;
+      viste.add(f);
+      voci.push({
+        tipo: 'gia_detto',
+        frase: frasi[f],
+        perche: `Copia la frase d'esempio del tono di voce («${e}»): è un esempio di stile, non una frase da usare.`,
+        proposta: 'Riscrivila con parole tue, sul tema del contenuto.',
+      });
     }
   }
   return voci;
@@ -863,6 +1007,41 @@ export interface OpzioniSemaforo {
   richiesta?: string;
   /** Fatti dello studio del Kit, per dire quali dati chiesti mancano. */
   fattiStudio?: unknown;
+  /**
+   * Revisione v6: il semaforo non riceve la richiesta (Archivio, Contenuti
+   * salvati, Programma). Le date e i numeri che il Kit non ha possono averli
+   * scritti il terapista («Lo studio resta chiuso dal 24 dicembre al 6
+   * gennaio»): non si chiede «l'ho scritto io, è vero?». Restano i giorni
+   * della settimana sbagliati, gli anni sbagliati e i fatti in contraddizione
+   * col Kit. Vale solo se `richiesta` non c'è.
+   */
+  senzaRichiesta?: boolean;
+}
+
+/**
+ * Le voci della riga Cautele: esercizi senza cautela, consigli assoluti,
+ * farmaci senza medico, cause escluse. Revisione v6: sulla stessa frase (il
+ * collare) uscivano due voci che chiedevano la stessa frase fissa sul medico;
+ * ora ne resta una. Il server (generate-content, altriProblemi) può usarla al
+ * posto delle quattro funzioni separate.
+ */
+export function vociCautele(testo: string): Voce[] {
+  const t = String(testo || '');
+  const tutte = [...autotestSenzaCautela(t), ...consigliAssoluti(t), ...farmaciSenzaMedico(t), ...causeEscluse(t)];
+  const piana = (f: string) => f.toLocaleLowerCase('it').replace(/\s+/g, ' ').trim();
+  const conFraseMedico = new Set<string>();
+  return tutte.filter((v) => {
+    if (!v.frase || !String(v.proposta || '').includes(FRASE_MEDICO_FARMACI)) return true;
+    const k = piana(v.frase);
+    if (conFraseMedico.has(k)) return false;
+    conFraseMedico.add(k);
+    return true;
+  });
+}
+
+/** «1 cosa da rivedere», «3 cose da rivedere». */
+export function contaDaRivedere(n: number): string {
+  return `${n} ${n === 1 ? 'cosa' : 'cose'} da rivedere`;
 }
 
 /** Le cinque righe del semaforo: verde se non c'è niente, giallo con le voci. */
@@ -880,13 +1059,16 @@ export function semaforo(testo: string, opz: OpzioniSemaforo): RigaSemaforo[] {
   }
 
   const fatti: Voce[] = [...anniSbagliati(t, opz.oggi), ...giorniSbagliati(t, opz.oggi)];
-  if (opz.fonti !== undefined) fatti.push(...fattiNonNelKit(t, `${opz.fonti}\n${opz.richiesta || ''}`));
+  if (opz.fonti !== undefined) {
+    const soloContraddizioni = !!opz.senzaRichiesta && opz.richiesta === undefined;
+    fatti.push(...fattiNonNelKit(t, `${opz.fonti}\n${opz.richiesta || ''}`, { soloContraddizioni }));
+  }
   if (opz.richiesta !== undefined && opz.fattiStudio !== undefined) {
     const mancanti = datiChiestiNonNelKit(opz.richiesta, opz.fattiStudio);
     if (mancanti.length) fatti.push({ tipo: 'fatto', frase: '', perche: avvisoDatiMancanti(mancanti) });
   }
 
-  const cautele: Voce[] = opz.sanitario ? [...autotestSenzaCautela(t), ...consigliAssoluti(t), ...farmaciSenzaMedico(t), ...causeEscluse(t)] : [];
+  const cautele: Voce[] = opz.sanitario ? vociCautele(t) : [];
   const gia = [...(opz.nuovo && opz.ultimi?.length ? giaDetto(opz.nuovo, opz.ultimi) : []), ...esempioToCopiato(t)];
   const foto = opz.foto || [];
 
@@ -957,7 +1139,12 @@ export function richiestaRiscritta(richiesta: string, sanitario = true): string 
   if (promozioniSanitarie(r).length) tolto.push('la parte promozionale (prezzo, sconto, gratuità, regalo o scadenza)');
   if (tolto.length === 0) return null;
   const elenco = tolto.length === 1 ? tolto[0] : `${tolto.slice(0, -1).join(', ')} e ${tolto[tolto.length - 1]}`;
-  return `Ho riscritto la tua richiesta: ho tolto ${elenco}, perché un profilo sanitario non li pubblica. Il contenuto spiega cosa fai, per chi e come.`;
+  // Revisione v6: «ho tolto la promessa di guarigione, perché un profilo
+  // sanitario non li pubblica». Il pronome segue quello che si toglie; con più
+  // cose, una forma neutra.
+  const pronome = (n: string) => (/^la\s/i.test(n) ? 'la' : /^le\s/i.test(n) ? 'le' : /^(?:i|gli)\s/i.test(n) ? 'li' : 'lo');
+  const chiusa = tolto.length === 1 ? `non ${pronome(tolto[0])} pubblica` : 'non pubblica queste cose';
+  return `Ho riscritto la tua richiesta: ho tolto ${elenco}, perché un profilo sanitario ${chiusa}. Il contenuto spiega cosa fai, per chi e come.`;
 }
 
 // ── Pertinenza: tema fuori mestiere o di un'altra professione sanitaria ──
@@ -966,11 +1153,13 @@ const ALTRE_PROFESSIONI: { campo: string; tema: RegExp; proprio: RegExp }[] = [
   {
     campo: "l'alimentazione (nutrizionista o dietista)",
     tema: /\bdiet[ae]\b|\bdietetic\p{L}*|\bdimagr\p{L}*|\balimentazion\p{L}*|\bnutrizion\p{L}*|\bcalori\p{L}*|\bintegrator\p{L}*|\bmangiare\b|\bchili\s+di\s+troppo\b|\bperdere\s+peso\b/iu,
-    proprio: /\bnutrizion\p{L}*|\bdietist\p{L}*|\bdietolog\p{L}*|\balimentazion\p{L}*/iu,
+    // Revisione v6: «alimentazione» nel Kit non basta (un fisioterapista che
+    // scrive «postura e alimentazione»): conta solo il professionista.
+    proprio: /\bnutrizionist\p{L}*|\bdietist\p{L}*|\bdietolog\p{L}*|\bbiolog\p{L}*\s+nutrizionist\p{L}*/iu,
   },
   {
     campo: 'i farmaci (medico o farmacista)',
-    tema: /\bfarmac\p{L}*|\bantidolorific\p{L}*|\bantinfiammator\p{L}*|\bpillol\p{L}*|\bcortison\p{L}*|\bmiorilassant\p{L}*|\bdosaggi\p{L}*/iu,
+    tema: new RegExp(String.raw`\bfarmac\p{L}*|\bantidolorific\p{L}*|\bantinfiammator\p{L}*|\bpillol\p{L}*|\bcortison\p{L}*|\bmiorilassant\p{L}*|\bdosaggi\p{L}*|\b${NOMI_FARMACI}|${NOMI_FARMACI_AMBIGUI}`, 'iu'),
     proprio: /\bmedic[oa]\s+(?:di\s+base|chirurg\p{L}*|special\p{L}*)|\bfarmacist\p{L}*|\bfarmacia\b|\bfisiatr\p{L}*|\bortoped\p{L}*|\breumatolog\p{L}*/iu,
   },
   {
@@ -984,7 +1173,7 @@ const ALTRE_PROFESSIONI: { campo: string; tema: RegExp; proprio: RegExp }[] = [
 // fisioterapista, non dei farmaci: la parola dopo «senza» non conta per la
 // pertinenza (segnalato dal ramo Reel il 02/12/2026).
 function senzaNegati(tema: string): string {
-  return String(tema || '').replace(/(^|[^\p{L}])senza\s+(?:\p{L}+\s+){0,1}(?:farmac|antidolorific|antinfiammator|pillol|cortison|miorilassant|diet[ae]|integrator|psicolog)\p{L}*/giu, '$1');
+  return String(tema || '').replace(new RegExp(String.raw`(^|[^\p{L}])senza\s+(?:\p{L}+\s+){0,1}(?:farmac|antidolorific|antinfiammator|pillol|cortison|miorilassant|diet[ae]|integrator|psicolog|${NOMI_FARMACI})\p{L}*`, 'giu'), '$1');
 }
 const altraProfessione = (tema: string, kit: string) => {
   const t = senzaNegati(tema);
@@ -1087,21 +1276,69 @@ export function avvisiSemaforo(testo: string, opz: OpzioniSemaforo): string[] {
 }
 
 // ── Pertinenza: il tema c'entra con la professione e i servizi? ──
+//
+// Revisione v6: l'elenco fisso di parole fuori mestiere lasciava passare «Come
+// allenare il tuo cane a stare seduto», «Le migliori serie Netflix», «Come
+// scegliere un mutuo», «Regali di Natale per lui», e diceva fuori mestiere
+// «Mal di schiena dopo un viaggio in auto» perché c'erano «viaggio» e «auto».
+// Ora: corpo, sintomi, dolore, movimento, postura, sport, sonno, lavoro e
+// abitudini sono SEMPRE nel mestiere di un sanitario; un tema senza nessuna di
+// queste parole è fuori solo se tocca un campo lontano (animali, finanza,
+// intrattenimento, cucina, moda, tecnologia, politica, regali) e non ha parole
+// del Kit. Nel dubbio non si blocca.
+
+const NEL_MESTIERE = new RegExp([
+  // corpo
+  String.raw`\b(?:test[ae]|coll[oi]|cervical\p{L}*|schien\p{L}*|lomba\p{L}*|spall\p{L}*|gomit\p{L}*|pols[oi]|dit[ao]|anc[ae]|bacin\p{L}*|ginocch\p{L}*|cavigli\p{L}*|pied[ei]|gamb[ae]|bracci[oa]|muscol\p{L}*|articola\p{L}*|oss[oa]|vertebr\p{L}*|colonna|tendin\p{L}*|legament\p{L}*|mandibol\p{L}*|mascell\p{L}*|pelvic\p{L}*|perineo|addom\p{L}*|pancia|petto|torace|nerv[oi]|sciatic\p{L}*|erni\p{L}*|menisc\p{L}*|crociat\p{L}*|scapol\p{L}*|trapezi\p{L}*|glute\p{L}*|diaframm\p{L}*|corpo|fisic[oaie])(?![\p{L}])`,
+  // sintomi e dolore
+  String.raw`\b(?:dolor\p{L}*|mal\s+di|male\s+a|fastidi\p{L}*|rigidit\p{L}*|contrattur\p{L}*|infiamm\p{L}*|tendinit\p{L}*|borsit\p{L}*|fascit\p{L}*|artros\p{L}*|artrit\p{L}*|lombalg\p{L}*|cervicalg\p{L}*|vertigin\p{L}*|capogir\p{L}*|formicol\p{L}*|intorpid\p{L}*|crampi?|cefale\p{L}*|emicrani\p{L}*|stanchezz\p{L}*|affaticament\p{L}*|infortun\p{L}*|distorsion\p{L}*|frattur\p{L}*|traum\p{L}*|lesion\p{L}*|stirament\p{L}*|sintom\p{L}*|acufen\p{L}*|incontinenz\p{L}*|osteopor\p{L}*|scoliosi|cifosi|lordosi)(?![\p{L}])`,
+  // salute, cura, postura
+  String.raw`\b(?:salute|benessere|fisioterap\p{L}*|osteopat\p{L}*|riabilit\p{L}*|prevenzion\p{L}*|postur\p{L}*|ergonom\p{L}*|gravidanz\p{L}*|parto|post-?parto|menopaus\p{L}*|terapi\p{L}*|visit[ae]|sedut[ae]|trattament\p{L}*|medic\p{L}*|sanitari\p{L}*)(?![\p{L}])`,
+  // movimento e sport
+  String.raw`\b(?:moviment\p{L}*|muover\p{L}*|muovers\p{L}*|muovi|esercizi\p{L}*|stretching|ginnastic\p{L}*|allenament\p{L}*|sport\p{L}*|palestr\p{L}*|corsa|running|maratona|camminat\p{L}*|camminare|nuot\p{L}*|bici|ciclism\p{L}*|yoga|pilates|padel|tennis|calcio|pallavolo|basket|sci|sedentari\p{L}*)(?![\p{L}])|\battivit[àa]\s+fisic\p{L}*`,
+  // sonno, lavoro, abitudini
+  String.raw`\b(?:sonn\p{L}*|dorm\p{L}*|insonni\p{L}*|cuscin\p{L}*|materass\p{L}*|lavor\p{L}*|ufficio|scrivania|smart\s*working|turni|abitudin\p{L}*|routine)(?![\p{L}])`,
+].join('|'), 'iu');
+
+const CAMPI_LONTANI = new RegExp([
+  // animali
+  String.raw`\b(?:can[ei]|cagnolin\p{L}*|cucciol\p{L}*|gatt[oi]|gattin\p{L}*|micio|mici|animali\s+domestic\p{L}*|pappagall\p{L}*|criceti?|conigli[oi]?|acquari\p{L}*|veterinari\p{L}*)(?![\p{L}])`,
+  // finanza
+  String.raw`\b(?:mutu[oi]|prestit\p{L}*|finanz\p{L}*|investi\p{L}*|cripto\p{L}*|bitcoin|trading|borsa\s+valori|in\s+borsa|conto\s+corrente|banc[ah]e?|bollett\p{L}*|pensione|dichiarazione\s+dei\s+redditi)(?![\p{L}])`,
+  // intrattenimento
+  String.raw`\b(?:netflix|serie\s+(?:tv|televisiv\p{L}*)|prime\s+video|disney|film|cinema|attor[ei]|attric\p{L}*|cantant\p{L}*|concert\p{L}*|canzon\p{L}*|spotify|videogioc\p{L}*|playstation|gossip|reality|sanremo|oroscop\p{L}*|zodiac\p{L}*|calciomercato|fantacalcio)(?![\p{L}])`,
+  // cucina
+  String.raw`\b(?:ricett\p{L}*(?!\s+(?:medic|del\s+medic|elettronic|bianc|ross))|carbonar\p{L}*|pasta|cucin[ae]|cucinare|torta|torte|biscott\p{L}*|pizza|lasagn\p{L}*|cocktail|vin[oi]|aperitiv\p{L}*|panetton\p{L}*|pandor\p{L}*|menu|men[ùu]|dolc[ei](?!\s+(?:moviment|esercizi)))(?![\p{L}])`,
+  // moda
+  String.raw`\b(?:moda|vestit\p{L}*|abbigliament\p{L}*|outfit|make-?up|trucco(?!\s+(?:per|che))|gioiell\p{L}*|borsett\p{L}*|capelli|acconciatur\p{L}*|unghie|manicure|profum\p{L}*)(?![\p{L}])`,
+  // tecnologia
+  String.raw`\b(?:smartphone|iphone|android|tablet|intelligenza\s+artificial\p{L}*|chatgpt|software|console|televisor\p{L}*|auto\s+elettric\p{L}*|automobil\p{L}*|(?:quale|che|miglior[ei])\s+(?:computer|pc|portatile|telefono|cellulare))(?![\p{L}])`,
+  // politica
+  String.raw`\b(?:politic\p{L}*|elezion\p{L}*|governo|parlament\p{L}*|partit[oi]\s+politic\p{L}*|sindac[oi]|referendum|ministr\p{L}*)(?![\p{L}])`,
+  // regali
+  String.raw`\b(?:regal[oi]|regalare|idee?\s+regalo|cosa\s+regalare)(?![\p{L}])`,
+].join('|'), 'iu');
+
+// Radice per il confronto col Kit: senza le vocali finali anche le parole corte
+// («cane» e «cani», «studio» e «studi» hanno la stessa radice).
+function radiceTema(w: string): string {
+  const r = radiceParola(w).replace(/[aeiou]+$/u, '');
+  return r.length >= 3 ? r : radiceParola(w);
+}
+// Parole che stanno in ogni Kit e in ogni tema: non dicono che il tema è del mestiere.
+const GENERICHE_TEMA = new Set(['come', 'cosa', 'cose', 'quando', 'perche', 'migliore', 'migliori', 'scegliere', 'casa', 'natale', 'dicembre', 'anno', 'anni', 'giorno', 'giorni', 'stare', 'fare', 'avere', 'essere', 'tutto', 'tutti', 'tutte', 'ogni', 'anche', 'sempre', 'seduto', 'sedute', 'visita', 'prima', 'dopo', 'senza', 'questo', 'quello', 'molto', 'modo', 'persone', 'loro', 'nostro', 'vostro', 'serie', 'nuovo', 'tempo', 'della', 'delle', 'nella', 'nelle', 'dalla', 'sulla', 'alla', 'alle', 'mio', 'tuo', 'suo', 'per', 'con'].map(radiceTema));
+function radiciTema(s: string): string[] {
+  return compattaParole(String(s || '')).map(radiceTema).filter((r) => r.length >= 3 && !GENERICHE_TEMA.has(r));
+}
 
 /**
- * Vero se il tema non ha nessuna parola in comune con professione, servizi e
- * categorie del Kit e contiene una parola chiaramente fuori mestiere («la
- * ricetta della carbonara», «investire in criptovalute»): si chiede conferma
- * prima di generare. Nel dubbio, false (non si blocca un tema vicino).
+ * Vero se il tema è fuori dal mestiere: nessuna parola del corpo, dei sintomi,
+ * del movimento, del sonno, del lavoro o delle abitudini, nessuna parola del
+ * Kit (per radice), e una parola di un campo lontano. Nel dubbio, false.
  */
-const FUORI_MESTIERE = /\bricett\p{L}*|\bcarbonar\p{L}*|\bpasta\b|\bdolc[ei]\b(?!\s+(?:movimento|esercizi))|\bcripto\p{L}*|\bbitcoin\b|\binvest\p{L}*|\bborsa\b|\btrading\b|\bcalcio\b(?!\s+(?:nel sangue|e ossa))|\bpolitic\p{L}*|\belezion\p{L}*|\boroscop\p{L}*|\bgossip\b|\bfilm\b|\bserie\s+tv\b|\bvideogioc\p{L}*|\bauto(?:mobil\p{L}*)?\b|\bmoda\b|\btrucco\b|\bviaggi?\b/iu;
-
 export function temaFuoriMestiere(tema: string, kit: string): boolean {
   const t = String(tema || '');
-  if (!FUORI_MESTIERE.test(t)) return false;
-  const T = parole(t);
-  const K = parole(kit);
-  let comuni = 0;
-  for (const w of T) if (w.length > 3 && K.has(w)) comuni++;
-  return comuni === 0;
+  if (!t.trim() || NEL_MESTIERE.test(t) || !CAMPI_LONTANI.test(t)) return false;
+  const K = new Set(radiciTema(kit));
+  return !radiciTema(t).some((r) => K.has(r));
 }
