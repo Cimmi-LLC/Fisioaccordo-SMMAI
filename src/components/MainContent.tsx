@@ -1,5 +1,5 @@
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -11,12 +11,12 @@ import Nb2CarouselPreview from "./carousel/Nb2CarouselPreview";
 import ProducedCarouselsList from "./carousel/ProducedCarouselsList";
 import CarouselCopyView from "./carousel/CarouselCopyView";
 import DaRivedere from "./DaRivedere";
-import { avvisiFuoriSemaforo, caroselloDaRisposta, kitPerPertinenza, testoCarosello } from "@/lib/carouselText";
+import { avvisiFuoriSemaforo, caroselloDaRisposta, copiaConParti, kitPerPertinenza, partiDellaCopia, riportaModifica } from "@/lib/carouselText";
+import { conMinacce } from "@/lib/brand/postCaroselli";
 import { SemaforoPannello } from "./semaforo/Semaforo";
 import { brandSanitario, semaforoDelBrand } from "@/lib/semaforoBrand";
 import { richiestaRiscritta, temaDaConfermare, type ContenutoPrecedente, type TemaDaConfermare } from "@/lib/brand/semaforo";
-import CostoStimato from "./settings/CostoStimato";
-import { immaginiAPagamento } from "@/lib/costiImmagini";
+import { costoStimato, fraseCostoPost, immaginiAPagamento } from "@/lib/costiImmagini";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -30,7 +30,7 @@ import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { resolveProfession } from "@/lib/brand/profession";
 import { templateVecchio } from "@/lib/brand/layouts";
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, Lightbulb, Sparkles } from 'lucide-react';
+import { ChevronDown, Coins, Lightbulb, Sparkles } from 'lucide-react';
 
 interface MainContentProps {
   user: any;
@@ -265,14 +265,37 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
 
   const attivo = carouselDataList[activeVariant];
   const avvisoRichiesta = attivo && richiestaUsata ? richiestaRiscritta(richiestaUsata, brandSanitario(activeBrand)) : null;
+  // Il semaforo dei testi senza slide lavora sulle parti del carosello
+  // (titolo, campi delle slide, caption): una correzione con un clic torna
+  // nel campo giusto, come nell'anteprima delle slide (revisione dei
+  // revisori, 03/12/2026). Le minacce per far prenotare sono una regola del
+  // modulo Post (postCaroselli), non del nucleo.
+  const partiAttivo = useMemo(() => (attivo ? partiDellaCopia(attivo) : []), [attivo]);
+  const testoAttivo = useMemo(() => partiAttivo.map((p) => p.testo).join('\n\n'), [partiAttivo]);
   const righeTesto = useCallback(
-    () => semaforoDelBrand(attivo ? testoCarosello(attivo) : '', activeBrand, {
+    () => conMinacce(semaforoDelBrand(testoAttivo, activeBrand, {
       richiesta: richiestaUsata ?? undefined,
       ultimi: ultimiList[activeVariant]?.length ? ultimiList[activeVariant] : undefined,
       nuovo: attivo ? { titolo: attivo.titolo_carosello, gancio: attivo.slides[0]?.hook || attivo.slides[0]?.titolo || null, cta: attivo.cta_finale || null } : undefined,
-    }),
-    [attivo, activeBrand, richiestaUsata, ultimiList, activeVariant],
+    }), testoAttivo, brandSanitario(activeBrand)),
+    [attivo, testoAttivo, activeBrand, richiestaUsata, ultimiList, activeVariant],
   );
+  const correggiTesto = useCallback((nuovo: string) => {
+    if (!attivo) return;
+    const nuove = riportaModifica(partiAttivo.map((p) => p.testo), nuovo);
+    if (!nuove) {
+      toast({ title: 'Correggila a mano', description: 'La frase è divisa fra due parti del carosello: cambiala nel testo della slide o nella caption.' });
+      return;
+    }
+    const corretto = copiaConParti(attivo, partiAttivo, nuove);
+    // Una correzione non deve far ripartire la produzione delle slide (si
+    // pagherebbe di nuovo): l'impronta segue il titolo nuovo.
+    const prima = activeVariant + '|' + attivo.titolo_carosello + '|' + attivo.slides.length;
+    if (producedFingerprint.current === prima) {
+      producedFingerprint.current = activeVariant + '|' + corretto.titolo_carosello + '|' + corretto.slides.length;
+    }
+    setCarouselDataList((l) => l.map((c, i) => (i === activeVariant ? corretto : c)));
+  }, [attivo, partiAttivo, activeVariant, toast]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8" style={{ paddingTop: '44px' }}>
@@ -415,7 +438,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
             </p>
           )}
           {/* Le note del server che il semaforo non ricalcola già. */}
-          <DaRivedere voci={avvisiFuoriSemaforo(attivo?.da_rivedere)} className="mb-4" />
+          <DaRivedere voci={avvisiFuoriSemaforo(attivo?.da_rivedere)} corrette={attivo?.correzioni} className="mb-4" />
           {attivo && (nb2.slides.length > 0 || nb2.producing) && (
             <Nb2CarouselPreview
               key={`${activeVariant}|${carouselIds[activeVariant] || ''}|${attivo.titolo_carosello}`}
@@ -457,7 +480,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
                   {/* I testi si vedono sempre: prima senza template restava
                       solo il titolo e il copy scritto dall'AI non compariva. */}
                   <CarouselCopyView carousel={carouselDataList[activeVariant]} righeSemaforo={righeTesto} />
-                  <SemaforoPannello righe={righeTesto()} testo={testoCarosello(carouselDataList[activeVariant])} brandId={brandRecord?.id ?? null} compatto />
+                  <SemaforoPannello righe={righeTesto()} testo={testoAttivo} onCambiaTesto={correggiTesto} brandId={brandRecord?.id ?? null} compatto />
                   <p className="text-[12px] pt-2" style={{ color: 'var(--ink3)' }}>
                     I testi sono pronti e salvati nei tuoi contenuti; le slide grafiche non sono ancora state prodotte.
                   </p>
@@ -471,7 +494,13 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
                       >
                         Crea le slide
                       </button>
-                      <p><CostoStimato immagini={immaginiAPagamento(brandRecord, carouselDataList[activeVariant].slides.length)} /></p>
+                      <p className="inline-flex items-center gap-1 text-[11px]" style={{ color: 'var(--ink3)' }}>
+                        <Coins className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+                        {fraseCostoPost(costoStimato(
+                          (brandRecord as { image_model?: string } | null)?.image_model,
+                          immaginiAPagamento(brandRecord, carouselDataList[activeVariant].slides.length),
+                        ))}
+                      </p>
                       {(!genesisLocked || tplVecchio) && (
                         <p className="text-[12px]" style={{ color: 'var(--ink3)' }}>
                           {testiTpl.sottoCarosello}

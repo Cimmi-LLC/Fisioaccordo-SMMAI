@@ -72,9 +72,42 @@ export function immaginiAPagamento(brand: { genome?: unknown } | null | undefine
   return genomaDelPilota(brand?.genome) ? Math.max(0, Math.round(Number(immagini) || 0)) : 0;
 }
 
-/** Riga sotto «Genera»: costo, crediti e saldo che non c'è ancora. */
-export function rigaCostoPost(costo: Pick<CostoStimato, 'crediti'>): string {
+/** Perché una generazione di slide non costa: le disegna il server, senza modello delle immagini. */
+export const PERCHE_GRATIS = 'le slide le disegna lo strumento con le foto dello studio, senza immagini generate';
+
+/**
+ * La frase del costo sotto «Genera», in italiano naturale (revisione dei
+ * revisori, 03/12/2026: prima «Costo stimato: Gratis: le slide…», con due
+ * volte i due punti): «Costo stimato: 6 immagini × 0,10 € = 0,60 € (6
+ * crediti). Il saldo…» oppure «Costo stimato: gratis, perché le slide…».
+ */
+export function fraseCostoPost(costo: Pick<CostoStimato, 'crediti' | 'testo'>): string {
   return costo.crediti > 0
-    ? ` (${testoCrediti(costo)}). ${SALDO_NON_DISPONIBILE}`
-    : ': le slide le disegna lo strumento con le foto dello studio, senza immagini generate.';
+    ? `Costo stimato: ${costo.testo} (${testoCrediti(costo)}). ${SALDO_NON_DISPONIBILE}`
+    : `Costo stimato: gratis, perché ${PERCHE_GRATIS}.`;
+}
+
+type BrandCosto = { image_model?: unknown; genome?: unknown } | null | undefined;
+
+/** Le generazioni di cui le Impostazioni mostrano il costo, con quante immagini fanno. */
+export const GENERAZIONI_CON_COSTO = [
+  { cosa: 'Un post con un\'immagine', immagini: 1, slide: true },
+  { cosa: 'Un carosello da 6 slide', immagini: 6, slide: true },
+  { cosa: '5 storie con immagine', immagini: 5, slide: false },
+] as const;
+
+/**
+ * Il costo di ogni generazione per lo studio attivo, con la stessa regola
+ * della pagina Post (revisione dei revisori, 03/12/2026: le Impostazioni
+ * dicevano «6 immagini × 0,10 € = 0,60 €» a tutti, la pagina Post «gratis» ai
+ * brand fuori dal pilota). Post e caroselli contano solo le immagini a
+ * pagamento (immaginiAPagamento); le storie generano le loro immagini per
+ * tutti, al massimo una a storia.
+ */
+export function costiPerImpostazioni(brand: BrandCosto): Array<{ cosa: string; testo: string }> {
+  return GENERAZIONI_CON_COSTO.map((g) => {
+    const immagini = g.slide ? immaginiAPagamento(brand, g.immagini) : g.immagini;
+    const costo = costoStimato(brand?.image_model, immagini);
+    return { cosa: g.cosa, testo: costo.crediti > 0 ? costo.testo : `gratis, perché ${PERCHE_GRATIS}` };
+  });
 }

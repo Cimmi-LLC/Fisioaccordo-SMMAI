@@ -1,13 +1,12 @@
 
 import React, { useId, useState } from 'react';
 import { stimaTempi } from "@/lib/brand/postCaroselli";
-import { numSlideCarosello } from "@/lib/carouselText";
-import CostoStimato from "@/components/settings/CostoStimato";
-import { costoStimato, immaginiAPagamento, immaginiDeiPost, rigaCostoPost } from "@/lib/costiImmagini";
+import { invioAvviaGenerazione, numSlideCarosello } from "@/lib/carouselText";
+import { costoStimato, fraseCostoPost, immaginiAPagamento, immaginiDeiPost } from "@/lib/costiImmagini";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, Sparkles, ChevronDown, ChevronUp } from "lucide-react";
+import { Loader2, Sparkles, ChevronDown, ChevronUp, Coins } from "lucide-react";
 
 interface FormData {
   description: string;
@@ -63,10 +62,12 @@ const ContentForm: React.FC<ContentFormProps> = ({
   // Si contano solo le immagini generate: le slide disegnate dal server sono gratis.
   const brandCosto = activeBrand as { image_model?: string; genome?: unknown } | null;
   const immagini = immaginiAPagamento(brandCosto, immaginiDeiPost(nPost, nSlide));
-  const rigaCosto = rigaCostoPost(costoStimato(brandCosto?.image_model, immagini));
+  const fraseCosto = fraseCostoPost(costoStimato(brandCosto?.image_model, immagini));
 
+  // Invio mentre il post si scrive non avvia un secondo giro (revisione dei
+  // revisori, 03/12/2026); lo blocca anche useContentGeneration.
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && formData.description.trim()) {
+    if (invioAvviaGenerazione(e, formData.description, isGenerating)) {
       e.preventDefault();
       onGenerate();
     }
@@ -161,8 +162,10 @@ const ContentForm: React.FC<ContentFormProps> = ({
             {tempi.frase}
           </p>
           <p className="text-[11px] -mt-2 text-center" style={{ color: 'var(--ink3)' }} data-testid="costo-post">
-            <CostoStimato immagini={immagini} />
-            {rigaCosto}
+            <span className="inline-flex items-center gap-1">
+              <Coins className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+              {fraseCosto}
+            </span>
           </p>
 
           {/* Advanced options toggle */}

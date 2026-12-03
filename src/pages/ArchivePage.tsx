@@ -10,6 +10,7 @@ import { useAzioneConAnnulla } from '@/hooks/useAzioneConAnnulla';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import CopioneView from '@/components/virali/CopioneView';
+import { scaricaInFila } from '@/lib/scaricaSlide';
 
 // Schede dell'archivio: le prime due leggono generated_contents (post e
 // caroselli), le altre due le tabelle di storie e copioni, in sola lettura.
@@ -208,24 +209,14 @@ const ArchivePage: React.FC = () => {
     }
   };
 
-  /** Scarica le slide una per una, coi nomi del contenuto. */
+  /**
+   * Scarica le slide una per una, con una piccola pausa (più clic di fila e
+   * il browser blocca gli scarichi dopo il primo), coi nomi del contenuto e
+   * l'estensione del tipo vero del file (jpg, png o webp).
+   */
   const scaricaSlide = async (urls: string[], titolo: string) => {
     setScaricando(true);
-    let fallite = 0;
-    for (const [i, u] of urls.entries()) {
-      try {
-        const r = await fetch(u);
-        if (!r.ok) throw new Error(String(r.status));
-        const href = URL.createObjectURL(await r.blob());
-        const a = document.createElement('a');
-        a.href = href;
-        a.download = `${nomeFile(titolo)}-slide-${i + 1}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(href), 10_000);
-      } catch {
-        fallite++;
-      }
-    }
+    const { fallite } = await scaricaInFila(urls, (i, est) => `${nomeFile(titolo)}-slide-${i + 1}.${est}`);
     setScaricando(false);
     toast(fallite
       ? { title: fallite === urls.length ? 'Slide non scaricate' : `${urls.length - fallite} slide su ${urls.length} scaricate`, description: 'Riprova tra poco: il link delle slide dura un\'ora.', variant: 'destructive' }
@@ -516,10 +507,12 @@ const ArchivePage: React.FC = () => {
           <DialogHeader>
             <DialogTitle>{aperto?.title}</DialogTitle>
           </DialogHeader>
+          {/* Copioni: un solo semaforo, quello del copione, col brand attivo
+              (prima ce n'erano due e il primo era senza brand). */}
           {aperto?.copione
-            ? <CopioneView copione={aperto.copione} />
+            ? <CopioneView copione={aperto.copione} brand={activeBrand as React.ComponentProps<typeof CopioneView>['brand']} brandId={activeBrandId} />
             : <div style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{aperto?.text}</div>}
-          {aperto && (
+          {aperto && !aperto.copione && (
             <SemaforoPannello righe={righeDi(aperto.text, aperto.kind === 'recensioni')()} testo={aperto.text} brandId={activeBrandId} compatto />
           )}
         </DialogContent>

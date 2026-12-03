@@ -140,7 +140,7 @@ Per le altre funzioni che usano `_shared/gemini.ts` (`course-advice`, `expand-to
 
 Come funziona la coda:
 
-- Passano dalla coda le otto funzioni lunghe: `generate-stories`, `generate-content`, `generate-carousel-slides`, `generate-carousel-images`, `generate-reel-script`, `duplica-video`, `find-trends`, `analyze-competitors`. L'etichettatura delle foto (`action: 'etichetta'`) resta fuori, perché dura pochi secondi.
+- Passano dalla coda le nove funzioni lunghe: `generate-stories`, `generate-content`, `generate-carousel-slides`, `generate-carousel-images`, `generate-reel-script`, `duplica-video`, `find-trends`, `analyze-competitors` e, dal 03/12/2026, `expand-topic` (le idee dei post chiesti insieme). L'etichettatura delle foto (`action: 'etichetta'`) resta fuori, perché dura pochi secondi.
 - Parte una generazione alla volta. Le altre aspettano in ordine di arrivo, con l'avviso «In coda: parte appena finisce quella in corso», che dice anche cosa c'è adesso e cosa dopo. L'avviso si chiude da solo quando la generazione parte.
 - Le chiamate della stessa generazione partono insieme: le varianti dei post, gli angoli e i copioni dei reel, i blocchi e le foto delle storie. Il tetto è di 6 chiamate lunghe insieme.
 - Dopo l'ultima chiamata, il posto resta alla stessa generazione per 1,5 s. Così il passo successivo non perde il turno. In quella pausa l'avviso non compare.
@@ -150,12 +150,12 @@ Come funziona la coda:
 Agganci fatti:
 
 - **Storie**: `invocaConTempo` in `src/lib/storieChiamate.ts`. Tutte le chiamate lunghe delle storie sono una generazione sola.
-- **Hook**: `useContentGeneration`, `useCarouselPreview`, `useCarouselSlides`, `useNb2Carousel`, `useReelScript`, `useTrends`, `useCompetitorAnalysis`.
+- **Hook**: `useContentGeneration`, `useCarouselPreview`, `useCarouselSlides`, `useNb2Carousel`, `useReelScript`, `useTrends`, `useCompetitorAnalysis`. In `useContentGeneration` anche le idee dei post (`expand-topic`) passano dalla coda, nello stesso gruppo delle varianti e col loro tempo massimo di 60 s (`IDEE_MAX_MS`), che parte quando la chiamata parte davvero: prima partivano fuori dalla coda (revisione dei revisori, 03/12/2026).
+- **Componenti**: `ImageEditor.tsx` (`generate-carousel-images`), `carousel/CreaSlideButton.tsx` e `carousel/ProducedCarouselsList.tsx` (`generate-carousel-slides`) chiamano con `invocaFunzione` (commit 26668c6).
 - **Servizi**: `services/virali.ts` (duplica-video), `services/intelligentCopyService.ts`, `services/copy/generator.ts`.
 
 Limiti noti:
 
-- **Componenti esclusi.** Tre componenti chiamano ancora le funzioni da soli: `ImageEditor.tsx`, `ProducedCarouselsList.tsx`, `CreaSlideButton.tsx`. Per questo lavoro non si potevano toccare i componenti. Da agganciare in un passo successivo, con `invocaFunzione`.
 - **Una scheda sola.** La coda vale per una scheda. Due schede aperte sono due code.
 - **Lavori in background.** La produzione dei caroselli a template risponde subito e poi lavora sul server. La coda del sito conta la chiamata, non il lavoro che continua dopo.
 - **Ricerca delle foto delle storie.** Ha un suo tempo massimo, che conta da quando viene chiesta. Se resta in coda dietro una generazione di un'altra pagina, può scadere e la storia resta senza foto, come quando la ricerca va oltre il tempo.
@@ -173,6 +173,22 @@ Lo script `scripts/prova-di-carico.mjs` lancia N generazioni insieme contro una 
 ```bash
 node scripts/prova-di-carico.mjs --a-secco --funzione generate-content --quante 6 --brand <id-brand-di-prova>
 ```
+
+30 storie insieme: il corpo di serie di `generate-stories` chiede 6 storie a chiamata, quindi `--quante 5` fa 30 storie.
+
+```bash
+node scripts/prova-di-carico.mjs --a-secco --funzione generate-stories --quante 5
+```
+
+Cosa scrive nel database ogni funzione col corpo di serie (il piano a secco lo stampa):
+
+| Funzione | Cosa scrive |
+|---|---|
+| `generate-content` | storico delle generazioni, contatore dei limiti, una riga in `produced_carousels` per post con le slide su storage. **Non** salva nei contenuti né in Archivio: il corpo di serie non passa `archivia`, che manda solo la pagina Post. |
+| `generate-stories` | solo il contatore dei limiti. |
+| `generate-reel-script` | storico delle generazioni e contatore dei limiti. |
+| `generate-carousel-images` | immagini su storage, `carousel_image_logs` e contatore dei limiti. |
+| `find-trends` | solo il contatore dei limiti. |
 
 Opzioni:
 

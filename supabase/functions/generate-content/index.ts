@@ -18,7 +18,7 @@ import {
 import {
   eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
   REGOLA_AFFERMAZIONI, ultimiContenuti, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
-  conDateSullImmagine, conGiorniGiusti, copertinaSenzaPromesse, senzaFormule, regolaFarmaci, captionConFraseMedico, testoDaArchiviare,
+  regolaFarmaci, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, minacceDaPrenotazione,
 } from "../_shared/brand/postCaroselli.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import { messaggioLimite } from "../_shared/messaggiAccesso.ts";
@@ -61,22 +61,8 @@ function testoDi(c: any): string {
   ].join("\n");
 }
 
-/** Applica una trasformazione a ogni testo del contenuto (slide e caption). */
-function suOgniTesto(c: any, f: (t: string) => string): any {
-  return {
-    ...c,
-    slides: (Array.isArray(c?.slides) ? c.slides : []).map((s: any) => {
-      const out = { ...s };
-      for (const k of CAMPI_TESTO) if (typeof out[k] === "string") out[k] = f(out[k]);
-      return out;
-    }),
-    caption_instagram: typeof c?.caption_instagram === "string" ? f(c.caption_instagram) : c?.caption_instagram,
-    titolo_carosello: typeof c?.titolo_carosello === "string" ? f(c.titolo_carosello) : c?.titolo_carosello,
-  };
-}
-
 /** Il copy nella forma salvata in produced_carousels (come caroselloDaRisposta nel sito). */
-function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[]) {
+function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[], correzioni: string[] = []) {
   const slides = Array.isArray(raw?.slides) ? raw.slides : [];
   return {
     titolo_carosello: raw?.titolo_carosello || titoloRiserva,
@@ -96,6 +82,8 @@ function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[]) {
     caption_instagram: raw?.caption_instagram || "",
     hashtag_suggeriti: Array.isArray(raw?.hashtag_suggeriti) ? raw.hashtag_suggeriti : [],
     da_rivedere: daRivedere,
+    // Le correzioni fatte dal server dopo la stesura, dette a chi pubblica.
+    correzioni,
   };
 }
 
@@ -107,7 +95,7 @@ function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[]) {
  * risponde subito (202) e disegna in background: la pagina legge lo stato
  * dalla riga. null se non è partita: il sito offre «Genera le slide».
  */
-async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType<typeof copiaCarosello>): Promise<string | null> {
+async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType<typeof copiaCarosello>, variante = 0): Promise<string | null> {
   const url = Deno.env.get("SUPABASE_URL");
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
   if (!url || !anon || !brand?.id) return null;
@@ -127,6 +115,9 @@ async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType
         },
         copy: copia,
         title: copia.titolo_carosello,
+        // La posizione fra i post chiesti insieme: due post dello stesso giro
+        // non prendono la stessa foto di copertina (revisione v5).
+        variante,
       }),
       signal: AbortSignal.timeout(20_000),
     });
@@ -217,6 +208,8 @@ serve(async (req) => {
       // Solo la pagina Post lo manda: il server salva il post nei contenuti.
       // Gli altri chiamanti (rigenera una slide, servizi di copy) no.
       archivia,
+      // La posizione del post fra quelli chiesti insieme (0, 1, 2, 3).
+      variante,
     } = await req.json();
 
     if (!topic || typeof topic !== "string" || topic.trim().length < 2) {
@@ -564,7 +557,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       const t = testoDi(c);
       const out: string[] = [];
       if (metodo.sanitario) {
-        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t), ...formuleDaVenditore(t)]) {
+        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t), ...formuleDaVenditore(t), ...minacceDaPrenotazione(t)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }
@@ -639,29 +632,25 @@ Riscrivi il JSON completo, stessa struttura.`;
 
     // Persona «io»: quello che resta al plurale nelle forme fisse
     // («Chiamaci», «il nostro studio») si porta al singolare qui.
-    if (personaIo && !fornitore) parsed = suOgniTesto(parsed, alSingolare);
+    // Ogni correzione fatta qui si dice a chi pubblica (revisione v5: «quando
+    // corregge lo dice sempre»).
+    const correzioni: string[] = [];
+    if (personaIo && !fornitore) {
+      const prima = parsed;
+      parsed = suOgniTesto(parsed, alSingolare);
+      correzioni.push(...correzioniPersona(prima, parsed));
+    }
     // Una sola CTA, la stessa nella slide finale e nella caption.
     parsed = unaSolaCta(parsed, ctaFinale, !avviso);
 
     // Revisione v5: quello che non deve uscire mai si sistema qui, dopo la
-    // riscrittura, invece di sperare che il modello lo abbia corretto.
-    // Formule da venditore («Il segreto è…», «recupero vero»).
-    if (metodo.sanitario) parsed = suOgniTesto(parsed, senzaFormule);
-    // Copertina senza promesse («Risolvi il dolore al collo o lo nascondi?»).
-    const copertinaTolta = (() => {
-      const r = copertinaSenzaPromesse(parsed, metodo.sanitario);
-      parsed = r.copia;
-      return r.tolta;
-    })();
-    // Avviso: giorno della settimana giusto e date sull'immagine.
-    if (avviso) {
-      parsed = suOgniTesto(parsed, (t: string) => conGiorniGiusti(t, oggi));
-      parsed = conDateSullImmagine(parsed, tema);
-    }
-    // Farmaci e presidi: la frase fissa del medico nella caption.
-    if (metodo.sanitario && typeof parsed.caption_instagram === "string") {
-      parsed.caption_instagram = captionConFraseMedico(parsed.caption_instagram, `${tema}\n${testoDi(parsed)}`);
-    }
+    // riscrittura, invece di sperare che il modello lo abbia corretto:
+    // formule da venditore, copertina senza promesse né confronti (scritta
+    // dal tema se il brief non ne ha una pulita), giorno della settimana e
+    // date sull'immagine (avviso), frase del medico (farmaci e presidi).
+    const rifinito = rifinisci(parsed, { sanitario: metodo.sanitario, avviso, tema, oggi });
+    parsed = rifinito.copia;
+    correzioni.push(...rifinito.correzioni.filter((x) => !correzioni.includes(x)));
 
     // Hashtag dallo stesso filtro dei testi: «postura» fra le cose da non dire
     // rientrava come #postura (note revisione v4).
@@ -687,11 +676,16 @@ Riscrivi il JSON completo, stessa struttura.`;
       richiesta: tema,
       fattiStudio,
     });
-    if (copertinaTolta) avvisi.push(`Copertina cambiata: «${copertinaTolta}» prometteva un risultato, ho messo un'alternativa del brief.`);
+    // Minacce per far prenotare: regola del modulo Post, il nucleo del
+    // semaforo non la conosce (la pagina la mostra nella stessa riga).
+    if (metodo.sanitario) {
+      for (const v of minacceDaPrenotazione(testoFinale)) avvisi.push(`Promesse e promozioni: ${v.perche} «${v.frase}»${v.proposta ? ` → ${v.proposta}` : ""}`);
+    }
     if (personaIo && !fornitore) {
       for (const f of pluraleConIo(testoFinale).slice(0, 3)) avvisi.push(`Persona: hai scelto «io» ma qui c'è il plurale «${f}» → riscrivila al singolare.`);
     }
-    if (hashtag.tolti.length > 0) avvisi.push(`Hashtag tolti: ${hashtag.tolti.map((h) => "#" + h.replace(/^#+/, "")).join(", ")} (promettono, promuovono o li hai fra le cose da non dire).`);
+    const notaHashtag = avvisoHashtagTolti(hashtag.tolti);
+    if (notaHashtag) avvisi.push(notaHashtag);
     // Tema chiesto come offerta: il testo è la versione informativa, ma chi
     // pubblica lo deve sapere.
     if (metodo.sanitario && promozioniSanitarie(tema).length > 0) {
@@ -703,6 +697,7 @@ Riscrivi il JSON completo, stessa struttura.`;
       avviso_di_servizio: avviso,
       cta: ctaFinale.bottone,
       riscritto,
+      correzioni,
       voti: giudizio?.voti ?? null,
       problemi_prima_versione: problemi,
       problemi_rimasti: meccanici,
@@ -743,9 +738,9 @@ Riscrivi il JSON completo, stessa struttura.`;
 
     // Slide subito in produzione sul server, per ogni variante: continuano
     // anche se chi le ha chieste chiude la pagina.
-    const copia = copiaCarosello(parsed, topic.trim().slice(0, 80), avvisi);
+    const copia = copiaCarosello(parsed, topic.trim().slice(0, 80), avvisi, correzioni);
     const carouselId = resolvedUserId && brandData && authHeader
-      ? await avviaProduzione(authHeader, brandData, copia)
+      ? await avviaProduzione(authHeader, brandData, copia, Math.max(0, Math.floor(Number(variante) || 0)))
       : null;
 
     // Il post nei contenuti salvati e in Archivio, anche a pagina chiusa.
@@ -770,6 +765,8 @@ Riscrivi il JSON completo, stessa struttura.`;
       ...parsed,
       qualita,
       da_rivedere: avvisi,
+      // Le correzioni fatte dal server, una frase breve ciascuna.
+      correzioni,
       content: parsed.caption_instagram || "",
       carouselId,
       contentId,

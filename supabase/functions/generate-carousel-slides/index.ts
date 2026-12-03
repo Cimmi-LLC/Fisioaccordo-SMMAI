@@ -382,7 +382,7 @@ async function disegnaSlideLayout(
       }
       if (!foto) {
         const { data: riga } = await supabase.from("produced_carousels").select("title, copy, created_at").eq("id", rowId).maybeSingle();
-        const copia = ((riga as { copy?: unknown } | null)?.copy || {}) as { titolo_carosello?: string; slides?: Array<Record<string, unknown>> };
+        const copia = ((riga as { copy?: unknown } | null)?.copy || {}) as { titolo_carosello?: string; slides?: Array<Record<string, unknown>>; variante?: unknown };
         const copertina = Array.isArray(copia.slides) ? copia.slides[0] || {} : {};
         const kw = Array.isArray(copertina.keywords_stock) ? (copertina.keywords_stock as unknown[]).map(String).join(" ") : "";
         const parole = paroleDelTema(
@@ -397,7 +397,10 @@ async function disegnaSlideLayout(
         let rif: (typeof inTema)[number] | null;
         if (slide.role === "cover" || slide.role === "cta") {
           recenti = await copertineRecenti(supabase, brandId, rowId, (riga as { created_at?: string } | null)?.created_at ?? null);
-          const scelta = fotoCopertinaEChiusura(inTema, recenti);
+          // I post chiesti insieme partono insieme: nessuno vede la copertina
+          // dell'altro fra le recenti, quindi ognuno prende la foto libera al
+          // posto della sua variante (revisione v5: stessa foto su due post).
+          const scelta = fotoCopertinaEChiusura(inTema, recenti, Number(copia.variante) || 0);
           rif = slide.role === "cover" ? scelta.copertina : scelta.chiusura;
         } else {
           rif = inTema[postoFoto(slide.role)] ?? null;
@@ -725,6 +728,9 @@ serve(async (req) => {
     // ─── GENERATE: riga persistente + 202 + produzione in background ───
     const copy = (body.copy ?? null) as Record<string, unknown> | null;
     const title = String(body.title || copy?.titolo_carosello || "Carosello");
+    // La posizione fra i post chiesti insieme (0-3), salvata nel copy: la
+    // legge la scelta della foto di copertina, anche alla ripresa.
+    const variante = Math.min(9, Math.max(0, Math.floor(Number(body.variante ?? copy?.variante) || 0)));
 
     const initialSlides: SlideRecord[] = slides.map((s) => ({
       ...s, path: null, error: null, status: "pending",
@@ -736,7 +742,7 @@ serve(async (req) => {
         user_id: userId,
         brand_id: brandId,
         title,
-        copy: copy ?? {},
+        copy: { ...(copy ?? {}), variante },
         slides: initialSlides,
         storage_bucket: OUTPUT_BUCKET,
         format,

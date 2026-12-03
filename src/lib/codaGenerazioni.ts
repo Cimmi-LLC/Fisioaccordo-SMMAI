@@ -35,6 +35,9 @@ export const MESSAGGIO_IN_CODA = 'In coda: parte appena finisce quella in corso'
 export const FUNZIONI_LUNGHE: Readonly<Record<string, string>> = {
   'generate-stories': 'Storie',
   'generate-content': 'Post',
+  // Le idee dei post chiesti insieme: passo della stessa generazione dei post
+  // (revisione v5, «expand-topic fuori dalla coda»).
+  'expand-topic': 'Idee per i post',
   'generate-carousel-slides': 'Carosello',
   'generate-carousel-images': 'Immagini',
   'generate-reel-script': 'Copione del reel',

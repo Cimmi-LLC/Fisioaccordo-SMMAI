@@ -26,6 +26,9 @@ import { SemaforoPannello, useControlloSemaforo } from '@/components/semaforo/Se
 import { semaforoDelBrand } from '@/lib/semaforoBrand';
 import { vociFoto, type ContenutoPrecedente, type Voce } from '@/lib/brand/semaforo';
 import { riportaModifica } from '@/lib/carouselText';
+import { conMinacce } from '@/lib/brand/postCaroselli';
+import { brandSanitario } from '@/lib/semaforoBrand';
+import { scaricaInFila } from '@/lib/scaricaSlide';
 import { messaggioErrore } from '@/lib/errors';
 
 type Modifica = { title?: string; body?: string };
@@ -120,11 +123,17 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
   }), [tema, ultimi, carousel.titolo_carosello, carousel.cta_finale, modifiche, copertina, slides, temaFoto]);
   const parti = useMemo(() => partiDelCarosello(slides, caption, modifiche), [slides, caption, modifiche]);
   const testoAttuale = useMemo(() => parti.map((p) => p.testo).join('\n\n'), [parti]);
-  const righe = useMemo(() => semaforoDelBrand(testoAttuale, activeBrand, extra), [testoAttuale, activeBrand, extra]);
-  const righeImmagini = useCallback(
-    () => semaforoDelBrand(partiDelCarosello(slides, caption).map((p) => p.testo).join('\n\n'), activeBrand, extra),
-    [slides, caption, activeBrand, extra],
+  // Le minacce per far prenotare sono una regola del modulo Post
+  // (postCaroselli), aggiunta alla riga «Promesse e promozioni».
+  const sanitario = brandSanitario(activeBrand);
+  const righe = useMemo(
+    () => conMinacce(semaforoDelBrand(testoAttuale, activeBrand, extra), testoAttuale, sanitario),
+    [testoAttuale, activeBrand, extra, sanitario],
   );
+  const righeImmagini = useCallback(() => {
+    const t = partiDelCarosello(slides, caption).map((p) => p.testo).join('\n\n');
+    return conMinacce(semaforoDelBrand(t, activeBrand, extra), t, sanitario);
+  }, [slides, caption, activeBrand, extra, sanitario]);
   const inSospeso = Object.entries(modifiche).filter(([i, m]) => {
     const s = slides.find((x) => x.index === Number(i));
     return s && ((m.title !== undefined && m.title !== s.title) || (m.body !== undefined && m.body !== s.body));
@@ -154,12 +163,15 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
     }
   };
 
-  const downloadSlide = (s: Nb2Slide) => {
-    if (!s.imageUrl) return;
-    const a = document.createElement('a');
-    a.href = s.imageUrl;
-    a.download = `slide-${s.index + 1}.png`;
-    a.click();
+  /**
+   * Scarica le slide pronte una alla volta, con una piccola pausa (più clic
+   * di fila e il browser blocca gli scarichi dopo il primo), con l'estensione
+   * del tipo vero del file.
+   */
+  const scaricaTutte = async () => {
+    const pronte = slides.filter((s) => !!s.imageUrl);
+    const { fallite } = await scaricaInFila(pronte.map((s) => s.imageUrl as string), (i, est) => `slide-${pronte[i].index + 1}.${est}`);
+    if (fallite) toast({ title: fallite === pronte.length ? 'Slide non scaricate' : `${pronte.length - fallite} slide su ${pronte.length} scaricate`, description: 'Riprova tra poco.', variant: 'destructive' });
   };
 
   /** Compone il logo reale su ogni slide e la carica: ritorna {bucket, paths}. */
@@ -388,7 +400,7 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
         {/* Azioni */}
         <div className="flex gap-2 mt-5">
           <button
-            onClick={() => controlla('scaricare', righeImmagini, () => slides.forEach(downloadSlide))}
+            onClick={() => controlla('scaricare', righeImmagini, () => { void scaricaTutte(); })}
             disabled={producing}
             className="flex-1 flex items-center justify-center gap-2 text-[12px] font-bold py-3 rounded-xl"
             style={{ border: '1px solid var(--line)', backgroundColor: 'transparent', color: 'var(--ink2)', cursor: 'pointer' }}

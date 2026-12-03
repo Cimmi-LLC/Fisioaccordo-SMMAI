@@ -4,6 +4,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from "@/hooks/use-toast";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
+import { messaggioErrore } from "@/lib/errors";
+import { immaginiPronte } from "@/lib/carouselText";
 
 interface CarouselSlide {
   type: string;
@@ -158,13 +160,12 @@ export const useCarouselSlides = (formData: FormData, user: any, basePhoto: stri
         if (successCount === 0) {
           toast({ title: "Immagini non generate", description: "Riprova tra qualche secondo", variant: "destructive" });
         } else if (successCount < totalCount) {
-          toast({ title: `${successCount} immagini su ${totalCount} pronte`, description: "Alcune immagini non sono arrivate: usa «Rigenera immagini» per riprovare." });
+          toast({ title: immaginiPronte(successCount, totalCount), description: "Alcune immagini non sono arrivate: usa «Rigenera immagini» per riprovare." });
         }
       }
     } catch (err) {
       console.error('Error generating images:', err);
-      const { extractErrorMessage } = await import('@/lib/errors');
-      toast({ title: "Errore generazione immagini", description: extractErrorMessage(err), variant: "destructive" });
+      toast({ title: "Immagini non generate", description: messaggioErrore(err, "Le immagini non sono arrivate. Riprova tra poco."), variant: "destructive" });
     } finally {
       setIsGeneratingImages(false);
     }

@@ -10,7 +10,10 @@
 // supabase/functions/_shared/brand/postCaroselli.ts (vedi mirrorSync.test).
 
 import { claimSanitari } from './metodoCopy.ts';
-import { alSingolare, applicaVoce, calendarioPerPrompt, formuleDaVenditore, giorniSbagliati, promozioniSanitarie, toccaFarmaci, FRASE_MEDICO_FARMACI, type ContenutoPrecedente } from './semaforo.ts';
+import {
+  alSingolare, applicaVoce, calendarioPerPrompt, farmaciSenzaMedico, formuleDaVenditore, giorniSbagliati, promozioniSanitarie, toccaFarmaci,
+  FRASE_MEDICO_FARMACI, type ContenutoPrecedente, type RigaSemaforo, type Voce,
+} from './semaforo.ts';
 
 function senzaAccenti(s: string): string {
   return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it');
@@ -577,6 +580,69 @@ export function senzaFormule(testo: string): string {
   return t;
 }
 
+/** Le formule che senzaFormule toglierebbe, con quello che mette al loro posto. */
+export function formuleSciolteIn(testo: string): Array<{ da: string; a: string }> {
+  const t = String(testo || '');
+  const out: Array<{ da: string; a: string }> = [];
+  for (const [re, con] of FORMULE_SCIOLTE) {
+    const una = new RegExp(re.source, re.flags.replace('g', ''));
+    for (const m of t.matchAll(re)) out.push({ da: m[0].trim(), a: m[0].replace(una, con).trim() });
+  }
+  return out;
+}
+
+// ── Minacce per far prenotare (revisione v5, sezione 2, carosello sui
+// farmaci: «Senza una valutazione nel mio studio, il problema meccanico
+// rimane lì»). Regola del modulo Post: il nucleo del semaforo non la conosce,
+// la aggiungono qui server e pagina. ──
+
+const PRESTAZIONI_MINACCIA = String.raw`(?:valutazion\p{L}*|visit[ae]|trattament\p{L}*|percors\p{L}*|terapi[ae]|sedut[ae]|controll[oi]|intervent\p{L}*)`;
+const ESITO_NEGATIVO = String.raw`(?:rimane|rimangono|rimarr\p{L}*|resta|restano|rester\p{L}*|torna|tornano|torner\p{L}*|ritorna|peggior\p{L}*|si\s+cronicizz\p{L}*|cronicizz\p{L}*|si\s+aggrav\p{L}*|non\s+(?:passa|passer\p{L}*|se\s+ne\s+va|se\s+ne\s+andr\p{L}*|guarisc\p{L}*|migliora|si\s+risolve))`;
+const MINACCE = new RegExp(
+  String.raw`\bsenza\s+(?:(?:una|un|la|il|lo|le|i|gli)\s+)?(?:\p{L}+\s+)?${PRESTAZIONI_MINACCIA}(?![\p{L}])[^.!?\n]{0,80}?\b${ESITO_NEGATIVO}` +
+  String.raw`|\bse\s+non\s+(?:vieni|prenoti|ti\s+fai\s+(?:vedere|visitare|valutare|seguire)|intervieni|fai\s+(?:una|la|il|un)\s+${PRESTAZIONI_MINACCIA})(?![\p{L}])[^.!?\n]{0,80}?\b(?:${ESITO_NEGATIVO}|rischi\p{L}*)` +
+  String.raw`|\bprima\s+che\s+(?:sia\s+troppo\s+tardi|(?:il\s+(?:dolore|problema)\s+)?(?:peggiori|diventi\s+cronic\p{L}*|si\s+cronicizzi))`,
+  'iu',
+);
+
+/**
+ * Frasi che fanno paura per far prenotare: cosa succede se non vieni in
+ * studio. Un sanitario spiega a cosa serve la visita; la minaccia è un
+ * elemento suggestivo che la pubblicità sanitaria non ha.
+ */
+export function minacceDaPrenotazione(testo: string): Voce[] {
+  const voci: Voce[] = [];
+  const viste = new Set<string>();
+  for (const f of frasiDi(testo)) {
+    if (!MINACCE.test(f)) continue;
+    const frase = f.trim();
+    if (viste.has(frase)) continue;
+    viste.add(frase);
+    voci.push({
+      tipo: 'promessa',
+      frase,
+      perche: 'Fa paura per far prenotare: un sanitario spiega a cosa serve la visita, non cosa succede se non la fai.',
+      proposta: 'Dillo come informazione, per esempio: «Una valutazione serve a capire da dove nasce il problema.»',
+    });
+  }
+  return voci;
+}
+
+/**
+ * Il semaforo del modulo Post: le righe del nucleo più le minacce per far
+ * prenotare nella riga «Promesse e promozioni».
+ */
+export function conMinacce(righe: RigaSemaforo[], testo: string, sanitario: boolean): RigaSemaforo[] {
+  if (!sanitario) return righe;
+  const voci = minacceDaPrenotazione(testo);
+  if (voci.length === 0) return righe;
+  return righe.map((r) => {
+    if (r.id !== 'promesse') return r;
+    const nuove = voci.filter((v) => !r.voci.some((x) => x.frase === v.frase && x.perche === v.perche));
+    return nuove.length ? { ...r, verde: false, voci: [...r.voci, ...nuove] } : r;
+  });
+}
+
 function promette(t: string, sanitario: boolean): boolean {
   if (!t.trim()) return false;
   if (sanitario && (claimSanitari(t).length > 0 || promozioniSanitarie(t).length > 0)) return true;
@@ -584,30 +650,99 @@ function promette(t: string, sanitario: boolean): boolean {
 }
 
 /**
+ * Confronto fra farmaco e fisioterapia («Pillola o fisioterapia: cosa
+ * scegli?», «Risolvi il dolore o lo nascondi?»), chiesto al nucleo
+ * (farmaciSenzaMedico). La frase del medico in fondo toglie la voce «parla di
+ * farmaci senza il medico»: resta solo il confronto.
+ */
+export function confrontoFarmaci(testo: string): Voce[] {
+  const t = String(testo || '').trim();
+  return t ? farmaciSenzaMedico(`${t}\n${FRASE_MEDICO_FARMACI}`) : [];
+}
+
+/** Perché una copertina va cambiata, in poche parole; vuota se va bene. */
+export function motivoCopertina(titolo: unknown, sanitario: boolean): string {
+  const t = String(titolo ?? '');
+  if (!t.trim()) return '';
+  if (sanitario && claimSanitari(t).length > 0) return 'prometteva un risultato';
+  if (sanitario && confrontoFarmaci(t).length > 0) return 'metteva a confronto farmaco e fisioterapia';
+  if (sanitario && promozioniSanitarie(t).length > 0) return 'era una promozione';
+  if (sanitario && minacceDaPrenotazione(t).length > 0) return 'faceva paura per far prenotare';
+  if (formuleDaVenditore(t).length > 0) return 'era una formula da venditore';
+  return '';
+}
+
+/** La copertina va cambiata: promessa, promozione, formula da venditore, confronto farmaco/fisioterapia o minaccia. */
+export function copertinaDaCambiare(titolo: unknown, sanitario: boolean): boolean {
+  return motivoCopertina(titolo, sanitario) !== '';
+}
+
+const SEGUITO_COPERTINA = "cosa c'è da sapere";
+const DOMANDA = /^(?:perch[eé]|come|quando|cosa|che\s+cosa|quale|quali|quanto|quanti|quante|dove|chi|che|davvero)(?![\p{L}])/iu;
+
+/** La prima parte di un titolo, fino ai due punti o alla domanda: «Dolore acuto al collo: farmaci o…» → «Dolore acuto al collo». */
+function testaDi(t: unknown): string {
+  const s = String(t ?? '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  return (s.split(/\s*[:?!.;\n–—]\s*/u)[0] || '').replace(/[\s,]+$/u, '').trim();
+}
+
+/**
+ * Una copertina senza promesse né confronti, scritta dal tema quando il brief
+ * non ne ha una pulita che stia nella misura (revisione v5, bloccante: con
+ * «Dolore acuto al collo: farmaci o valutazione fisioterapica?», 59
+ * caratteri, restava «Risolvi il dolore al collo o lo nascondi?»). Prima la
+ * prima parte del tema («Dolore acuto al collo: cosa c'è da sapere»), poi la
+ * parte del corpo o il tema noto («Collo: cosa c'è da sapere»), infine
+ * «Cosa c'è da sapere»; mai una promessa.
+ */
+export function copertinaDalTema(sanitario: boolean, ...testi: Array<string | null | undefined>): string {
+  const candidati = testi.map(testaDi).filter((t) => t && !DOMANDA.test(t));
+  // Poi solo una parte del corpo o un tema noto («collo»), mai una parola
+  // qualsiasi del titolo («Elimina: cosa c'è da sapere»).
+  const parola = testi.flatMap((t) => paroleDi(String(t || ''))).map(temaDi).find(Boolean);
+  if (parola) candidati.push(parola.toLocaleLowerCase('it'));
+  for (const c of candidati) {
+    const nuova = `${maiuscola(c)}: ${SEGUITO_COPERTINA}`;
+    if (!copertinaTroppoLunga(nuova) && !copertinaDaCambiare(nuova, sanitario)) return nuova;
+  }
+  return maiuscola(SEGUITO_COPERTINA);
+}
+
+export type FonteCopertina = 'brief' | 'titolo' | 'tema';
+
+/**
  * La copertina non promette (revisione v5: «Risolvi il dolore al collo o lo
- * nascondi?», la frase che un Ordine legge per prima). Se la copertina scelta
- * ha una promessa, una promozione o una formula da venditore, si prende la
- * prima copertina alternativa del brief che non ne ha e sta nella misura; se
- * non ce n'è, il titolo del carosello pulito. Restituisce la copia e, se ha
- * cambiato, la copertina tolta.
+ * nascondi?», la frase che un Ordine legge per prima) e non mette a confronto
+ * farmaco e fisioterapia. Se la copertina scelta ha una promessa, una
+ * promozione, una formula da venditore, un confronto o una minaccia, si
+ * prende la prima copertina alternativa del brief pulita che sta nella
+ * misura; poi il titolo del carosello pulito; se non c'è nemmeno quello, una
+ * copertina scritta dal tema (`tema`, la richiesta dello studio). La
+ * copertina non esce MAI con una promessa. Restituisce la copia e, se ha
+ * cambiato, la copertina tolta, quella messa e da dove viene.
  */
 export function copertinaSenzaPromesse<T extends { slides?: SlideCopia[]; titolo_carosello?: unknown; hook_principale?: unknown; brief?: unknown }>(
   c: T,
   sanitario: boolean,
-): { copia: T; tolta: string | null } {
-  if (!Array.isArray(c.slides) || c.slides.length === 0) return { copia: c, tolta: null };
+  tema = '',
+): { copia: T; tolta: string | null; messa: string | null; fonte: FonteCopertina | null } {
+  const niente = { copia: c, tolta: null, messa: null, fonte: null };
+  if (!Array.isArray(c.slides) || c.slides.length === 0) return niente;
   const s0 = c.slides[0];
   const campo: 'hook' | 'titolo' = typeof s0.hook === 'string' && s0.hook.trim() ? 'hook' : 'titolo';
   const attuale = typeof s0[campo] === 'string' ? String(s0[campo]) : '';
-  if (!promette(attuale, sanitario)) return { copia: c, tolta: null };
+  if (!copertinaDaCambiare(attuale, sanitario)) return niente;
+  const pulita = (x: string) => !!x && !copertinaDaCambiare(x, sanitario) && !copertinaTroppoLunga(x);
   const brief = (c.brief && typeof c.brief === 'object' ? c.brief : {}) as { copertine_alternative?: unknown };
   const alternative = (Array.isArray(brief.copertine_alternative) ? brief.copertine_alternative : []).map((x) => (typeof x === 'string' ? x.trim() : ''));
-  const candidati = [...alternative, typeof c.titolo_carosello === 'string' ? c.titolo_carosello.trim() : ''];
-  const nuova = candidati.find((x) => x && !promette(x, sanitario) && !copertinaTroppoLunga(x));
-  if (!nuova) return { copia: c, tolta: null };
+  const titolo = typeof c.titolo_carosello === 'string' ? c.titolo_carosello.trim() : '';
+  const dalBrief = alternative.find(pulita);
+  const [nuova, fonte]: [string, FonteCopertina] = dalBrief
+    ? [dalBrief, 'brief']
+    : pulita(titolo) ? [titolo, 'titolo'] : [copertinaDalTema(sanitario, tema, titolo, attuale), 'tema'];
   const slides = [{ ...s0, [campo]: nuova }, ...c.slides.slice(1)];
   const hook = typeof c.hook_principale === 'string' && c.hook_principale.trim() === attuale.trim() ? nuova : c.hook_principale;
-  return { copia: { ...c, slides, hook_principale: hook }, tolta: attuale };
+  return { copia: { ...c, slides, hook_principale: hook }, tolta: attuale, messa: nuova, fonte };
 }
 
 /**
@@ -650,15 +785,26 @@ export function chiaveFoto(f: { path?: unknown; url?: unknown } | null | undefin
  * di copertina degli ultimi due contenuti; se in tema c'è una foto sola, la
  * copertina va senza foto. La chiusura prende un'altra foto in tema, mai la
  * stessa della copertina.
+ *
+ * `variante`: la posizione del post fra quelli chiesti insieme (0, 1, 2, 3).
+ * Le varianti partono insieme e nessuna vede la copertina dell'altra fra le
+ * recenti: ognuna prende la foto libera al suo posto, così due post dello
+ * stesso giro non hanno la stessa copertina. Se le foto libere finiscono, la
+ * copertina va senza foto invece di ripeterne una.
  */
 export function fotoCopertinaEChiusura<T extends { path?: unknown; url?: unknown }>(
   inTema: T[],
   copertineRecenti: Array<string | null | undefined>,
+  variante = 0,
 ): { copertina: T | null; chiusura: T | null } {
   const lista = Array.isArray(inTema) ? inTema : [];
+  if (lista.length < 2) return { copertina: null, chiusura: null };
+  const n = Math.max(0, Math.floor(Number(variante) || 0));
   const recenti = new Set(copertineRecenti.slice(0, 2).filter((x): x is string => !!x));
-  const copertina = lista.length >= 2 ? lista.find((f) => !recenti.has(chiaveFoto(f) || '')) ?? null : null;
-  const chiusura = lista.length >= 2 ? lista.find((f) => f !== copertina) ?? null : null;
+  const libere = lista.filter((f) => !recenti.has(chiaveFoto(f) || ''));
+  const copertina = libere[n] ?? null;
+  const altre = lista.filter((f) => f !== copertina);
+  const chiusura = altre.length ? altre[n % altre.length] : null;
   return { copertina, chiusura };
 }
 
@@ -671,9 +817,12 @@ type CopiaDaSalvare = {
   hashtag_suggeriti?: unknown;
 };
 
+/** Etichetta della didascalia nel testo salvato (prima era «Caption», in inglese). */
+export const ETICHETTA_DIDASCALIA = 'Didascalia';
+
 /**
  * Lo stesso testo che la pagina salva nei contenuti (testoCarosello in
- * src/lib/carouselText.ts): titolo, «Slide N» con le sue righe, «Caption».
+ * src/lib/carouselText.ts): titolo, «Slide N» con le sue righe, «Didascalia».
  * Serve al server per salvare in Archivio anche i post finiti a pagina chiusa
  * (revisione v5), e a «Crea le slide» per rileggerlo.
  */
@@ -691,6 +840,185 @@ export function testoDaArchiviare(c: CopiaDaSalvare): string {
   const captionPulita = corpo.slice(0, fine).join('\n').trimEnd();
   const hashtag = [...new Set((Array.isArray(c.hashtag_suggeriti) ? c.hashtag_suggeriti : []).map((h) => String(h ?? '').trim().replace(/^#/, '')).filter(Boolean).map((h) => '#' + h))];
   const caption = hashtag.length ? [captionPulita, hashtag.join(' ')].filter(Boolean).join('\n\n') : captionPulita;
-  if (caption) parti.push(`Caption\n${caption}`);
+  if (caption) parti.push(`${ETICHETTA_DIDASCALIA}\n${caption}`);
   return parti.join('\n\n');
+}
+
+// ── Correzioni del server, dette sempre ─────────────────────────────
+//
+// Revisione v5: «quando corregge lo dice sempre». Formule sciolte, giorno
+// della settimana, date nel sottotitolo, frase del medico, persona «io»: il
+// server le corregge da solo dopo la stesura e restituisce l'elenco, che la
+// pagina mostra nel riquadro «Da rivedere».
+
+const CAMPI_SLIDE = ['hook', 'sottotitolo', 'titolo', 'testo', 'testo_cta', 'bottone_cta'] as const;
+
+type CopiaConTesti = { slides?: SlideCopia[]; caption_instagram?: unknown; titolo_carosello?: unknown };
+
+/** Applica `f` a ogni testo del contenuto: campi delle slide, caption e titolo. Restituisce una copia. */
+export function suOgniTesto<T extends CopiaConTesti>(c: T, f: (t: string) => string): T {
+  const slides = Array.isArray(c.slides)
+    ? c.slides.map((s) => {
+      const out: SlideCopia = { ...s };
+      for (const k of CAMPI_SLIDE) if (typeof out[k] === 'string') out[k] = f(out[k] as string);
+      return out;
+    })
+    : c.slides;
+  return {
+    ...c,
+    slides,
+    ...(typeof c.caption_instagram === 'string' ? { caption_instagram: f(c.caption_instagram) } : {}),
+    ...(typeof c.titolo_carosello === 'string' ? { titolo_carosello: f(c.titolo_carosello) } : {}),
+  };
+}
+
+/** Tutti i testi del contenuto, campo per campo, con la loro chiave. */
+function testiConChiave(c: CopiaConTesti): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  if (typeof c.titolo_carosello === 'string') out.push(['titolo', c.titolo_carosello]);
+  (Array.isArray(c.slides) ? c.slides : []).forEach((s, i) => {
+    for (const k of CAMPI_SLIDE) if (typeof s[k] === 'string') out.push([`${i}.${k}`, s[k] as string]);
+  });
+  if (typeof c.caption_instagram === 'string') out.push(['caption', c.caption_instagram]);
+  return out;
+}
+
+/** Tutto il testo delle slide e della caption, per i controlli. */
+export function testoDelCopy(c: CopiaConTesti): string {
+  return testiConChiave(c).filter(([k]) => k !== 'titolo').map(([, t]) => t).join('\n');
+}
+
+const MESE_O_NUMERO = new RegExp(String.raw`^(?:\d{1,4}|${MESI_AVVISO})$`, 'iu');
+
+/**
+ * La parte cambiata fra due versioni della stessa frase, a parole intere. La
+ * data che segue resta attaccata al giorno: «martedì 7 gennaio» → «giovedì 7
+ * gennaio». Null se le due versioni sono uguali.
+ */
+export function parteCambiata(prima: string, dopo: string): { da: string; a: string } | null {
+  const p = String(prima ?? '').split(/(\s+)/);
+  const d = String(dopo ?? '').split(/(\s+)/);
+  if (p.join('') === d.join('')) return null;
+  let i = 0;
+  while (i < p.length && i < d.length && p[i] === d[i]) i++;
+  let j = 0;
+  while (j < p.length - i && j < d.length - i && p[p.length - 1 - j] === d[d.length - 1 - j]) j++;
+  // Numeri e mesi subito dopo la parte cambiata ne fanno parte (la data).
+  for (let k = 0; k < 3 && j >= 2; k++) {
+    const parola = p[p.length - j + 1]?.replace(/[^\p{L}\p{N}]+$/u, '') ?? '';
+    if (!/^\s+$/.test(p[p.length - j] ?? '') || !MESE_O_NUMERO.test(senzaAccenti(parola))) break;
+    j -= 2;
+  }
+  const pulisci = (x: string[]) => x.join('').trim().replace(/[,;:.!?]+$/u, '');
+  const da = pulisci(p.slice(i, p.length - j));
+  const a = pulisci(d.slice(i, d.length - j));
+  return da || a ? { da, a } : null;
+}
+
+/**
+ * Le parti cambiate fra due versioni dello stesso contenuto, campo per campo
+ * e frase per frase (le correzioni in codice cambiano poche parole dentro la
+ * frase). Senza doppioni.
+ */
+export function cambiamentiFra(prima: CopiaConTesti, dopo: CopiaConTesti): Array<{ da: string; a: string }> {
+  const dopoPerChiave = new Map(testiConChiave(dopo));
+  const out: Array<{ da: string; a: string }> = [];
+  const viste = new Set<string>();
+  const aggiungi = (x: { da: string; a: string } | null) => {
+    if (!x) return;
+    const k = `${x.da}→${x.a}`;
+    if (viste.has(k)) return;
+    viste.add(k);
+    out.push(x);
+  };
+  for (const [k, t] of testiConChiave(prima)) {
+    const n = dopoPerChiave.get(k);
+    if (n === undefined || n === t) continue;
+    const fp = frasiDi(t);
+    const fn = frasiDi(n);
+    if (fp.length === fn.length) fp.forEach((f, i) => { if (f !== fn[i]) aggiungi(parteCambiata(f, fn[i])); });
+    else aggiungi(parteCambiata(t, n));
+  }
+  return out;
+}
+
+/** Le correzioni della persona «io» (plurale portato al singolare), dette in italiano. */
+export function correzioniPersona(prima: CopiaConTesti, dopo: CopiaConTesti): string[] {
+  return cambiamentiFra(prima, dopo).filter((x) => x.da && x.a).map((x) => `Ho corretto «${x.da}» in «${x.a}»: scrivi come «io», al singolare.`);
+}
+
+/** L'avviso sugli hashtag tolti, al singolare o al plurale. Vuoto se non ne è stato tolto nessuno. */
+export function avvisoHashtagTolti(tolti: unknown): string {
+  const lista = [...new Set((Array.isArray(tolti) ? tolti : []).map((h) => String(h ?? '').trim().replace(/^#+/, '')).filter(Boolean).map((h) => '#' + h))];
+  if (lista.length === 0) return '';
+  return lista.length === 1
+    ? `Hashtag tolto: ${lista[0]} (promette, promuove o l'hai fra le cose da non dire).`
+    : `Hashtag tolti: ${lista.join(', ')} (promettono, promuovono o li hai fra le cose da non dire).`;
+}
+
+export type OpzioniRifinitura = {
+  sanitario: boolean;
+  /** Il tema è un avviso di servizio (chiusura, ferie, orari). */
+  avviso: boolean;
+  /** La richiesta scritta dallo studio. */
+  tema: string;
+  oggi?: Date;
+};
+
+type CopiaDaRifinire = CopiaConTesti & { hook_principale?: unknown; brief?: unknown };
+
+/**
+ * Le correzioni in codice dopo la stesura, nell'ordine del server: formule da
+ * venditore, copertina senza promesse, giorno della settimana e date
+ * sull'immagine (avviso), frase del medico (farmaci e presidi). Restituisce la
+ * copia corretta e, per ogni correzione, una frase breve in italiano
+ * («Ho corretto «martedì 7 gennaio» in «giovedì 7 gennaio»…»).
+ */
+export function rifinisci<T extends CopiaDaRifinire>(c: T, o: OpzioniRifinitura): { copia: T; correzioni: string[]; copertinaTolta: string | null } {
+  const oggi = o.oggi ?? new Date();
+  const correzioni: string[] = [];
+  const di = (s: string) => { if (s && !correzioni.includes(s)) correzioni.push(s); };
+  let copia = c;
+
+  // Formule da venditore («Il segreto è…», «recupero vero»).
+  if (o.sanitario) {
+    for (const [, t] of testiConChiave(copia)) {
+      for (const x of formuleSciolteIn(t)) di(`Ho corretto «${x.da}» in «${x.a}»: era una formula da venditore.`);
+    }
+    copia = suOgniTesto(copia, senzaFormule);
+  }
+
+  // Copertina senza promesse né confronti.
+  const cop = copertinaSenzaPromesse(copia, o.sanitario, o.tema);
+  copia = cop.copia;
+  if (cop.tolta && cop.messa) {
+    const motivo = motivoCopertina(cop.tolta, o.sanitario);
+    const da = cop.fonte === 'brief' ? "un'alternativa del brief" : cop.fonte === 'titolo' ? 'il titolo del carosello' : 'una copertina scritta dal tema, senza promesse';
+    di(`Copertina cambiata: «${cop.tolta}» ${motivo || 'prometteva un risultato'}; ho messo «${cop.messa}», ${da}.`);
+  }
+
+  // Avviso di servizio: giorno della settimana giusto e date sull'immagine.
+  if (o.avviso) {
+    const prima = copia;
+    copia = suOgniTesto(copia, (t) => conGiorniGiusti(t, oggi));
+    for (const x of cambiamentiFra(prima, copia)) di(`Ho corretto «${x.da}» in «${x.a}»: era il giorno della settimana sbagliato.`);
+    const s0Prima = Array.isArray(copia.slides) && copia.slides[0] ? String(copia.slides[0].sottotitolo ?? '').trim() : '';
+    const conDate = conDateSullImmagine(copia, o.tema);
+    if (conDate !== copia) {
+      const s0Dopo = Array.isArray(conDate.slides) && conDate.slides[0] ? String(conDate.slides[0].sottotitolo ?? '').trim() : '';
+      di(s0Prima
+        ? `Ho messo le date dell'avviso sull'immagine: il sottotitolo della copertina era «${s0Prima}», ora è «${s0Dopo}».`
+        : `Ho messo le date dell'avviso sull'immagine: il sottotitolo della copertina ora è «${s0Dopo}».`);
+      copia = conDate;
+    }
+  }
+
+  // Farmaci e presidi: la frase fissa del medico nella caption.
+  if (o.sanitario && typeof copia.caption_instagram === 'string') {
+    const caption = captionConFraseMedico(copia.caption_instagram, `${o.tema}\n${testoDelCopy(copia)}`);
+    if (caption !== copia.caption_instagram.trim()) di(`Il post parla di farmaci o presidi: ho aggiunto nella didascalia «${FRASE_MEDICO_FARMACI}»`);
+    copia = { ...copia, caption_instagram: caption };
+  }
+
+  return { copia, correzioni, copertinaTolta: cop.tolta };
 }
