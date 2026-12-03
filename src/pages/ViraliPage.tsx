@@ -3,13 +3,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
-import { listaAccount, listaRicerche, type AccountSeguito, type RicercaInserzioni } from '@/services/virali';
+import { listaAccount, listaRicerche, ultimoVideoLetto, type AccountSeguito, type RicercaInserzioni } from '@/services/virali';
 import VideoViraliTab from '@/components/virali/VideoViraliTab';
 import InserzioniTab from '@/components/virali/InserzioniTab';
 import AccountSeguitiTab from '@/components/virali/AccountSeguitiTab';
 import CopioniTab from '@/components/virali/CopioniTab';
 import { dataBreve } from '@/components/virali/comuni';
-import { eFuoriNicchia } from '@/lib/brand/virali';
+import { eFuoriNicchia, letturaLibreria } from '@/lib/brand/virali';
 
 const ViraliPage = () => {
   const { user } = useAuth();
@@ -41,11 +41,23 @@ const ViraliPage = () => {
   const chiaveFuori = account.filter((a) => a.brand_id === null && eFuoriNicchia(a.ultimo_errore)).map((a) => a.handle).sort().join(',');
   // Lista stabile come mieiHandle: cambia solo se cambiano gli account fuori nicchia.
   const escludiHandle = useMemo(() => (chiaveFuori ? chiaveFuori.split(',') : null), [chiaveFuori]);
-  // Data dell'ultima lettura della libreria: si vede se è ferma.
-  const ultimaLettura = useMemo(() => {
-    const date = account.filter((a) => a.brand_id === null && a.ultimo_giro).map((a) => a.ultimo_giro as string).sort();
-    return date.length ? date[date.length - 1] : null;
-  }, [account]);
+  // Data dell'ultima lettura riuscita della libreria (note revisione v5:
+  // «Libreria ferma»): se è vecchia lo si dice, con la prossima lettura.
+  // Revisione v6: solo i giri riusciti (un account in errore non conta) e
+  // la data dell'ultimo video salvato, che c'è solo se una lettura è riuscita.
+  const handleLibreria = account.filter((a) => a.brand_id === null).map((a) => a.handle).sort().join(',');
+  const [ultimoVideo, setUltimoVideo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!handleLibreria) { setUltimoVideo(null); return; }
+    let vivo = true;
+    void ultimoVideoLetto(handleLibreria.split(',')).then((d) => { if (vivo) setUltimoVideo(d); }).catch(() => { /* resta la data degli account */ });
+    return () => { vivo = false; };
+  }, [handleLibreria]);
+  const lettura = useMemo(
+    () => letturaLibreria(account.filter((a) => a.brand_id === null), new Date(), ultimoVideo),
+    [account, ultimoVideo],
+  );
+  const giorno = (d: Date) => d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <div className="max-w-6xl mx-auto p-6">
@@ -56,9 +68,13 @@ const ViraliPage = () => {
         I video che fanno più visualizzazioni nel tuo settore, in Italia e in America, e le inserzioni che restano accese da mesi.
         Trova quello giusto e premi «Duplica questo video»: ti scriviamo il copione per il tuo studio.
       </p>
-      {ultimaLettura && (
-        <p className="text-xs mb-3" style={{ color: 'var(--ink3)' }}>
-          Libreria letta l'ultima volta il {dataBreve(ultimaLettura)}: si rilegge da sola una volta a settimana.
+      {account.some((a) => a.brand_id === null) && (
+        <p className="text-xs mb-3" style={{ color: lettura.ferma ? '#b45309' : 'var(--ink3)' }}>
+          {lettura.ultima
+            ? <>Libreria letta l'ultima volta il {dataBreve(lettura.ultima.toISOString())}{lettura.giorniFa ? ` (${lettura.giorniFa} ${lettura.giorniFa === 1 ? 'giorno' : 'giorni'} fa)` : ''}.</>
+            : <>La libreria non è ancora stata letta.</>}
+          {lettura.ferma && lettura.ultima ? ' Da allora non si è più aggiornata: i video più recenti non ci sono ancora.' : ''}
+          {' '}La prossima lettura automatica è {giorno(lettura.prossima)}; poi ogni lunedì.
         </p>
       )}
 
@@ -73,7 +89,7 @@ const ViraliPage = () => {
           <li><span className="font-semibold">Apri il video</span>: ti diciamo perché ha funzionato (format, hook, struttura).</li>
           <li><span className="font-semibold">Scrivi il TUO argomento</span> nella casella e premi «Copia esatta»: prendiamo la struttura dell'originale e la applichiamo al tuo tema. «Copia vicina» cambia anche angolo e hook.</li>
           <li><span className="font-semibold">Il copione compare lì sotto</span>, frase per frase, con testi a schermo e indicazioni di ripresa. Resta salvato in «I miei copioni».</li>
-          <li><span className="font-semibold">«Inserzioni che durano»</span>: le inserzioni di professionisti sanitari accese da settimane o mesi, senza promesse né promozioni. Se uno studio la tiene accesa così a lungo, di solito funziona: sono le inserzioni da studiare.</li>
+          <li><span className="font-semibold">«Inserzioni che durano»</span>: le inserzioni di professionisti sanitari accese da settimane o mesi, senza promesse, promozioni né casi di pazienti. Se uno studio la tiene accesa così a lungo, di solito funziona: sono le inserzioni da studiare.</li>
         </ol>
       </details>
 

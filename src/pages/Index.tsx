@@ -34,7 +34,7 @@ const Index = () => {
       const { data, error } = await contentService.getUserContents(activeBrandId);
       if (mio === giro.current && data && !error) setSavedContents(data);
     } catch {
-      toast({ title: "Avviso", description: "Errore nel caricamento dei contenuti salvati", variant: "destructive" });
+      toast({ title: "Contenuti salvati non caricati", description: "Non riesco a leggerli adesso: ricarica la pagina tra poco.", variant: "destructive" });
     } finally {
       if (mio === giro.current) setLoadingSavedContents(false);
     }

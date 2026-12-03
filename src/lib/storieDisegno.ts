@@ -74,7 +74,25 @@ export type StoriaDaImpaginare = {
   headline?: string | null;
   text?: string | null;
   cardType?: string | null;
+  /** Quiz senza risposta giusta (opzioni che sono abitudini): adesivo sondaggio. */
+  sondaggio?: boolean | null;
 };
+
+/**
+ * Frase di cautela delle storie (revisione v5: mancava nel Mini Esercizio).
+ * Si disegna sempre, in fondo e più piccola: se il testo è lungo si accorcia
+ * il testo, mai la cautela.
+ */
+export const CAUTELA_STORIE = /Se il sintomo è nuovo, forte o peggiora, fatti vedere prima da un medico\.?/u;
+
+/** Separa la frase di cautela dal resto del testo (dovunque sia scritta). */
+export function separaCautela(testo: string): { resto: string; cautela: string | null } {
+  const t = String(testo || '');
+  const m = t.match(CAUTELA_STORIE);
+  if (!m) return { resto: t, cautela: null };
+  const resto = (t.slice(0, m.index) + t.slice((m.index || 0) + m[0].length)).replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
+  return { resto, cautela: m[0].endsWith('.') ? m[0] : m[0] + '.' };
+}
 
 export type OpzioniStoria = {
   W: number;
@@ -144,7 +162,7 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
 
   // Foto (riquadro centrato) oppure emoji
   if (o.conFoto && !domandaQuiz) {
-    const imgW = Math.round(W * 0.66), imgH = Math.round(imgW * 0.62);
+    const { w: imgW, h: imgH } = riquadroFotoStoria(W);
     el.push({ tipo: 'foto', x: (W - imgW) / 2, y: cy, w: imgW, h: imgH, raggio: 32 });
     fondo = cy + imgH;
     cy += imgH + 32;
@@ -171,7 +189,12 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
   cy += 28;
 
   // Testo: paragrafi; le opzioni del quiz (A. B. C.) più grandi e colorate.
-  const paragrafi = ricuciFrasi(storia.text || '').split('\n').map((p) => p.trim()).filter(Boolean)
+  // La cautela si toglie dal testo e va in fondo, sempre (vedi CAUTELA_STORIE).
+  const { resto, cautela } = separaCautela(storia.text || '');
+  const fsC = 32, lhC = fsC * 1.25, fontC = 'italic 500 ' + fsC + 'px ' + fn;
+  const righeCautela = cautela ? aCapo(cautela, cW, fontC, misura) : [];
+  const spazioCautela = righeCautela.length ? 24 + righeCautela.length * lhC : 0;
+  const paragrafi = ricuciFrasi(resto).split('\n').map((p) => p.trim()).filter(Boolean)
     .filter((p) => !(domandaQuiz && /^[A-D][.) ]/.test(p)));
   for (const p of paragrafi) {
     const isOpt = /^[A-C][.) ]/.test(p);
@@ -185,7 +208,17 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
       fondo = y + fs * DISCESA;
     });
     cy += fs + righe.length * lh + (isOpt ? 8 : 10);
-    if (cy > basso - alto) break;
+    if (cy > basso - alto - spazioCautela) break;
+  }
+
+  if (righeCautela.length) {
+    cy += 24;
+    righeCautela.forEach((r, k) => {
+      const y = cy + fsC + k * lhC;
+      el.push({ tipo: 'testo', testo: r, x: cx, y, font: fontC, colore: primary, alfa: 0.85 });
+      fondo = y + fsC * DISCESA;
+    });
+    cy += fsC + righeCautela.length * lhC;
   }
 
   // Spazio per l'adesivo quiz, poi l'invito alla risposta
@@ -194,11 +227,12 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
     if ((o.adesivoQuiz || 'guida') === 'guida') {
       el.push({ tipo: 'riquadro', x: (W - aW) / 2, y: cy, w: aW, h: aH, raggio: 36, colore: '#8a8fa3', alfa: 0.8 });
       el.push({ tipo: 'testo', testo: 'aggiungi qui', x: cx, y: cy + aH / 2 - 8, font: 'italic 500 36px ' + fn, colore: '#8a8fa3', alfa: 0.9 });
-      el.push({ tipo: 'testo', testo: "l'adesivo quiz", x: cx, y: cy + aH / 2 + 40, font: 'italic 500 36px ' + fn, colore: '#8a8fa3', alfa: 0.9 });
+      el.push({ tipo: 'testo', testo: storia.sondaggio ? "l'adesivo sondaggio" : "l'adesivo quiz", x: cx, y: cy + aH / 2 + 40, font: 'italic 500 36px ' + fn, colore: '#8a8fa3', alfa: 0.9 });
     }
     fondo = cy + aH;
     cy += aH + 40;
-    el.push({ tipo: 'testo', testo: '👉 La risposta è nella prossima storia', x: cx, y: cy, font: 'italic 500 34px ' + fn, colore: secondary, alfa: 0.75 });
+    // Sondaggio (v5): non c'è una risposta giusta, la storia dopo continua il discorso.
+    el.push({ tipo: 'testo', testo: storia.sondaggio ? '👉 Continua nella prossima storia' : '👉 La risposta è nella prossima storia', x: cx, y: cy, font: 'italic 500 34px ' + fn, colore: secondary, alfa: 0.75 });
     fondo = cy + 34 * DISCESA;
   }
 
@@ -316,8 +350,17 @@ export function impaginaRecensioni(lista: Recensione[], o: OpzioniRecensioni): I
 // ── Disegno ─────────────────────────────────────────────────────────────
 
 /** Rettangolo con gli angoli tondi (solo il tracciato). */
-/** Punto della foto da tenere al centro del ritaglio (0-1 da sinistra e dall'alto). */
-export type Fuoco = { x: number; y: number };
+/**
+ * Punto della foto da tenere al centro del ritaglio (0-1 da sinistra e
+ * dall'alto); `h`, se si sa, è l'altezza del volto (0-1 dell'altezza della foto).
+ */
+export type Fuoco = { x: number; y: number; h?: number };
+
+/** Il riquadro della foto in una storia larga W (713×442 a 1080): serve anche al semaforo e al punto focale. */
+export function riquadroFotoStoria(W = 1080): { w: number; h: number } {
+  const w = Math.round(W * 0.66);
+  return { w, h: Math.round(w * 0.62) };
+}
 
 /**
  * Fuoco di serie. Revisione v4: in 2-3 storie su 10 la foto del dottore era
@@ -342,6 +385,20 @@ export function ritaglioCover(fw: number, fh: number, bw: number, bh: number, fu
     sw,
     sh,
   };
+}
+
+/**
+ * Vero se il ritaglio taglia il volto: la fascia del volto (centro ± metà
+ * dell'altezza, più un margine per fronte e mento) esce dal riquadro. Serve
+ * il punto focale con l'altezza del volto; senza, non si sa e torna false.
+ */
+export function voltoTagliato(fw: number, fh: number, bw: number, bh: number, fuoco?: Fuoco | null): boolean {
+  if (!fuoco || !fuoco.h || fuoco.h <= 0 || !fw || !fh) return false;
+  const { sy, sh } = ritaglioCover(fw, fh, bw, bh, fuoco);
+  const mezzo = (fuoco.h * fh * 1.1) / 2;
+  const cima = fuoco.y * fh - mezzo;
+  const fondoVolto = fuoco.y * fh + mezzo;
+  return cima < sy - 1 || fondoVolto > sy + sh + 1;
 }
 
 export function rettangoloTondo(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

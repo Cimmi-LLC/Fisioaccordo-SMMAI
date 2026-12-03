@@ -19,8 +19,8 @@
 // l'estensione .ts: così serve uguale a Vite e a Deno.
 
 import { claimSanitari } from './metodoCopy.ts';
-import { promozioniSanitarie } from './semaforo.ts';
-import { tempiDaParole, contaParole } from './copioneReel.ts';
+import { FRASE_CAUTELA, autotestSenzaCautela, promozioniSanitarie, type RigaSemaforo, type Voce } from './semaforo.ts';
+import { azionePerIlPaziente, tempiDaParole, contaParole } from './copioneReel.ts';
 
 export type Piattaforma = 'instagram' | 'tiktok';
 export type Paese = 'IT' | 'US' | 'ALTRO';
@@ -680,14 +680,48 @@ export function argomentoVideo(v: { analisi?: AnalisiVideo | null; didascalia?: 
 // classificato come fisioterapista. La professione si controlla su quello
 // che l'account pubblica davvero (nome, bio, didascalie, trascrizioni).
 
-const SEGNALI_NICCHIA: Record<'clinico' | 'nutrizione' | 'allenamento' | 'mente', RegExp> = {
-  clinico: /fisioterap|physio|physical\s+therap|\bdpt\b|osteopat|chiropract|riabilit|rehab|dolor|\bpains?\b|\baches?\b|\bhurts?\b|infortun|injur|postur|cervical|\bcollo\b|\bneck\b|schiena|lower\s+back|back\s+pain|lombar|lumbar|\bspall[ae]\b|shoulder|ginocch|\bknees?\b|\banca\b|\bhips?\b|caviglia|ankle|sciatic|ernia|hernia|tendin|tendon|artros|arthrit|sintom|symptom|vertigin|dizz|cefale|headache|mal\s+di\s+testa|scolios|fascit|muscol|muscle|articolaz|\bjoints?\b|pazient|patient|terapi|therap|medic|doctor|clinic|trattament|treatment/iu,
-  nutrizione: /nutri|\bdiet|aliment|calori|protein|\bpeso\b|weight|dimagr|fat\s*loss|glicem|insulin|intestin|\bgut\b|\bpast[oi]\b|\bmeals?\b|colazione|breakfast|ricett|recipe|\bcibo\b|\bfood|zuccher|sugar|carboidrat|\bcarbs?\b|vitamin|integrator|supplement|digest/iu,
+// Revisione v6 (03/12/2026): «No pain, no gain» e «Running is my therapy»
+// contavano come parole del mestiere («pain», «therapy») e il profilo di
+// corsa restava in nicchia. Le parole inglesi generiche (pain, therapy,
+// injury, muscle, patient, doctor, food, mindset…) non contano più: contano
+// le parole del mestiere (italiane, o inglesi proprie del mestiere come
+// «physio», «sciatica», «knee pain»). Le parole italiane generiche
+// (terapia, paziente, muscoli, medico…) contano solo se nello stesso testo
+// ce ne sono almeno due diverse: «la corsa è la mia terapia» non basta.
+type GruppoNicchia = 'clinico' | 'nutrizione' | 'allenamento' | 'mente';
+
+const ZONE_INGLESI = 'neck|shoulders?|knees?|hips?|ankles?|back|wrists?|elbows?|feet|foot|heels?|jaw';
+const SEGNALI_NICCHIA: Record<GruppoNicchia, RegExp> = {
+  clinico: new RegExp(
+    'fisioterap|physio|physical\\s+therap|\\bdpt\\b|osteopat|chiropract|riabilit|rehab|dolor|infortun|postur|cervical|\\bcollo\\b|schiena|lower\\s+back|lombar|lumbar|\\bspall[ae]\\b|ginocch|\\banca\\b|caviglia|sciatic|ernia|hernia|tendin|tendon|artros|arthrit|sintom|symptom|vertigin|vertigo|dizz|cefale|headache|migrain|emicran|mal\\s+di\\s+testa|scolios|fascit|impingement|articolaz|menisc|distorsion|contrattur|fisiatr|ortoped'
+      + `|\\b(?:${ZONE_INGLESI})\\s+(?:pain|aches?|injur\\p{L}*|stiffness|mobility|rehab|exercises?)\\b`
+      + `|\\b(?:pain|aches?)\\s+in\\s+(?:your|my|the|his|her)\\s+(?:${ZONE_INGLESI})\\b`,
+    'iu',
+  ),
+  nutrizione: /nutri|\bdiet|aliment|calori|protein|\bpeso\b|weight\s*loss|dimagr|fat\s*loss|glicem|insulin|intestin|\bgut\s+health|\bpast[oi]\b|\bmeals?\b|colazione|ricett|recipe|\bcibo\b|zuccher|carboidrat|\bcarbs?\b|vitamin|integrator|supplement|digest/iu,
   allenamento: /allenament|workout|training|palestra|\bgym\b|squat|deadlift|\bforza\b|strength|eserciz|exercis|addominal|\babs\b|glute|cardio|stretching|mobilit|coach|personal\s+trainer|fitness/iu,
-  mente: /psicolog|psycholog|psicoterap|ansia|anxiety|stress|emozion|emotion|relazion|relationship|trauma|autostima|self.?esteem|depress|panico|panic|mindset|salute\s+mentale|mental\s+health/iu,
+  mente: /psicolog|psycholog|psicoterap|ansia|anxiety|emozion|relazion|trauma|autostima|self.?esteem|depress|panico|panic\s+attacks?|salute\s+mentale|mental\s+health/iu,
 };
 
-const NICCHIA_DELLA_PROFESSIONE: Record<string, Array<keyof typeof SEGNALI_NICCHIA>> = {
+/** Parole italiane generiche: contano solo in coppia (due radici diverse nello stesso testo). */
+const SEGNALI_DEBOLI: Partial<Record<GruppoNicchia, RegExp>> = {
+  clinico: /(?:^|[^\p{L}])(muscol|pazient|terapi|terapeut|medic|clinic|trattament|cure)\p{L}*/giu,
+  mente: /(?:^|[^\p{L}])(stress)\p{L}*/giu,
+};
+
+/** Il testo parla del mestiere? Una parola del mestiere, o due parole italiane generiche diverse. */
+function parlaDelMestiere(t: string, gruppi: GruppoNicchia[]): boolean {
+  if (gruppi.some((g) => SEGNALI_NICCHIA[g].test(t))) return true;
+  const radici = new Set<string>();
+  for (const g of gruppi) {
+    const re = SEGNALI_DEBOLI[g];
+    if (!re) continue;
+    for (const m of t.matchAll(re)) radici.add(m[1].toLocaleLowerCase('it'));
+  }
+  return radici.size >= 2;
+}
+
+const NICCHIA_DELLA_PROFESSIONE: Record<string, GruppoNicchia[]> = {
   fisioterapista: ['clinico'],
   osteopata: ['clinico'],
   chiropratico: ['clinico'],
@@ -703,7 +737,7 @@ const NICCHIA_DELLA_PROFESSIONE: Record<string, Array<keyof typeof SEGNALI_NICCH
   psicologo: ['mente'],
 };
 
-const TEMI_DELLA_NICCHIA: Record<keyof typeof SEGNALI_NICCHIA, string> = {
+const TEMI_DELLA_NICCHIA: Record<GruppoNicchia, string> = {
   clinico: 'dolore, movimento o cure',
   nutrizione: 'alimentazione',
   allenamento: 'allenamento',
@@ -723,15 +757,64 @@ export function eFuoriNicchia(errore: string | null | undefined): boolean {
  * 4 didascalie per decidere. Nome o bio che dicono la professione bastano.
  */
 export function fuoriNicchia(testi: { nome?: string | null; bio?: string | null; didascalie: Array<string | null | undefined> }, professione: string): string | null {
-  const gruppi = NICCHIA_DELLA_PROFESSIONE[professione] || (Object.keys(SEGNALI_NICCHIA) as Array<keyof typeof SEGNALI_NICCHIA>);
-  const inTema = (t: string) => gruppi.some((g) => SEGNALI_NICCHIA[g].test(t));
+  const gruppi = NICCHIA_DELLA_PROFESSIONE[professione] || (Object.keys(SEGNALI_NICCHIA) as GruppoNicchia[]);
+  const inTema = (t: string) => parlaDelMestiere(t, gruppi);
   const didascalie = testi.didascalie.map((d) => String(d || '').trim()).filter((d) => d.length >= 15);
   if (didascalie.length < 4) return null;
   if (inTema(`${testi.nome || ''} ${testi.bio || ''}`)) return null;
   const quante = didascalie.filter(inTema).length;
   if (quante / didascalie.length >= 0.3) return null;
   const temi = gruppi.map((g) => TEMI_DELLA_NICCHIA[g]).join(' o ');
-  return `${FUORI_NICCHIA}: solo ${quante} video su ${didascalie.length} parlano di ${temi}. I suoi video non entrano in classifica.`;
+  return `${FUORI_NICCHIA}: ${quantiNeParlano(quante, didascalie.length)} di ${temi}. I suoi video non entrano in classifica.`;
+}
+
+/**
+ * «nessuno dei 31 video parla», «solo 1 video su 5 parla», «solo 2 video su
+ * 5 parlano» (revisione v6: «solo 1 video su 5 parlano», «solo 0 video su 31»).
+ */
+export function quantiNeParlano(quanti: number, su: number, cosa = 'video'): string {
+  if (quanti <= 0) return `nessuno dei ${su} ${cosa} parla`;
+  if (quanti === 1) return `solo 1 ${cosa} su ${su} parla`;
+  return `solo ${quanti} ${cosa} su ${su} parlano`;
+}
+
+/** «nessun video letto», «1 video letto», «5 video letti» (revisione v6). */
+export function videoLetti(n: number | null | undefined): string {
+  const q = Number(n) || 0;
+  if (q <= 0) return 'nessun video letto';
+  return q === 1 ? '1 video letto' : `${q} video letti`;
+}
+
+/** Il riepilogo di «Ricontrolla le nicchie», senza «0 account segnati» (revisione v6). */
+export function riepilogoNicchie(segnati: number, tolti: number): string {
+  const parti: string[] = [];
+  if (segnati > 0) parti.push(`${segnati} account ${segnati === 1 ? 'segnato' : 'segnati'} «Fuori nicchia»`);
+  if (tolti > 0) parti.push(`${tolti} account ${tolti === 1 ? 'tolto' : 'tolti'} da «Fuori nicchia»`);
+  return parti.length ? `Nicchia ricontrollata: ${parti.join(', ')}` : 'Nicchia ricontrollata: nessun cambiamento';
+}
+
+/**
+ * Note revisione v5 (02/12/2026): nessun account era segnato e al terzo posto
+ * della classifica c'era un video motivazionale in inglese di un profilo di
+ * corsa e lifestyle. Il segno sull'account lo mette solo il giro di lettura,
+ * che dal 2 novembre non era più partito: in classifica si guarda anche il
+ * singolo video. Fuori se dice abbastanza (40 caratteri fra didascalia,
+ * trascrizione e analisi) e nessuna parola è della nicchia; un video senza
+ * testo non si giudica.
+ */
+export function videoFuoriNicchia(
+  v: { didascalia?: string | null; trascrizione?: string | null; analisi?: { topic?: string; seed?: string } | null },
+  professione: string,
+): boolean {
+  const gruppi = NICCHIA_DELLA_PROFESSIONE[professione] || (Object.keys(SEGNALI_NICCHIA) as GruppoNicchia[]);
+  const testo = [v.analisi?.topic, v.analisi?.seed, v.didascalia, String(v.trascrizione || '').slice(0, 600)]
+    .map((x) => String(x || '')).join(' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/@[\p{L}\p{N}_.]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (testo.length < 40) return false;
+  return !parlaDelMestiere(testo, gruppi);
 }
 
 // ── Lingua e paese di un profilo ────────────────────────────────────────
@@ -780,6 +863,41 @@ const PROMESSE_INSERZIONI = /\bgaranzi\p{L}*|\bgarantit\p{L}*|\bsoddisfatt\p{L}*
 const PROFESSIONISTA_SANITARIO = /fisioterap|physio|physical\s+therap|\bdpt\b|osteopat|chiropract|nutrizion|dietist|dietitian|nutritionist|\bmedic\p{L}*|doctor|\bdr\.?\s|\bdott\.?(?:ssa)?\s|dottor|clinic|poliambulator|centro\s+medico|riabilit|rehab|psicolog|psycholog|podolog|logoped|ostetric|ortoped|fisiatr/iu;
 const PALESTRA = /palestr|\bgym\b|fitness|crossfit|personal\s+trainer|\bcoach(?:ing)?\b|wellness|\bspa\b|pilates|yoga/iu;
 
+// Note revisione v5 (02/12/2026): la prima inserzione in elenco era il
+// racconto del caso di un paziente, con nome ed esito («La storia di …:
+// frattura complessa … tutto è cambiato quando ha incontrato il dottore»).
+// È una testimonianza: un sanitario non la può rifare. Resta fuori se lo dice
+// (storia di successo, testimonianza, prima e dopo, «la storia di Nome») o se
+// presenta una persona (nome ed età, «una nostra paziente») e ne racconta l'esito.
+const RACCONTO_DI_UN_CASO = /(?:\b[Ll]a\s+storia|\b[Ii]l\s+caso|\b[Ii]l\s+percorso|\b[Ll]a\s+rinascita)\s+di\s+\p{Lu}\p{Ll}+|\b(?:[Mm]eet|[Tt]his\s+is)\s+\p{Lu}\p{Ll}{2,}\b|\b\p{Lu}\p{Ll}+['’]s\s+(?:story|journey|recovery|transformation|results?)\b/u;
+const PAROLE_DI_UN_CASO = /\bstori[ae]\s+di\s+(?:successo|guarigione|rinascita)\b|\bcas[oi]\s+di\s+successo\b|\btestimonianz\p{L}*|\btestimonial\p{L}*|\bprima\s+e\s+dopo\b|\bbefore\s*(?:and|&)\s*after\b|\b(?:patient|success|client)\s+(?:story|stories|spotlight|journey)\b/iu;
+const PERSONA_DEL_CASO = /\b\p{Lu}\p{Ll}{2,},?\s+\d{2}\s*(?:anni|years?\s+old|y\.?o\.?)\b|\b\p{Lu}\p{Ll}{2,},\s+\d{2},|\b(?:[Uu]n|[Uu]na|[Ll]a\s+nostra|[Ii]l\s+nostro)\s+(?:paziente|pazienti)\b|\b(?:[Oo]ur|[Oo]ne\s+of\s+our)\s+(?:patients?|clients?)\b|(?:^|[^\p{L}])(?:è|e')\s+arrivat[oa]\s+(?:da\s+noi|in\s+studio|nel\s+nostro|al\s+centro|in\s+clinica)|\b(?:came|walked)\s+(?:to\s+us|in(?:to)?\s+(?:our|the)\s+(?:clinic|office))\b|\b(?:[Cc]onoscete|[Cc]onosci)\s+\p{Lu}\p{Ll}+/u;
+const ESITO_DEL_CASO = /(?:^|[^\p{L}])(?:è|e'|sono)\s+tornat[oaie]\s+a\s+\p{L}+|\b(?:ora|oggi|adesso)\s+(?:corre|cammina|gioca|dorme|lavora|si\s+allena|nuota|scia|balla|vive)\b|\bnon\s+(?:ha|sente|prova)\s+più\s+(?:dolor|male|fastidi|vertigin)\p{L}*|\btutto\s+è\s+cambiato\b|\bha\s+ritrovat\p{L}*|\bha\s+superat\p{L}*|\b(?:guarit|recuperat|ristabilit)\p{L}*|\b(?:mi|ci)\s+(?:ha|hanno)\s+(?:guarit|risolt|salvat|cambiat\p{L}*\s+la\s+vita)\p{L}*|\bback\s+to\s+(?:running|hiking|playing|work|lifting|golf|tennis|the\s+gym|normal|doing|her|his)\b|\bpain[-\s]free\b|\bno\s+longer\b|\b(?:can|could)\s+now\b|\bchanged\s+(?:my|her|his|their)\s+life\b|\bfully\s+recovered\b/iu;
+
+// Revisione v6 (03/12/2026): «Giulia aveva mal di schiena da anni. Dopo il
+// percorso con noi è tornata a giocare a tennis.» passava: nome senza età.
+// Basta un nome proprio seguito dal racconto al passato (aveva, soffriva, non
+// riusciva…) e un esito («dopo il percorso», «grazie a noi», «è tornata a»).
+// «Giulia, fisioterapista dello studio, ti spiega…» non racconta niente al
+// passato e resta. (In più «\bè» non trovava mai «è tornata»: \b non vede
+// le lettere accentate.)
+const NON_NOMI = 'Chi|Lei|Lui|Loro|Mia|Mio|Tua|Tuo|Sua|Suo|Questa|Questo|Quella|Quello|Anche|Ogni|Nessuno|Qualcuno|Molti|Molte|Tanti|Tante|Prima|Poi|Ieri|Oggi|Spesso|Forse|Quando|Perché|Cosa|Come|Dove|Già|Non|Era|Aveva';
+const NOME_AL_PASSATO = new RegExp(
+  `(?:^|[^\\p{L}])(?!(?:${NON_NOMI})(?![\\p{L}]))\\p{Lu}\\p{Ll}{2,},?\\s+(?:aveva|soffriva|non\\s+riusciva|non\\s+poteva|non\\s+dormiva|zoppicava|ha\\s+sofferto|era\\s+(?:bloccat|costrett|disperat)\\p{L}*)(?![\\p{L}])`,
+  'u',
+);
+const ESITO_DEL_PERCORSO = /(?:^|[^\p{L}])(?:è|e'|sono)\s+tornat[oaie]\s+a\s+\p{L}+|\bdopo\s+(?:il|un|questo|qualche|poche|alcune)\s+(?:percors\p{L}*|sedut\p{L}*|trattament\p{L}*|mes\p{L}*|settiman\p{L}*)|\bgrazie\s+a\s+noi\b|\bgrazie\s+al(?:la|l')?\s*(?:nostr\p{L}*|percors\p{L}*|trattament\p{L}*|metodo)/iu;
+
+/** Vero se l'inserzione racconta il caso di un paziente (testimonianza). */
+export function casoDiUnPaziente(testo: string): boolean {
+  const t = String(testo || '');
+  if (RACCONTO_DI_UN_CASO.test(t) || PAROLE_DI_UN_CASO.test(t)) return true;
+  if (PERSONA_DEL_CASO.test(t) && ESITO_DEL_CASO.test(t)) return true;
+  // L'esito «dopo il percorso» vale solo col nome al passato: «Un paziente,
+  // dopo il trattamento, può sentirsi indolenzito» non è una testimonianza.
+  return NOME_AL_PASSATO.test(t) && (ESITO_DEL_CASO.test(t) || ESITO_DEL_PERCORSO.test(t));
+}
+
 /**
  * null se l'inserzione si può proporre a un professionista sanitario come
  * modello; altrimenti il motivo per cui resta fuori.
@@ -788,6 +906,7 @@ export function inserzioneNonUsabile(a: { pagina: string; testo?: string | null;
   const corpo = [a.titolo, a.testo].filter(Boolean).join('\n');
   if (claimSanitari(corpo).length > 0 || PROMESSE_INSERZIONI.test(corpo)) return 'promette un risultato';
   if (promozioniSanitarie(corpo).length > 0) return 'fa una promozione (prezzo, sconto, scadenza o gratis)';
+  if (casoDiUnPaziente(corpo)) return 'racconta il caso di un paziente (testimonianza)';
   const chi = `${a.pagina} ${corpo} ${a.link || ''}`;
   if (PROFESSIONISTA_SANITARIO.test(chi)) return null;
   if (professione === 'personal_trainer' && PALESTRA.test(chi)) return null;
@@ -862,6 +981,13 @@ export type Copione = {
    * dice. Le aggiunge duplica-video dopo la stesura.
    */
   da_rivedere?: string[];
+  /**
+   * L'argomento chiesto e di cosa parlava l'originale (revisione v5): servono
+   * al semaforo del copione per dire quando un esercizio dell'originale è
+   * stato spostato su un altro tema. Mancano nei copioni salvati prima.
+   */
+  argomento?: string;
+  tema_originale?: string;
 };
 
 /** Parole che non si usano mai nei contenuti FisioAccordo (preferenze di Attilio). */
@@ -904,6 +1030,13 @@ export function promptCopione(input: {
   const sulTema = argomento
     ? `portandolo sull'argomento chiesto dall'utente: «${argomento}». Il nuovo video parla di QUESTO, non di un tema scelto da te`
     : 'portandolo sulla professione e sui servizi del brand';
+  // Note revisione v5 (02/12/2026): sulle vertigini il copione rifaceva
+  // l'esercizio dell'originale, una respirazione per la zona lombare, e ne
+  // teneva la sintassi parlata («Quindi ancora una volta, le zone sollecitate
+  // saranno…») e la chiusura «se seguirai questo profilo».
+  const regolaContenuti = argomento
+    ? `\n- Dell'originale tieni la STRUTTURA (che funzione ha ogni frase), non i contenuti: esercizi, posizioni, zone del corpo e consigli si riscrivono per «${argomento}». Mai spostare su questo tema un esercizio pensato per un'altra parte del corpo (una respirazione per la zona lombare non diventa un esercizio per le vertigini): se non sai quale esercizio è adatto, spiega cosa succede e invita a farsi valutare.`
+    : '';
   const regolaCopia = tipo === 'esatta'
     ? `COPIA ESATTA: cambi UN solo mattoncino, il topic, ${sulTema}. Tieni uguali format, struttura frase per frase (a ogni frase dell'originale corrisponde una frase nuova con la stessa funzione: hook, contrasto, perché, passo 1, passo 2...), tipo di hook parlato, hook visivo, layout, lunghezza (più o meno 10%) e tipo di CTA. mattoncini_cambiati = ["topic"].`
     : `COPIA VICINA: cambi 2 o 3 mattoncini (topic ${sulTema}, contrarian take, e hook oppure CTA) e tieni format, struttura, layout e lunghezza. Scrivi in mattoncini_cambiati quali hai cambiato.`;
@@ -945,7 +1078,10 @@ REGOLE
 - Nel corpo del video solo valore: niente frasi che presentano lo studio o il professionista («noi ti guidiamo…», «nel nostro studio…»). Lo studio compare solo nella CTA.
 - Una sola CTA, nativa, estensione del video. Un lead magnet (guida, pdf, video, scheda) SOLO se compare scritto nei dati del brand qui sopra: mai inventare guide, programmi o materiali che lo studio non ha. Se non c'è, la CTA è «commenta PAROLA e ti rispondo sul tuo caso» oppure una delle CTA del brand, e "lead_magnet" resta vuoto. Mai «scrivimi in DM» automatico ai nuovi follower.
 - ${origine.paese === 'IT' ? 'Il video è italiano: non riusare le sue frasi, riscrivile con parole tue.' : 'Il video è straniero: non tradurre, adatta al pubblico italiano (modi di dire, sistema sanitario, esempi).'}
-- Niente nomi, marchi o prodotti del video originale. Niente diagnosi, niente promesse di guarigione. Mai la parola «sbloccare»: si dice aiutare, risolvere in meno tempo, più risultati.
+- Niente nomi, marchi o prodotti del video originale. Niente diagnosi, niente promesse di guarigione. Mai la parola «sbloccare»: si dice aiutare, risolvere in meno tempo, più risultati.${regolaContenuti}
+- Frasi pulite, scritte per essere dette: niente intercalari né sintassi parlata dell'originale («quindi», «allora», «ok», «ancora una volta», «diciamo»), niente frasi tradotte parola per parola.
+- La chiusura invita a commentare o a scrivere: mai «se seguirai questo profilo…», «seguimi e starai meglio» o altre promesse legate al seguire.
+- Se proponi un esercizio, un gesto o un autotest, nelle frasi c'è anche la frase di cautela, detta prima dell'invito finale.
 - "frasi" contiene tutto il parlato, dall'hook alla CTA compresi, una frase per riga, nell'ordine in cui si dice.
 - "semplice" è true solo se si registra da soli col telefono parlando in camera, senza altre persone, oggetti particolari o b-roll da girare.
 - ONESTÀ SUI MEZZI: se l'originale si regge su mezzi che un professionista da solo di solito non ha (animazioni 3D, motion graphics spinte, attori, drone, studio di registrazione), dillo chiaro in "cosa_serve" (es. "animazione 3D del ginocchio, da far fare o sostituire") e scrivi in "come_girarlo" l'alternativa realistica col telefono. Mai far credere che basti registrarsi parlando se il video originale non funzionerebbe così.
@@ -967,7 +1103,7 @@ JSON:
   "lead_magnet": "cosa riceve chi commenta, o vuoto",
   "testi_a_schermo": [{ "quando": "0-3 s", "testo": "..." }],
   "come_girarlo": ["inquadratura, luce, durata, cosa tenere in mano: come l'originale"],
-  "didascalia": "prima frase del video + segui per... + 5 hashtag, senza @ né nomi di profili",
+  "didascalia": "prima frase del video + segui per altri video su questo tema + 5 hashtag, senza @ né nomi di profili",
   "semplice": true,
   "cosa_serve": ["solo telefono e voce"]
 }`;
@@ -1004,9 +1140,27 @@ export function leggiCopione(raw: string, tipo: TipoCopia): Copione {
   if (copione.hook_parlato && copione.frasi[0] !== copione.hook_parlato && !copione.frasi.includes(copione.hook_parlato)) {
     copione.frasi.unshift(copione.hook_parlato);
   }
-  copione.durata_stimata_s = durataDalleFrasi(copione.frasi);
-  copione.come_girarlo = durataComeLeFrasi(copione.come_girarlo, copione.durata_stimata_s);
-  return copione;
+  return ripulisciCopione(copione);
+}
+
+/**
+ * Le frasi pulite (intercalari dell'originale e «se seguirai questo profilo»
+ * tolti), poi durata e «Come girarlo» ricalcolati dalle parole vere. Una
+ * frase che lega un risultato al seguire il profilo resta intera: la segnala
+ * il semaforo (revisione v6).
+ */
+export function ripulisciCopione(c: Copione): Copione {
+  const frasi = c.frasi.map(fraseDaDire).filter((f) => contaParole(f) > 0);
+  const durata = durataDalleFrasi(frasi);
+  return {
+    ...c,
+    frasi,
+    hook_parlato: fraseDaDire(c.hook_parlato) || c.hook_parlato,
+    cta: fraseDaDire(c.cta) || c.cta,
+    didascalia: c.didascalia.split('\n').map((r) => senzaSeguiIlProfilo(r)).join('\n').trim(),
+    durata_stimata_s: durata,
+    come_girarlo: durataComeLeFrasi(c.come_girarlo, durata),
+  };
 }
 
 /**
@@ -1033,4 +1187,504 @@ export function durataDalleFrasi(frasi: string[]): number | null {
 /** Il copione da leggere o da dare al montaggio: una frase per riga. */
 export function copioneDaLeggere(c: Copione): string {
   return c.frasi.join('\n');
+}
+
+// ── Frasi da dire e semaforo del copione (revisione v5, 02/12/2026) ─────
+//
+// Note v5, Video virali: «Quindi ancora una volta, le zone sollecitate
+// saranno…» e «se seguirai questo profilo» restavano dall'originale; sulle
+// vertigini il copione rifaceva l'esercizio di respirazione per la zona
+// lombare. Qui la pulizia delle frasi e le voci che il semaforo comune non
+// vede (esercizio rimasto da un'altra parte del corpo, «segui e starai
+// meglio», materiale promesso che il Kit non ha).
+
+const maiuscolaIniziale = (s: string) => s.replace(/^([\s«"“'(]*)(\p{Ll})/u, (_m, prima: string, l: string) => prima + l.toLocaleUpperCase('it'));
+
+// In testa: intercalari che non dicono niente. «Ecco», «bene», «ora» solo se
+// seguiti da una virgola («Ecco perché…» e «Ora alza il braccio» restano).
+const INTERCALARI_IN_TESTA = /^(?:(?:e\s+)?(?:quindi|allora|ok(?:ay)?|dunque|praticamente|diciamo|insomma)(?![\p{L}])[\s,.:;!…]*|(?:ecco|bene|ebbene|niente|ora|sì)\s*[,:;!…]\s*|ancora\s+una\s+volta(?![\p{L}])\s*,?\s*)+/iu;
+// In mezzo, fra due virgole: «Il primo passo, quindi, per…».
+const INCISI_PARLATI = /\s*,\s*(?:quindi|diciamo|praticamente|insomma|appunto|ancora\s+una\s+volta)\s*,\s*/giu;
+// In coda: «…, ok?», «…, va bene?».
+const DOMANDINE_IN_CODA = /\s*,\s*(?:ok(?:ay)?|va\s+bene|capito|chiaro|giusto)\s*\?\s*$/iu;
+
+/** Frase senza gli intercalari dell'originale («Quindi ancora una volta, …»). */
+export function senzaIntercalari(t: string): string {
+  const s = String(t || '')
+    .replace(INTERCALARI_IN_TESTA, '')
+    .replace(INCISI_PARLATI, ' ')
+    .replace(DOMANDINE_IN_CODA, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return maiuscolaIniziale(s);
+}
+
+// «Se mi segui starai meglio», «seguendo questo profilo ti sentirai meglio»:
+// un risultato legato al seguire il profilo.
+const SEGUI_E_STAI_MEGLIO = new RegExp('(?:^|[^\\p{L}])(?:segui(?:mi|ci)?|seguire|seguendo|seguirai)(?![\\p{L}])[^.!?\\n]{0,60}(?:^|[^\\p{L}])(?:starai\\s+meglio|(?:ti\\s+)?sentirai\\s+meglio|sarai\\s+meglio|guarir\\p{L}*|risolver\\p{L}*|sparir\\p{L}*|non\\s+avrai\\s+più|passer\\p{L}*|elimin\\p{L}*)', 'iu');
+
+const SEGUI_IL_PROFILO = /(?:^|\s)(?:e\s+)?(?:se\s+(?:mi|ci)\s+segu(?:i|irai|ite|irete)(?![\p{L}])|(?:se\s+segu(?:i|irai|ite|irete)|seguendo)\s+(?:questo|il\s+mio|il\s+nostro|la\s+mia|la\s+nostra)\s+(?:profilo|account|canale|pagina)(?![\p{L}]))\s*,?\s*/giu;
+
+/**
+ * Frase senza «se seguirai questo profilo» (il resto della frase resta).
+ * Revisione v6 (03/12/2026): «Se seguirai questo profilo, starai meglio.»
+ * diventava «Starai meglio.» prima del controllo e il semaforo restava verde.
+ * Se la frase lega un risultato al seguire il profilo resta com'è, così il
+ * semaforo la segnala come promessa (vociDelCopione).
+ */
+export function senzaSeguiIlProfilo(t: string): string {
+  const originale = String(t || '');
+  if (SEGUI_E_STAI_MEGLIO.test(originale)) return originale.trim();
+  const s = originale
+    .replace(SEGUI_IL_PROFILO, ' ')
+    .replace(/(^|\s)e\s*,\s*/gu, '$1e ')
+    .replace(/\s+([,.!?;:])/g, '$1')
+    .replace(/^[\s,;:]+/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return maiuscolaIniziale(s);
+}
+
+/** La frase come si dice: niente intercalari, niente «se seguirai questo profilo». */
+export function fraseDaDire(t: string): string {
+  return senzaSeguiIlProfilo(senzaIntercalari(t));
+}
+
+// Zone del corpo, per capire se un esercizio dell'originale è rimasto su un
+// altro tema. «vicine» sono le zone che col tema c'entrano davvero (le
+// vertigini col collo, la zona lombare con l'anca).
+type ZonaCorpo = { id: string; nome: string; re: RegExp; vicine: string[] };
+const P = '(?:^|[^\\p{L}])';
+const zona = (id: string, nome: string, parole: string, vicine: string[]): ZonaCorpo => ({ id, nome, re: new RegExp(P + '(?:' + parole + ')', 'iu'), vicine });
+const ZONE_DEL_CORPO: ZonaCorpo[] = [
+  zona('lombare', 'la zona lombare', 'lomb\\p{L}*|bassa\\s+schiena|schiena\\s+bassa|parte\\s+bassa\\s+della\\s+schiena|sciatic\\p{L}*|sacro\\p{L}*|coccige', ['schiena', 'dorsale', 'anca', 'pelvi']),
+  zona('dorsale', 'la schiena alta', 'dorsal\\p{L}*|schiena\\s+alta|toracic\\p{L}*|scapol\\p{L}*', ['schiena', 'cervicale', 'lombare', 'spalla']),
+  zona('schiena', 'la schiena', 'schien\\p{L}*|colonna\\s+vertebrale|vertebr\\p{L}*', ['lombare', 'dorsale', 'cervicale']),
+  zona('cervicale', 'il collo', 'cervical\\p{L}*|collo|nuca|trapezi\\p{L}*', ['testa', 'spalla', 'dorsale', 'schiena']),
+  zona('testa', 'la testa', 'vertigin\\p{L}*|capogir\\p{L}*|sbandament\\p{L}*|labirint\\p{L}*|vestibol\\p{L}*|cefale\\p{L}*|mal\\s+di\\s+testa|emicrani\\p{L}*|acufen\\p{L}*|mandibol\\p{L}*', ['cervicale']),
+  zona('spalla', 'la spalla', 'spall\\p{L}*|cuffia\\s+dei\\s+rotatori|sovraspinat\\p{L}*|deltoid\\p{L}*', ['cervicale', 'dorsale', 'gomito']),
+  zona('gomito', 'il gomito', 'gomit\\p{L}*|epicondil\\p{L}*', ['spalla', 'polso']),
+  zona('polso', 'il polso e la mano', 'pols[oi]|tunnel\\s+carpale|dita\\s+della\\s+mano', ['gomito']),
+  zona('anca', "l'anca", 'anc(?:a|he)(?![\\p{L}])|coxartros\\p{L}*|inguin\\p{L}*|glute\\p{L}*|piriforme|bacino', ['lombare', 'ginocchio', 'pelvi']),
+  zona('ginocchio', 'il ginocchio', 'ginocch\\p{L}*|menisc\\p{L}*|rotul\\p{L}*|crociat\\p{L}*', ['anca', 'caviglia']),
+  zona('caviglia', 'la caviglia e il piede', 'cavigli\\p{L}*|pied[ei](?![\\p{L}])|tallon\\p{L}*|plantar\\p{L}*|alluce|achille\\p{L}*', ['ginocchio']),
+  zona('pelvi', 'il pavimento pelvico', 'pavimento\\s+pelvico|perine\\p{L}*|incontinen\\p{L}*|pelvic\\p{L}*', ['anca', 'lombare']),
+];
+
+/** Le zone del corpo nominate in un testo (id). */
+export function zoneNominate(testo: string): string[] {
+  const t = String(testo || '');
+  return ZONE_DEL_CORPO.filter((z) => z.re.test(t)).map((z) => z.id);
+}
+
+const DA_ESERCIZIO = new RegExp(P + '(?:eserciz\\p{L}*|respir\\p{L}*|inspir\\p{L}*|espir\\p{L}*|allung\\p{L}*|stretching|sdrai\\p{L}*|supin\\p{L}*|pancia\\s+in\\s+giù|piega\\p{L}*|pieg[hi]\\p{L}*|ruot\\p{L}*|sollev\\p{L}*|contra[ei]\\p{L}*|spingi|ripeti|ripetizion\\p{L}*|sollecitat\\p{L}*|mobilizz\\p{L}*|rinforz\\p{L}*|massagg\\p{L}*|tieni\\s+(?:la\\s+posizione|per))', 'iu');
+
+
+const MATERIALI = /(?:^|[^\p{L}])(guid[ae]|pdf|e-?book|sched[ae]|programm[ai]|corso|checklist|manuale|piano|mini-?corso|videocorso)(?![\p{L}])/iu;
+
+/**
+ * Il materiale promesso è scritto nel Kit? Se la frase non promette un
+ * materiale («ti rispondo sul tuo caso») va bene; se lo promette, nel Kit
+ * deve esserci lo stesso tipo di materiale (il 09/11 il copione prometteva
+ * «una guida gratuita» a uno studio che non ce l'ha).
+ */
+export function materialeNelKit(materiale: string, kit: string): boolean {
+  const tipo = String(materiale || '').match(MATERIALI)?.[1];
+  if (!tipo) return true;
+  return new RegExp(`(?:^|[^\\p{L}])${tipo.slice(0, 4)}`, 'iu').test(String(kit || ''));
+}
+
+// ── Cautela del copione, come nei reel (revisione v6, 03/12/2026) ─────────
+//
+// Note v6: «Metti le mani dietro la testa e fai dieci respiri profondi.» non
+// riceveva la frase di cautela e Cautele restava verde. Il copione usava la
+// regola stretta del semaforo (conCautela: autotest, «fai 10», «inspira»),
+// i reel quella larga (azionePerIlPaziente: ogni invito a fare qualcosa).
+// Adesso il copione usa la stessa dei reel, sia per aggiungere la frase sia
+// per la voce del semaforo.
+
+// «Ti gira la testa», «quando ruota il collo», «che porta dolore»: dopo un
+// pronome, «che», «quando», «chi» o «non» il verbo racconta, non chiede un
+// gesto. Si neutralizza prima del controllo (come fa il semaforo comune).
+const VERBO_DESCRITTO = /(^|[^\p{L}])(?:mi|ti|gli|le|ci|vi|si|che|quando|chi|non)\s+(?:si\s+|ne\s+)?\p{L}+/giu;
+
+// Nei reel la CTA è una sezione a parte e non conta; nel copione è una
+// frase come le altre: «Lascia un commento», «Guarda il video fino alla
+// fine», «Usa il link in bio» non sono gesti per il paziente (salvo che la
+// stessa frase chieda anche un esercizio).
+const FRASE_DA_CTA = /(?:^|[^\p{L}])(?:comment\p{L}*|scriv\p{L}*|prenot\p{L}*|salva\p{L}*|condivid\p{L}*|segui\p{L}*|link|bio|direct|dm|messaggi\p{L}*|whatsapp|chiam\p{L}*|video|profilo|like|iscriv\p{L}*)(?![\p{L}])/iu;
+
+function chiedeUnGesto(frase: string): boolean {
+  const f = String(frase || '').trim();
+  if (!f || f === FRASE_CAUTELA) return false;
+  if (FRASE_DA_CTA.test(f) && !DA_ESERCIZIO.test(f)) return false;
+  return azionePerIlPaziente(f.replace(VERBO_DESCRITTO, '$1…'));
+}
+
+/** Le frasi che chiedono al paziente di fare qualcosa (stessa regola dei reel). */
+export function frasiConAzione(frasi: string[]): string[] {
+  return (frasi || []).filter(chiedeUnGesto);
+}
+
+/** Vero se il testo ha già una frase di cautela (stessa regola dei reel). */
+function haCautela(testo: string): boolean {
+  return autotestSenzaCautela(`Prova questo. ${String(testo || '')}`).length === 0;
+}
+
+/**
+ * La prima frase del copione che chiede un gesto senza che il copione abbia
+ * una cautela, oppure null. Vale anche quello che vede il semaforo comune.
+ */
+export function copioneSenzaCautela(c: Pick<Copione, 'frasi'> & Partial<Pick<Copione, 'didascalia' | 'testo_in_alto' | 'testi_a_schermo'>>): string | null {
+  const tutto = [c.testo_in_alto || '', ...c.frasi, c.didascalia || '', ...(c.testi_a_schermo || []).map((t) => t.testo)].join('\n');
+  if (haCautela(tutto)) return null;
+  const conGesto = frasiConAzione(c.frasi);
+  if (conGesto.length) return conGesto[0];
+  const delSemaforo = autotestSenzaCautela(tutto);
+  return delSemaforo.length ? (delSemaforo[0].frase || c.frasi[0] || '') : null;
+}
+
+/**
+ * Il copione con la frase di cautela prima dell'invito finale, se chiede un
+ * gesto e non ce l'ha. Durata e «Come girarlo» si ricalcolano.
+ */
+export function copioneConCautela(c: Copione, sanitario = true): Copione {
+  if (!sanitario || copioneSenzaCautela(c) === null) return c;
+  const frasi = [...c.frasi];
+  frasi.splice(Math.max(frasi.length - 1, 0), 0, FRASE_CAUTELA);
+  const durata = durataDalleFrasi(frasi);
+  return { ...c, frasi, durata_stimata_s: durata, come_girarlo: durataComeLeFrasi(c.come_girarlo || [], durata) };
+}
+
+// Promesse secche che restano anche senza «segui»: «Starai meglio.»,
+// «Guarirai», «Non avrai più dolore». Il semaforo comune le sta imparando;
+// finché non le vede, le segnala il copione (una volta sola).
+const PROMESSA_SECCA = /(?:^|[^\p{L}])(?:(?:starai|sarai|ti\s+sentirai)\s+(?:molto\s+|subito\s+|finalmente\s+)?meglio|guarirai|non\s+avrai\s+più\s+(?:dolor|male|fastidi)\p{L}*)(?![\p{L}])/iu;
+
+export type VoceDelCopione = {
+  riga: RigaSemaforo['id'];
+  voce: Voce;
+  /** Si aggiunge solo se la riga non ha già una voce sulla stessa frase. */
+  salvoSeGiaSegnata?: boolean;
+};
+
+// «la zona lombare» → «della zona lombare», «il collo» → «del collo».
+const conDi = (nome: string) => nome
+  .replace(/^il\s/u, 'del ').replace(/^la\s/u, 'della ').replace(/^l'/u, "dell'").replace(/^i\s/u, 'dei ').replace(/^le\s/u, 'delle ');
+const nomiDelleZone = (ids: string[]) => ids.map((id) => conDi(ZONE_DEL_CORPO.find((z) => z.id === id)?.nome || id)).join(' e ');
+
+/**
+ * Le voci del semaforo proprie del copione duplicato: gesto senza cautela,
+ * esercizio rimasto da un'altra parte del corpo, «segui e starai meglio» e
+ * «Starai meglio.», materiale che il Kit non ha. Si aggiungono alle righe del
+ * semaforo comune con conVociInPiu.
+ */
+export function vociDelCopione(
+  c: Pick<Copione, 'frasi' | 'didascalia' | 'lead_magnet' | 'parola_chiave' | 'argomento' | 'tema_originale'>,
+  opz: { kit?: string; sanitario?: boolean } = {},
+): VoceDelCopione[] {
+  const out: VoceDelCopione[] = [];
+  const sanitario = opz.sanitario !== false;
+  const righeDidascalia = String(c.didascalia || '').split('\n');
+  const tutto = [...c.frasi, ...righeDidascalia].join('\n');
+
+  // Gesto senza cautela (se il semaforo comune non l'ha già visto).
+  if (sanitario && !haCautela(tutto) && autotestSenzaCautela(tutto).length === 0) {
+    const frase = frasiConAzione(c.frasi)[0];
+    if (frase) {
+      out.push({
+        riga: 'cautele',
+        voce: {
+          tipo: 'cautela',
+          frase,
+          perche: 'Chiede al paziente di fare un gesto o un esercizio senza la frase di cautela: va messa ogni volta che c\'è un\'azione per il paziente.',
+          proposta: `Aggiungi: «${FRASE_CAUTELA}»`,
+          sostituzione: `${frase}${/[.!?]$/.test(frase) ? '' : '.'} ${FRASE_CAUTELA}`,
+        },
+      });
+    }
+  }
+
+  const argomento = String(c.argomento || '').trim();
+  const zoneTema = zoneNominate(argomento);
+  const zoneOrigine = zoneNominate(String(c.tema_originale || ''));
+  if (argomento && (zoneTema.length || zoneOrigine.length)) {
+    const ammesse = new Set(zoneTema.flatMap((id) => [id, ...(ZONE_DEL_CORPO.find((z) => z.id === id)?.vicine || [])]));
+    const segnate = new Set<string>();
+    for (const f of c.frasi) {
+      if (!DA_ESERCIZIO.test(f)) continue;
+      const fuori = ZONE_DEL_CORPO.find((z) => z.re.test(f) && !ammesse.has(z.id) && (zoneTema.length > 0 || zoneOrigine.includes(z.id)));
+      if (!fuori) continue;
+      segnate.add(f);
+      out.push({
+        riga: 'cautele',
+        voce: {
+          tipo: 'cautela',
+          frase: f,
+          perche: `Esercizio per ${fuori.nome}, ma il video è su «${argomento}»: è rimasto dal video originale.`,
+          proposta: `Riscrivi l'esercizio per «${argomento}», oppure spiega cosa succede e invita a farsi valutare.`,
+        },
+      });
+    }
+    // Revisione v6: l'originale era su un'altra zona (lombare) e il video è
+    // sulle vertigini. Anche gli esercizi che non nominano la zona vengono
+    // da lì: si segnano tutte le frasi che chiedono un gesto, salvo quelle
+    // che nominano una zona del tema.
+    const trasportato = zoneTema.length > 0 && zoneOrigine.length > 0 && !zoneOrigine.some((id) => ammesse.has(id));
+    if (trasportato) {
+      for (const f of frasiConAzione(c.frasi)) {
+        if (segnate.has(f) || zoneNominate(f).some((id) => ammesse.has(id))) continue;
+        out.push({
+          riga: 'cautele',
+          voce: {
+            tipo: 'cautela',
+            frase: f,
+            perche: `L'esercizio viene da un video su un'altra zona: rivedilo per il tuo tema. L'originale parlava ${nomiDelleZone(zoneOrigine)}, il tuo video è su «${argomento}».`,
+            proposta: `Scegli un gesto pensato per «${argomento}», oppure toglilo e invita a farsi valutare.`,
+          },
+        });
+      }
+    }
+  }
+
+  for (const f of [...c.frasi, ...righeDidascalia]) {
+    if (!f || !f.trim()) continue;
+    if (SEGUI_E_STAI_MEGLIO.test(f)) {
+      out.push({
+        riga: 'promesse',
+        voce: {
+          tipo: 'promessa',
+          frase: f.trim(),
+          perche: 'Lega un risultato al seguire il profilo: è una promessa.',
+          proposta: 'Chiudi invitando a commentare o a scrivere, senza promettere niente a chi segue.',
+        },
+      });
+    } else if (sanitario && PROMESSA_SECCA.test(f)) {
+      out.push({
+        riga: 'promesse',
+        salvoSeGiaSegnata: true,
+        voce: {
+          tipo: 'promessa',
+          frase: f.trim(),
+          perche: 'Promette un risultato («starai meglio»): un profilo sanitario non lo pubblica.',
+          proposta: 'Di\' cosa può aiutare e invita a farsi valutare, senza promettere il risultato.',
+        },
+      });
+    }
+  }
+
+  const materiale = String(c.lead_magnet || '').trim();
+  if (opz.kit !== undefined && materiale && !materialeNelKit(materiale, opz.kit)) {
+    const frase = c.frasi.find((f) => MATERIALI.test(f)) || '';
+    const parola = String(c.parola_chiave || '').trim() || 'PAROLA';
+    out.push({
+      riga: 'fatti',
+      voce: {
+        tipo: 'fatto',
+        frase,
+        perche: `Prometti «${materiale}», ma nel Brand Kit non c'è.`,
+        proposta: `Se non ce l'hai, chiudi con «Commenta ${parola} e ti rispondo sul tuo caso».`,
+        ...(frase ? { sostituzione: `Commenta ${parola} e ti rispondo sul tuo caso.` } : {}),
+      },
+    });
+  }
+  return out;
+}
+
+const fraseConfrontabile = (f: string | undefined) => String(f || '').trim().replace(/[\s.!?…]+$/u, '').toLocaleLowerCase('it');
+
+/** Le righe del semaforo comune con in più le voci del copione (una volta sola). */
+export function conVociInPiu(righe: RigaSemaforo[], extra: VoceDelCopione[]): RigaSemaforo[] {
+  return righe.map((r) => {
+    const nuove: Voce[] = [];
+    for (const e of extra) {
+      if (e.riga !== r.id) continue;
+      const presenti = [...r.voci, ...nuove];
+      const gia = presenti.some((v) => v.frase === e.voce.frase && v.perche === e.voce.perche)
+        || (e.salvoSeGiaSegnata && presenti.some((v) => {
+          const a = fraseConfrontabile(v.frase);
+          const b = fraseConfrontabile(e.voce.frase);
+          return !!a && !!b && (a.includes(b) || b.includes(a));
+        }));
+      if (!gia) nuove.push(e.voce);
+    }
+    if (!nuove.length) return r;
+    const voci = [...r.voci, ...nuove];
+    return { ...r, voci, verde: voci.length === 0 };
+  });
+}
+
+// Il testo del copione per il semaforo: un pezzo per riga (testo in alto,
+// frasi, testi a schermo, righe della didascalia). Hook e CTA stanno già
+// dentro le frasi. Le correzioni del semaforo tornano nei campi giusti con
+// applicaAlCopione.
+type PezzoCopione = { campo: 'alto' | 'frase' | 'schermo' | 'didascalia'; i: number; testo: string };
+
+function pezziDelCopione(c: Copione): PezzoCopione[] {
+  const riga = (s: string) => String(s || '').replace(/\s*\n+\s*/g, ' ');
+  const pezzi: PezzoCopione[] = [];
+  if (c.testo_in_alto) pezzi.push({ campo: 'alto', i: 0, testo: riga(c.testo_in_alto) });
+  c.frasi.forEach((f, i) => pezzi.push({ campo: 'frase', i, testo: riga(f) }));
+  c.testi_a_schermo.forEach((t, i) => pezzi.push({ campo: 'schermo', i, testo: riga(t.testo) }));
+  if (c.didascalia) String(c.didascalia).split('\n').forEach((r, i) => pezzi.push({ campo: 'didascalia', i, testo: r }));
+  return pezzi;
+}
+
+/** Il testo su cui si calcola il semaforo del copione. */
+export function testoPerSemaforo(c: Copione): string {
+  return pezziDelCopione(c).map((p) => p.testo).join('\n');
+}
+
+/**
+ * Riporta nei campi del copione un testo corretto dal semaforo (una frase
+ * riscritta, tolta o sostituita). Il testo deve venire da testoPerSemaforo.
+ */
+export function applicaAlCopione(c: Copione, nuovo: string): Copione {
+  const pezzi = pezziDelCopione(c);
+  const vecchio = pezzi.map((p) => p.testo).join('\n');
+  if (nuovo === vecchio) return c;
+  const testi = pezzi.map((p) => p.testo);
+  const inizi: number[] = [];
+  let off = 0;
+  for (const p of pezzi) { inizi.push(off); off += p.testo.length + 1; }
+
+  let p = 0;
+  const max = Math.min(vecchio.length, nuovo.length);
+  while (p < max && vecchio[p] === nuovo[p]) p++;
+  let s = 0;
+  while (s < max - p && vecchio[vecchio.length - 1 - s] === nuovo[nuovo.length - 1 - s]) s++;
+  const fineVecchio = vecchio.length - s;
+  const inserito = nuovo.slice(p, nuovo.length - s);
+  const k = pezzi.findIndex((_x, j) => p <= inizi[j] + testi[j].length);
+  if (k >= 0 && !inserito.includes('\n') && fineVecchio <= inizi[k] + testi[k].length + 1) {
+    // Il caso normale: una frase cambiata dentro un pezzo solo.
+    const t = testi[k];
+    const da = p - inizi[k];
+    const a = Math.min(fineVecchio, inizi[k] + t.length) - inizi[k];
+    testi[k] = (t.slice(0, da) + inserito + t.slice(a)).replace(/[ \t]{2,}/g, ' ').trim();
+  } else {
+    // Altrimenti riga per riga: le righe uguali in testa e in coda restano.
+    const nuove = nuovo.split('\n');
+    let su = 0;
+    while (su < testi.length && su < nuove.length && testi[su] === nuove[su]) su++;
+    let giu = 0;
+    while (giu < testi.length - su && giu < nuove.length - su && testi[testi.length - 1 - giu] === nuove[nuove.length - 1 - giu]) giu++;
+    const cambiate = nuove.slice(su, nuove.length - giu);
+    for (let j = su; j < testi.length - giu; j++) {
+      const n = j - su;
+      testi[j] = n < cambiate.length ? (j === testi.length - giu - 1 ? cambiate.slice(n).join(' ') : cambiate[n]) : '';
+    }
+  }
+
+  const nuovoDi = (campo: PezzoCopione['campo'], i: number, prima: string) => {
+    const j = pezzi.findIndex((x) => x.campo === campo && x.i === i);
+    return j >= 0 ? testi[j] : prima;
+  };
+  const frasiNuove = c.frasi.map((f, i) => nuovoDi('frase', i, f));
+  const frasi = frasiNuove.filter((f) => contaParole(f) > 0);
+  const hook = c.frasi[0] === c.hook_parlato ? (frasi[0] || '') : c.hook_parlato;
+  const iCta = c.frasi.indexOf(c.cta);
+  const cta = iCta >= 0 ? frasiNuove[iCta] : c.cta;
+  const durata = durataDalleFrasi(frasi);
+  const didascalia = c.didascalia ? String(c.didascalia).split('\n').map((r, i) => nuovoDi('didascalia', i, r)).join('\n').trim() : c.didascalia;
+  return {
+    ...c,
+    testo_in_alto: c.testo_in_alto ? nuovoDi('alto', 0, c.testo_in_alto) : c.testo_in_alto,
+    frasi,
+    hook_parlato: hook,
+    cta,
+    testi_a_schermo: c.testi_a_schermo.map((t, i) => ({ ...t, testo: nuovoDi('schermo', i, t.testo) })).filter((t) => t.testo.trim()),
+    didascalia,
+    lead_magnet: c.lead_magnet && !MATERIALI.test([...frasi, didascalia].join('\n')) ? '' : c.lead_magnet,
+    durata_stimata_s: durata,
+    come_girarlo: durataComeLeFrasi(c.come_girarlo, durata),
+  };
+}
+
+// ── Quando si è letta la libreria (revisione v5, 02/12/2026) ────────────
+//
+// Note v5: «Libreria ferma». La lettura automatica era mensile (il 2 del mese
+// alle 3 UTC); il 01/12 è passata al lunedì alle 3 UTC e il giro del 2/12 non
+// è partito. A schermo si dice la data vera dell'ultima lettura riuscita e,
+// se è vecchia, che la libreria è ferma e quando riparte.
+
+export const GIORNI_LIBRERIA_FERMA = 8;
+
+/** Il prossimo lunedì alle 3:00 UTC dopo `oggi` (la lettura automatica). */
+export function prossimaLettura(oggi: Date): Date {
+  const d = new Date(Date.UTC(oggi.getUTCFullYear(), oggi.getUTCMonth(), oggi.getUTCDate(), 3, 0, 0));
+  const giorni = (1 - d.getUTCDay() + 7) % 7;
+  d.setUTCDate(d.getUTCDate() + giorni);
+  if (d.getTime() <= oggi.getTime()) d.setUTCDate(d.getUTCDate() + 7);
+  return d;
+}
+
+export type LetturaLibreria = { ultima: Date | null; giorniFa: number | null; ferma: boolean; prossima: Date };
+
+export type AccountPerLettura = { ultimo_giro?: string | null; ultimo_errore?: string | null };
+
+/**
+ * La data dell'ultima lettura riuscita di un account, oppure null.
+ * Revisione v6 (03/12/2026): ultimo_giro si scriveva anche sui profili in
+ * errore, e la data «ultima lettura riuscita» prendeva il giro più recente
+ * di tutti. Un giro con un errore non conta (Fuori nicchia sì: il profilo
+ * si è letto, solo che non parla del lavoro). Dal 03/12 virali-raccolta
+ * scrive ultimo_giro solo quando la lettura riesce.
+ */
+export function letturaRiuscita(a: AccountPerLettura | null | undefined): string | null {
+  if (!a?.ultimo_giro) return null;
+  const errore = String(a.ultimo_errore || '').trim();
+  return !errore || eFuoriNicchia(errore) ? a.ultimo_giro : null;
+}
+
+/**
+ * Data dell'ultima lettura riuscita (la più recente fra gli account) e se la
+ * libreria è ferma. Gli account si passano interi (si guarda anche l'errore);
+ * una stringa vale come data già riuscita. `ultimoVideoLetto` è la data
+ * dell'ultimo video salvato (virali_video.aggiornato_il): c'è solo se una
+ * lettura è riuscita davvero.
+ */
+export function letturaLibreria(
+  account: Array<AccountPerLettura | string | null | undefined>,
+  oggi: Date,
+  ultimoVideoLetto?: string | null,
+): LetturaLibreria {
+  const date = account.map((a) => (typeof a === 'string' ? a : letturaRiuscita(a)));
+  if (ultimoVideoLetto) date.push(ultimoVideoLetto);
+  const tempi = date.map((x) => (x ? Date.parse(x) : NaN)).filter((t) => Number.isFinite(t));
+  const ultima = tempi.length ? new Date(Math.max(...tempi)) : null;
+  const giorniFa = ultima ? Math.floor((oggi.getTime() - ultima.getTime()) / 86_400_000) : null;
+  return { ultima, giorniFa, ferma: giorniFa === null || giorniFa > GIORNI_LIBRERIA_FERMA, prossima: prossimaLettura(oggi) };
+}
+
+// ── Messaggi d'errore per le persone (revisione v6, 03/12/2026) ─────────
+//
+// Note v6: «Gemini non ha scritto il copione (503)» arrivava a vista. Le
+// funzioni dicono cosa succede e cosa fare, senza nomi di servizi né codici.
+
+const GENERICO = 'Qualcosa non è andato. Riprova tra poco.';
+
+/** Il messaggio per una risposta non riuscita di un servizio esterno. */
+export function messaggioServizio(status: number, servizio = 'Il servizio di scrittura'): string {
+  if (status === 503) return `${servizio} è molto carico in questo momento. Riprova tra 30 secondi.`;
+  if (status === 429) return `${servizio} ha ricevuto troppe richieste in questo momento. Riprova tra un minuto.`;
+  return `${servizio} non ha risposto, riprova tra poco.`;
+}
+
+/**
+ * Un messaggio d'errore pronto per le persone: i nomi tecnici (Gemini,
+ * Apify, JSON, codici HTTP) diventano una frase italiana; un messaggio già
+ * scritto per le persone resta com'è.
+ */
+export function messaggioPerLePersone(msg: unknown, servizio?: string): string {
+  const m = String(msg instanceof Error ? msg.message : msg ?? '').replace(/\s+/g, ' ').trim();
+  if (!m) return GENERICO;
+  const chi = servizio || (/apify|dataset|scraper|actor/i.test(m) ? 'Il servizio che legge i profili' : 'Il servizio di scrittura');
+  if (/\b503\b|overload|unavailable/i.test(m)) return messaggioServizio(503, chi);
+  if (/\b429\b|rate.?limit|too many requests|resource.?exhausted/i.test(m)) return messaggioServizio(429, chi);
+  if (/unexpected token|\bjson\b|\bparse\b/i.test(m)) return 'La risposta è arrivata incompleta. Riprova tra poco.';
+  if (/gemini|openai|apify|\(\d{3}\)|\bstatus\b|\bapi\b|https?:/i.test(m)) return messaggioServizio(0, chi);
+  const inglese = /\b(?:error|failed|cannot|invalid|exception|unknown|undefined|null|not)\b/i.test(m)
+    && !/[àèéìòù]|\b(?:non|riprova|il|la|per|del|della)\b/i.test(m);
+  return inglese ? GENERICO : m;
 }

@@ -8,11 +8,14 @@ import { messaggioErrore } from '@/lib/errors';
 import { senzaNomiDiCampo, urlInserzione } from '@/lib/brand/virali';
 import { eliminaCopione, inserzionePerId, listaCopioni, videoPerId, type CopioneSalvato } from '@/services/virali';
 import CopioneView from './CopioneView';
+import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { dataBreve } from './comuni';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
 
 const CopioniTab: React.FC = () => {
   const { toast } = useToast();
+  // Il semaforo del copione usa il Brand Kit del brand per cui è stato scritto.
+  const { brands } = useActiveBrand();
   const [lista, setLista] = useState<CopioneSalvato[]>([]);
   const [caricando, setCaricando] = useState(false);
   const [aperto, setAperto] = useState<CopioneSalvato | null>(null);
@@ -78,7 +81,7 @@ const CopioniTab: React.FC = () => {
       <Dialog open={!!aperto} onOpenChange={(o) => { if (!o) setAperto(null); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Copione</DialogTitle></DialogHeader>
-          {aperto && <CopioneView copione={aperto.copione} />}
+          {aperto && <CopioneView copione={aperto.copione} brand={brands.find((b) => b.id === aperto.brand_id) || null} brandId={aperto.brand_id} />}
           {originale && (
             <a href={originale} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-sm font-semibold pt-2" style={{ color: 'var(--rosa)' }}>
               <ExternalLink className="h-4 w-4" aria-hidden="true" /> Guarda il video originale

@@ -1,3 +1,4 @@
+import { esitoProfiloLetto } from "../_shared/brand/analisiCompetitor.ts";
 import type { ScrapedRaw, ApifyPost, ApifyProfile } from "./types.ts";
 
 const APIFY_BASE = "https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items";
@@ -32,6 +33,9 @@ export async function scrapeInstagramPosts(
           resultsLimit: 12,
           searchType: "user",
         }),
+        // Apify chiude il suo lavoro a 60 s; la richiesta non resta aperta
+        // oltre 75 s (revisione v4, riga 1: durata massima).
+        signal: AbortSignal.timeout(75_000),
       }
     );
 
@@ -87,6 +91,7 @@ export async function scrapeInstagramProfile(
   try {
     const cu = cleanUsername(username);
     console.log("[apify] scraping profile for:", cu);
+    const inizio = Date.now();
 
     const response = await fetch(
       `${APIFY_BASE}?token=${apifyToken}&timeout=30`,
@@ -99,6 +104,7 @@ export async function scrapeInstagramProfile(
           resultsLimit: 1,
           searchType: "user",
         }),
+        signal: AbortSignal.timeout(40_000),
       }
     );
 
@@ -107,11 +113,20 @@ export async function scrapeInstagramProfile(
       return null;
     }
 
+    // Note revisione v5: un profilo inesistente si distingue da un errore di
+    // lettura. Se Apify risponde con un elemento «error» (not_found, «Page
+    // not found», «Empty or private data»…) il profilo non c'è o è privato;
+    // una lista vuota resta «non so» (può essere un giro finito per tempo).
+    // Revisione v6 (03/12/2026): un profilo inesistente spesso torna come
+    // lista vuota, in pochi secondi. Una lista vuota arrivata presto vuol dire
+    // «non c'è»; arrivata vicino al tempo massimo resta «non so».
     const items = await response.json();
-    if (!items || items.length === 0) return null;
+    const esito = esitoProfiloLetto(items, Date.now() - inizio);
+    if (esito === "vuoto") return { ...profiloInesistente(cu, false), vuoto: true };
+    if (esito === "non_so") return null;
 
     const p = items[0];
-    if (p.error) return null;
+    if (esito === "errore") return profiloInesistente(cu, /private|privat/i.test(`${p.error} ${p.errorDescription || ""}`));
 
     return {
       username: cu,
@@ -126,4 +141,8 @@ export async function scrapeInstagramProfile(
     console.error("[apify] scrape profile exception:", err);
     return null;
   }
+}
+
+function profiloInesistente(username: string, privato: boolean): ApifyProfile {
+  return { username, followersCount: null, followsCount: null, biography: "", fullName: "", verified: false, privato, inesistente: !privato };
 }

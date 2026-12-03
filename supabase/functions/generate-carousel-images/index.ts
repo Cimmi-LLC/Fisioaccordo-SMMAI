@@ -4,9 +4,11 @@ import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit 
 import { corsHeaders, handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { safeFetch } from "../_shared/ssrf.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
+import { scadenzaDa } from "../_shared/durata.ts";
 import { PROMPT_ETICHETTE, assegnaFoto, daGuardare, leggiEtichette, tagDaEtichette } from "../_shared/brand/fotoBrand.ts";
 import { assegnaFotoStorie } from "../_shared/brand/fotoStorie.ts";
 import { resolveProfession, getProfession, DEFAULT_PROFESSION_ID, type ProfessionBrandLike, type ProfessionProfile, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { messaggioBrand, messaggioLimite, messaggioLogin } from "../_shared/messaggiAccesso.ts";
 import {
   AI_MODEL_SETS,
   buildAiPrompt,
@@ -102,15 +104,20 @@ serve(async (req) => {
   const preflight = handlePreflight(req);
   if (preflight) return preflight;
 
+  // Le immagini AI hanno 100 s dall'arrivo della richiesta: oltre, le slide
+  // rimaste cadono sullo stock e la risposta parte ben prima dei 150 s del
+  // gateway (tenuta sotto sforzo, revisione v4 riga 1).
+  const scadenzaAi = scadenzaDa(Date.now(), 100_000);
+
   try {
     // ── Require JWT — anonymous calls were used to enumerate other users' brand pools
     const auth = await requireAuth(req);
-    if (!auth.ok) return jsonResponse(req, { error: auth.error }, auth.status);
+    if (!auth.ok) { console.warn("accesso:", auth.error); return jsonResponse(req, { error: messaggioLogin(auth.status) }, auth.status); }
     const verifiedUserId = auth.userId;
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return jsonResponse(req, { error: "Body invalido" }, 400);
+      return jsonResponse(req, { error: "Richiesta non valida: ricarica la pagina e riprova." }, 400);
     }
     // Note: client-supplied `userId` is IGNORED. We always use verifiedUserId.
     const { slides, carouselId, singleIndex, brandId, debug, excludeIds: clientExcludeIds } = body as Record<string, any>;
@@ -138,19 +145,19 @@ serve(async (req) => {
     // se hanno testo sopra, se c'è un volto) e salva le etichette nei tag.
     // La chiama il sito dopo un caricamento e prima di cercare le foto.
     if ((body as Record<string, unknown>).action === "etichetta") {
-      if (!brandId) return jsonResponse(req, { error: "brandId obbligatorio" }, 400);
+      if (!brandId) return jsonResponse(req, { error: "Manca il brand: scegline uno e riprova." }, 400);
       const admin = adminClient();
       const own = await assertBrandOwnership(admin, verifiedUserId, String(brandId));
-      if (!own.ok) return jsonResponse(req, { error: own.error }, own.status);
+      if (!own.ok) return jsonResponse(req, { error: messaggioBrand(own.status) }, own.status);
       const rl = await requireWithinRateLimit(admin, verifiedUserId, "etichetta-foto", 10, 60);
-      if (!rl.ok) return jsonResponse(req, { error: rl.error }, rl.status);
+      if (!rl.ok) return jsonResponse(req, { error: messaggioLimite("immagini") }, rl.status);
       const esito = await etichettaFotoDelBrand(admin, String(brandId));
       return jsonResponse(req, esito);
     }
 
     const PIXABAY_API_KEY = Deno.env.get("PIXABAY_API_KEY");
     if (!PIXABAY_API_KEY) {
-      return jsonResponse(req, { error: "PIXABAY_API_KEY non configurato" }, 500);
+      return jsonResponse(req, { error: "La ricerca delle foto non è configurata: avvisa l'assistenza." }, 500);
     }
 
     // DEBUG MODE: return raw Pixabay response without filtering. Admin-only.
@@ -159,7 +166,7 @@ serve(async (req) => {
       const supabaseAdmin = adminClient();
       const { data: { user: fullUser } } = await supabaseAdmin.auth.admin.getUserById(verifiedUserId);
       if (!fullUser?.email || !adminList.includes(fullUser.email)) {
-        return jsonResponse(req, { error: "Modalità debug riservata agli admin" }, 403);
+        return jsonResponse(req, { error: "Questa funzione è riservata all'assistenza." }, 403);
       }
       const params = new URLSearchParams({
         key: PIXABAY_API_KEY,
@@ -169,7 +176,7 @@ serve(async (req) => {
         per_page: '5',
         lang: body.testLocale || 'en',
       });
-      const r = await fetch(`https://pixabay.com/api/?${params}`);
+      const r = await fetch(`https://pixabay.com/api/?${params}`, { signal: AbortSignal.timeout(10_000) });
       const status = r.status;
       const text = await r.text();
       let parsed: any = null;
@@ -186,22 +193,22 @@ serve(async (req) => {
     }
 
     if (!slides || !Array.isArray(slides) || slides.length === 0) {
-      return jsonResponse(req, { error: "slides array obbligatorio" }, 400);
+      return jsonResponse(req, { error: "Mancano le slide: ricarica la pagina e riprova." }, 400);
     }
     if (slides.length > 20) {
-      return jsonResponse(req, { error: "Troppi slides (max 20)" }, 400);
+      return jsonResponse(req, { error: "Troppe slide: al massimo 20." }, 400);
     }
 
     const supabaseAdmin = adminClient();
 
     // Rate limit: max 40 batches per minute (a batch can be 1-20 slides)
     const rl = await requireWithinRateLimit(supabaseAdmin, verifiedUserId, "generate-carousel-images", 40, 60);
-    if (!rl.ok) return jsonResponse(req, { error: rl.error }, rl.status);
+    if (!rl.ok) return jsonResponse(req, { error: messaggioLimite("immagini") }, rl.status);
 
     // ── Validate brand ownership BEFORE loading the pool (IDOR protection)
     if (brandId) {
       const own = await assertBrandOwnership(supabaseAdmin, verifiedUserId, String(brandId));
-      if (!own.ok) return jsonResponse(req, { error: own.error }, own.status);
+      if (!own.ok) return jsonResponse(req, { error: messaggioBrand(own.status) }, own.status);
     }
 
     // Sanitize carouselId for path (prevents path traversal)
@@ -364,7 +371,7 @@ serve(async (req) => {
       await Promise.allSettled(daGenerare.map(async ({ slide, originalIndex }: any) => {
         try {
           const prompt = buildAiPrompt(slide, slide?.tipo === "cover", aiStyle, prof.profile);
-          const generated = await generateAiImage(prompt, GEMINI_IMG_KEY, aiAspect, aiModels, OPENAI_IMG_KEY, aiErrors);
+          const generated = await generateAiImage(prompt, GEMINI_IMG_KEY, aiAspect, aiModels, OPENAI_IMG_KEY, aiErrors, scadenzaAi);
           if (!generated) {
             console.log("AI: nessuna immagine per slide " + originalIndex);
             return;
@@ -476,7 +483,7 @@ serve(async (req) => {
     return jsonResponse(req, { images: results });
   } catch (e) {
     console.error("generate-carousel-images error:", e);
-    return jsonResponse(req, { error: "Errore interno" }, 500);
+    return jsonResponse(req, { error: "Qualcosa non ha funzionato con le immagini. Riprova tra poco." }, 500);
   }
 });
 
@@ -535,6 +542,7 @@ async function etichettaFotoDelBrand(
         apiKey: chiave,
         model: "gemini-2.5-flash",
         maxRetries: 2,
+        tempoMassimoMs: 30_000,
         body: {
           contents: [{ role: "user", parts: [{ inline_data: { mime_type: tipo, data: btoa(bin) } }, { text: PROMPT_ETICHETTE }] }],
           generationConfig: { temperature: 0, responseMimeType: "application/json" },
@@ -931,9 +939,18 @@ async function pixabaySearch(
     orientation: 'all',
   });
 
-  const response = await fetch(`https://pixabay.com/api/?${params}`, {
-    headers: { 'Accept': 'application/json' },
-  });
+  // 10 s al massimo: lo stock e il ripiego quando l'AI non ce la fa, non deve
+  // a sua volta tenere aperta la richiesta.
+  let response: Response;
+  try {
+    response = await fetch(`https://pixabay.com/api/?${params}`, {
+      headers: { 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (e) {
+    console.warn(`Pixabay non ha risposto per "${query}":`, (e as Error)?.name || e);
+    return [];
+  }
 
   if (!response.ok) {
     console.warn(`Pixabay HTTP ${response.status} for "${query}"`);

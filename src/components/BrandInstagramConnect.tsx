@@ -4,6 +4,7 @@ import { CheckCircle2, Instagram, Loader2, Unlink } from 'lucide-react';
 import { MetaService, type MetaConnectionData } from '@/services/metaService';
 import { useToast } from '@/hooks/use-toast';
 
+import { messaggioErrore } from '@/lib/errors';
 interface Props {
   brandId: string;
   brandName: string;
@@ -29,7 +30,7 @@ const BrandInstagramConnect: React.FC<Props> = ({ brandId, brandName, connection
     } catch (error) {
       toast({
         title: 'Errore',
-        description: error instanceof Error ? error.message : "Impossibile avviare l'autenticazione",
+        description: messaggioErrore(error, "Non sono riuscito ad avviare il collegamento. Riprova tra poco."),
         variant: 'destructive',
       });
       setBusy(false);

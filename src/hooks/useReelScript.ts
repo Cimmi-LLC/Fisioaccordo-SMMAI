@@ -1,5 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
+import { nuovoGruppo } from '@/lib/codaGenerazioni';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { messaggioErrore } from '@/lib/errors';
@@ -7,6 +9,7 @@ import { archiveContent } from '@/services/archiveService';
 import {
   doppioneDi, doppioniNelLotto, pezziDelloScript, testoReelPerArchivio, titoliDiversi, type AngoloReel, type PezziScript,
 } from '@/lib/brand/copioneReel';
+import type { ContenutoPrecedente } from '@/lib/brand/semaforo';
 import type { DomandaReel, ReelScript } from '@/types/reel';
 
 type Durata = 30 | 45 | 60;
@@ -21,18 +24,31 @@ function pezziDaAngolo(a: AngoloReel): PezziScript {
 
 export const useReelScript = () => {
   const { toast } = useToast();
-  const { activeBrandId } = useActiveBrand();
+  const { activeBrandId, activeBrand } = useActiveBrand();
   const [scripts, setScripts] = useState<ReelScript[]>([]);
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [fase, setFase] = useState<FaseReel>(null);
   const [avvisi, setAvvisi] = useState<string[]>([]);
+  /**
+   * L'errore dell'ultima generazione, che resta sulla pagina finché non si
+   * riprova. Revisione v5: «al primo tentativo la pagina è tornata vuota senza
+   * messaggio». L'errore stava solo in un toast, che si chiude da solo dopo
+   * pochi secondi e viene sostituito dal primo toast che arriva dopo: chi
+   * aspettava guardando altrove ritrovava la pagina vuota.
+   */
+  const [errore, setErrore] = useState<string | null>(null);
+  /** Il tema degli script mostrati (per il semaforo: dati chiesti e numeri della richiesta). */
+  const [tema, setTema] = useState('');
+  /** Gli ultimi script in Archivio, per la riga «Già detto» del semaforo. */
+  const [ultimi, setUltimi] = useState<ContenutoPrecedente[]>([]);
   /** Il tema non sembra del mestiere: si aspetta la conferma di chi scrive. */
   const [domandaTema, setDomandaTema] = useState<(DomandaReel & Richiesta) | null>(null);
   const ultimaRichiesta = useRef<Richiesta | null>(null);
 
   const generateScripts = useCallback(async (topic: string, qty: number = 1, durata: Durata = 45, opz: { confermaTema?: boolean } = {}) => {
     if (!topic.trim()) {
+      setErrore('Scrivi di cosa vuoi parlare nel reel, poi genera.');
       toast({ title: 'Scrivi un argomento', variant: 'destructive' });
       return;
     }
@@ -43,13 +59,16 @@ export const useReelScript = () => {
     setGenerating(true);
     setScripts([]);
     setAvvisi([]);
+    setErrore(null);
     setDomandaTema(null);
     setProgress({ done: 0, total: count });
 
+    // Angoli e copioni sono una generazione sola nella coda della scheda.
+    const gruppoReel = nuovoGruppo('reel');
     const chiama = async (body: Record<string, unknown>) => {
-      const { data, error } = await supabase.functions.invoke('generate-reel-script', {
+      const { data, error } = await invocaFunzione('generate-reel-script', {
         body: { topic: tema, brandId: activeBrandId, durata, ...body },
-      });
+      }, { gruppo: gruppoReel, nome: 'Copione del reel' });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       return data;
@@ -103,7 +122,7 @@ export const useReelScript = () => {
         .filter((x): x is { i: number; s: ReelScript } => !!x && Array.isArray(x.s?.sezioni));
       if (lotto.length === 0) {
         const primo = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-        throw primo?.reason ?? new Error('Nessuno script generato');
+        throw primo?.reason ?? new Error('Non è uscito nessuno script: riprova tra poco.');
       }
 
       // 3. Controllo dopo: se due script hanno gancio, azione o chiusura quasi
@@ -135,8 +154,15 @@ export const useReelScript = () => {
       // prima prende la prima frase del suo gancio.
       const titoli = titoliDiversi(lotto.map((x) => ({ titolo: x.s.titolo_reel, gancio: pezziDelloScript(x.s.sezioni).gancio })));
       const finiti = lotto.map((x, k) => (titoli[k] && titoli[k] !== x.s.titolo_reel ? { ...x.s, titolo_reel: titoli[k] } : x.s));
+      const falliti = count - finiti.length;
       setScripts(finiti);
-      setAvvisi([...new Set([...avvisiLotto, ...finiti.flatMap((s) => s.avvisi || [])])]);
+      setTema(tema);
+      setUltimi(finiti.find((s) => Array.isArray(s.ultimi))?.ultimi || []);
+      setAvvisi([...new Set([
+        ...avvisiLotto,
+        ...finiti.flatMap((s) => s.avvisi || []),
+        ...(falliti > 0 ? [`${falliti} script su ${count} non sono usciti: genera di nuovo per averne altri.`] : []),
+      ])]);
 
       // 4. Si salvano in Archivio (scheda «Non pubblicato», etichetta Reel):
       // prima cambiando pagina si perdevano.
@@ -150,7 +176,6 @@ export const useReelScript = () => {
       })));
       const nonSalvati = salvati.filter((id) => !id).length;
 
-      const falliti = count - finiti.length;
       toast({
         title: finiti.length === 1 ? 'Script pronto' : `${finiti.length} script pronti`,
         description: [
@@ -159,7 +184,9 @@ export const useReelScript = () => {
         ].filter(Boolean).join(' '),
       });
     } catch (err: unknown) {
-      toast({ title: 'Script non generati', description: messaggioErrore(err), variant: 'destructive' });
+      const msg = messaggioErrore(err);
+      setErrore(msg);
+      toast({ title: 'Script non generati', description: msg, variant: 'destructive' });
     } finally {
       setGenerating(false);
       setFase(null);
@@ -174,6 +201,11 @@ export const useReelScript = () => {
   }, [domandaTema, generateScripts]);
 
   const annullaTema = useCallback(() => setDomandaTema(null), []);
+
+  /** Lo script corretto dal semaforo (una frase usata o riscritta con un clic). */
+  const aggiornaScript = useCallback((index: number, nuovo: ReelScript) => {
+    setScripts((lista) => lista.map((s, i) => (i === index ? nuovo : s)));
+  }, []);
 
   // Backwards-compat alias (single script)
   const generateScript = useCallback(async (topic: string) => {
@@ -214,6 +246,12 @@ export const useReelScript = () => {
     progress,
     fase,
     avvisi,
+    errore,
+    tema,
+    ultimi,
+    activeBrand,
+    activeBrandId,
+    aggiornaScript,
     domandaTema,
     confermaTema,
     annullaTema,

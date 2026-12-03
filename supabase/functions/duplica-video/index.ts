@@ -13,13 +13,16 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, TempoScaduto, eTempoScaduto, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
 import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
-import { FRASE_CAUTELA, REGOLA_SEMAFORO, avvisiSemaforo, conCautela, regolaData, regolaFattiStudio, regolaTono } from "../_shared/brand/semaforo.ts";
+import { REGOLA_SEMAFORO, quantiGialli, regolaData, regolaFattiStudio, regolaTono, semaforo, type OpzioniSemaforo, type RigaSemaforo } from "../_shared/brand/semaforo.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import {
   SISTEMA_ANALISI,
-  durataDalleFrasi,
+  copioneConCautela,
+  messaggioPerLePersone,
+  messaggioServizio,
   videoAdatto,
   SISTEMA_COPIONE,
   leggiAnalisi,
@@ -28,10 +31,14 @@ import {
   paroleVietateIn,
   promptAnalisi,
   promptCopione,
+  conVociInPiu,
   testoDelCopione,
+  testoPerSemaforo,
   urlInserzione,
+  vociDelCopione,
   type AnalisiVideo,
   type BrandPerCopione,
+  type Copione,
   type TipoCopia,
 } from "../_shared/brand/virali.ts";
 
@@ -61,6 +68,8 @@ type Origine = {
 serve(async (req) => {
   const pre = handlePreflight(req);
   if (pre) return pre;
+  // Durata massima (revisione v4, riga 1): sotto i 150 s del gateway.
+  const scadenza = scadenzaDa();
 
   try {
     const auth = await requireAuth(req);
@@ -72,12 +81,12 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const azione = String(body?.azione || "");
     const gemini = Deno.env.get("GEMINI_API_KEY");
-    if (!gemini) return jsonResponse(req, { error: "GEMINI_API_KEY non configurata" }, 500);
+    if (!gemini) return jsonResponse(req, { error: "Questa funzione non è ancora attiva: scrivici per attivarla." }, 500);
 
     const origine = await caricaOrigine(auth.authHeader, body);
     if (!origine) return jsonResponse(req, { error: "Video non trovato" }, 404);
 
-    const analisi = origine.analisi || (await analizza(admin, gemini, origine));
+    const analisi = origine.analisi || (await analizza(admin, gemini, origine, scadenza));
     // Note revisione v4: un video di ballo dava «Perché funziona» e nessun
     // copione, senza un messaggio. Se non si può rifare, lo si dice subito.
     const adatto = videoAdatto(analisi);
@@ -96,7 +105,7 @@ serve(async (req) => {
       const { data: brand } = await admin.from("brands").select("*").eq("id", brandId).maybeSingle();
       if (!brand) return jsonResponse(req, { error: "Brand non trovato" }, 404);
 
-      const copione = await scriviCopione(gemini, analisi, tipo, brand as BrandPerCopione & Grezzo, origine, argomento);
+      const copione = await scriviCopione(gemini, analisi, tipo, brand as BrandPerCopione & Grezzo, origine, argomento, scadenza);
       const { data: salvato, error } = await admin.from("virali_copioni").insert({
         user_id: auth.userId,
         brand_id: brandId,
@@ -111,9 +120,15 @@ serve(async (req) => {
 
     return jsonResponse(req, { error: "azione sconosciuta" }, 400);
   } catch (e) {
+    if (eTempoScaduto(e)) {
+      console.warn("duplica-video: tempo massimo superato");
+      return jsonResponse(req, { error: MESSAGGIO_TEMPO_SCADUTO, tempoScaduto: true });
+    }
     const msg = e instanceof Error ? e.message : "Errore sconosciuto";
     console.error("duplica-video:", msg);
-    return jsonResponse(req, { error: msg }, 500);
+    // Revisione v6: niente nomi tecnici a vista («Gemini non ha scritto il
+    // copione (503)»): una frase italiana con cosa fare.
+    return jsonResponse(req, { error: messaggioPerLePersone(msg) }, 500);
   }
 });
 
@@ -164,11 +179,11 @@ async function caricaOrigine(authHeader: string, body: Grezzo): Promise<Origine 
 
 // ── Analisi del video ───────────────────────────────────────────────────
 
-async function analizza(admin: Admin, gemini: string, o: Origine): Promise<AnalisiVideo> {
+async function analizza(admin: Admin, gemini: string, o: Origine, scadenza?: number): Promise<AnalisiVideo> {
   let video = o.video_url ? await scarica(o.video_url) : null;
   if (!video) {
     // I link delle piattaforme scadono in pochi giorni: se ne chiede uno nuovo ad Apify.
-    const nuovo = await linkFresco(o);
+    const nuovo = await linkFresco(o, scadenza);
     if (nuovo) {
       await admin.from(o.tabella).update({ video_url: nuovo }).eq("id", o.id);
       video = await scarica(nuovo);
@@ -179,6 +194,7 @@ async function analizza(admin: Admin, gemini: string, o: Origine): Promise<Anali
   const res = await callGeminiWithRetry({
     apiKey: gemini,
     model: MODELLO,
+    scadenza,
     body: {
       system_instruction: { parts: [{ text: SISTEMA_ANALISI }] },
       contents: [{
@@ -191,7 +207,11 @@ async function analizza(admin: Admin, gemini: string, o: Origine): Promise<Anali
       generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
     },
   });
-  if (!res.ok) throw new Error(`Gemini non ha guardato il video (${res.status})`);
+  if (res.tempo) throw new TempoScaduto();
+  if (!res.ok) {
+    console.error("duplica-video: analisi del video non riuscita", res.status);
+    throw new Error(messaggioServizio(res.status, "Il servizio che guarda il video"));
+  }
   const analisi = leggiAnalisi(testoGemini(res.data));
   await admin.from(o.tabella).update({ analisi, analisi_il: new Date().toISOString() }).eq("id", o.id);
   return analisi;
@@ -221,26 +241,36 @@ async function scarica(url: string): Promise<{ base64: string; mime: string } | 
   }
 }
 
-async function apifySync(attore: string, input: Grezzo): Promise<Grezzo[]> {
+async function apifySync(attore: string, input: Grezzo, scadenza?: number): Promise<Grezzo[]> {
   const token = Deno.env.get("APIFY_API_TOKEN");
   if (!token) return [];
-  const res = await fetch(`${APIFY}/acts/${attore}/run-sync-get-dataset-items?token=${token}&timeout=120`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!res.ok) return [];
-  const items = await res.json();
-  return Array.isArray(items) ? items : [];
+  // Apify può tenere la chiamata aperta 120 s: mai oltre il tempo che resta,
+  // lasciando 40 s a Gemini per guardare il video.
+  const ms = tempoPerChiamata(scadenza === undefined ? undefined : scadenza - 40_000, 120_000);
+  if (ms === null) return [];
+  try {
+    const res = await fetch(`${APIFY}/acts/${attore}/run-sync-get-dataset-items?token=${token}&timeout=${Math.max(10, Math.floor(ms / 1000) - 5)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(ms),
+    });
+    if (!res.ok) return [];
+    const items = await res.json();
+    return Array.isArray(items) ? items : [];
+  } catch (e) {
+    console.warn("Apify non ha risposto in tempo:", e instanceof Error ? e.message : String(e));
+    return [];
+  }
 }
 
-async function linkFresco(o: Origine): Promise<string | null> {
+async function linkFresco(o: Origine, scadenza?: number): Promise<string | null> {
   if (o.piattaforma === "instagram") {
-    const [p] = await apifySync("apify~instagram-scraper", { directUrls: [o.url], resultsType: "posts", resultsLimit: 1, addParentData: false });
+    const [p] = await apifySync("apify~instagram-scraper", { directUrls: [o.url], resultsType: "posts", resultsLimit: 1, addParentData: false }, scadenza);
     return typeof p?.videoUrl === "string" ? p.videoUrl : null;
   }
   if (o.piattaforma === "tiktok") {
-    const [p] = await apifySync("clockworks~tiktok-scraper", { postURLs: [o.url], resultsPerPage: 1, shouldDownloadVideos: true, shouldDownloadCovers: false });
+    const [p] = await apifySync("clockworks~tiktok-scraper", { postURLs: [o.url], resultsPerPage: 1, shouldDownloadVideos: true, shouldDownloadCovers: false }, scadenza);
     const media = Array.isArray(p?.mediaUrls) ? (p.mediaUrls as unknown[]).find((u) => typeof u === "string") as string | undefined : undefined;
     if (!media) return null;
     // I file scaricati da Apify stanno nel suo archivio: si leggono col token.
@@ -250,7 +280,7 @@ async function linkFresco(o: Origine): Promise<string | null> {
       : media;
   }
   if (o.ad_id) {
-    const [a] = await apifySync("apify~facebook-ads-scraper", { startUrls: [{ url: urlInserzione(o.ad_id) }], resultsLimit: 1 });
+    const [a] = await apifySync("apify~facebook-ads-scraper", { startUrls: [{ url: urlInserzione(o.ad_id) }], resultsLimit: 1 }, scadenza);
     return a ? leggiInserzione(a, new Date())?.video_url || null : null;
   }
   return null;
@@ -258,7 +288,7 @@ async function linkFresco(o: Origine): Promise<string | null> {
 
 // ── Copione ─────────────────────────────────────────────────────────────
 
-async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "") {
+async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "", scadenza?: number) {
   const prof = resolveProfession(brand as ProfessionBrandLike);
   const sanitario = prof.id !== "altro";
   const g = brand as Grezzo;
@@ -284,58 +314,69 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     const res = await callGeminiWithRetry({
       apiKey: gemini,
       model: MODELLO,
+      scadenza,
       body: {
         system_instruction: { parts: [{ text: SISTEMA_COPIONE }] },
         contents: [{ role: "user", parts: [{ text: testo }] }],
         generationConfig: { temperature: 0.7, responseMimeType: "application/json" },
       },
     });
-    if (!res.ok) throw new Error(`Gemini non ha scritto il copione (${res.status})`);
+    if (res.tempo) throw new TempoScaduto();
+    if (!res.ok) {
+      console.error("duplica-video: copione non scritto", res.status);
+      throw new Error(messaggioServizio(res.status));
+    }
     return leggiCopione(testoGemini(res.data), tipo);
   };
 
-  let copione = await chiedi(prompt);
-  const vietate = paroleVietateIn(testoDelCopione(copione), brand.parole_da_evitare || []);
-  if (vietate.length) {
-    // Una sola correzione: stesso copione senza le parole vietate.
-    copione = await chiedi(`${prompt}\n\nHai già scritto questo copione:\n${JSON.stringify(copione)}\n\nRiscrivilo uguale togliendo queste parole, che non si usano mai: ${vietate.join(", ")}.`);
-  }
-  // Autotest o esercizio a chi ha vertigini, formicolii, dolore che scende:
-  // la frase di cautela si aggiunge prima dell'invito finale, se manca.
-  if (sanitario && conCautela(testoDelCopione(copione)) !== testoDelCopione(copione).trim()) {
-    const frasi = [...copione.frasi];
-    frasi.splice(Math.max(frasi.length - 1, 0), 0, FRASE_CAUTELA);
-    copione = { ...copione, frasi, durata_stimata_s: durataDalleFrasi(frasi) };
-  }
-  // Il semaforo comune (note revisione v4): promesse, promozioni, fatti che
-  // il Kit non dice, date, cautele, consigli assoluti. Le voci gialle non si
-  // riscrivono: si segnalano a chi registra.
+  // Il copione passa dallo stesso filtro dei reel (note revisione v5,
+  // 02/12/2026: il riquadro «Da rivedere prima di registrare» non compariva e
+  // «Il primo passo, quindi, per eliminare quei sintomi di vertigini» passava):
+  // semaforo comune + voci del copione (esercizio rimasto da un'altra parte del
+  // corpo, «segui e starai meglio», materiale che il Kit non ha) + parole
+  // vietate. Se c'è qualcosa, UNA riscrittura con l'elenco delle frasi; si
+  // tiene solo se ha meno problemi della prima.
   const fonti = testoDelKit(g);
-  const avvisi = avvisiSemaforo(testoDelCopione(copione), {
+  const opz: OpzioniSemaforo = {
     sanitario,
     coseDaNonDire: brand.parole_da_evitare || [],
     fonti,
     oggi: new Date(),
+    fattiStudio,
+    ...(argomento ? { richiesta: argomento } : {}),
+  };
+  // Il tema dell'originale: topic e seed (revisione v6: «mal di schiena»
+  // da solo non diceva la zona, il seed sì).
+  const temaOriginale = [analisi.topic, analisi.seed].map((x) => String(x || "").trim()).filter(Boolean).join(" · ");
+  const conTema = (c: Copione): Copione => ({
+    ...c,
+    ...(argomento ? { argomento } : {}),
+    ...(temaOriginale ? { tema_originale: temaOriginale } : {}),
   });
-  // Un materiale promesso (guida, pdf, programma) deve stare nel Kit: il
-  // 09/11 il copione prometteva «una guida gratuita per i tuoi sbandamenti»
-  // a uno studio che non ce l'ha. Si controlla solo se il copione ne promette uno.
-  const materiale = (copione.lead_magnet || "").trim();
-  if (materiale && !materialeNelKit(materiale, fonti)) {
-    avvisi.push(`Materiale promesso: «${materiale}» nel Brand Kit non c'è → se non ce l'hai, togli il materiale e chiudi con «commenta ${copione.parola_chiave || "PAROLA"} e ti rispondo sul tuo caso».`);
+  // Ogni gesto chiesto al paziente vuole la frase di cautela, prima
+  // dell'invito finale (revisione v6: la stessa regola dei reel,
+  // azionePerIlPaziente; prima valeva solo per autotest ed esercizi a chi ha
+  // vertigini, formicolii, dolore che scende).
+  const conFraseDiCautela = (c: Copione): Copione => copioneConCautela(c, sanitario);
+  const righeDi = (c: Copione): RigaSemaforo[] => conVociInPiu(semaforo(testoPerSemaforo(c), opz), vociDelCopione(c, { kit: fonti, sanitario }));
+  const vietateDi = (c: Copione) => paroleVietateIn(testoDelCopione(c), brand.parole_da_evitare || []);
+  const problemiDi = (c: Copione) => quantiGialli(righeDi(c)) + vietateDi(c).length;
+
+  let copione = conFraseDiCautela(conTema(await chiedi(prompt)));
+  if (problemiDi(copione) > 0) {
+    const elenco = [
+      ...vietateDi(copione).map((p) => `- La parola «${p}» non si usa mai: toglila.`),
+      ...righeDi(copione).flatMap((r) => r.voci).map((v) => `- ${v.frase ? `«${v.frase}»: ` : ""}${v.perche}${v.proposta ? ` → ${v.proposta}` : ""}`),
+    ].slice(0, 14).join("\n");
+    try {
+      const secondo = conFraseDiCautela(conTema(await chiedi(`${prompt}\n\nHai già scritto questo copione:\n${JSON.stringify(copione)}\n\nRiscrivilo uguale (stessa struttura, stessa lunghezza) correggendo SOLO questi punti:\n${elenco}`)));
+      if (problemiDi(secondo) < problemiDi(copione)) copione = secondo;
+    } catch (e) {
+      console.error("duplica-video: riscrittura del copione non riuscita:", e instanceof Error ? e.message : e);
+    }
   }
+  // Quello che resta lo mostra il semaforo sotto il copione, con «Riscrivi
+  // con un clic». da_rivedere resta per i copioni letti da altre parti.
+  const avvisi = righeDi(copione).flatMap((r) => r.voci).map((v) => `${v.frase ? `«${v.frase}»: ` : ""}${v.perche}${v.proposta ? ` → ${v.proposta}` : ""}`);
   return avvisi.length ? { ...copione, da_rivedere: avvisi } : copione;
-}
-
-const MATERIALI = /\b(?:guid[ae]|pdf|e-?book|sched[ae]|programm[ai]|corso|checklist|manuale|piano|mini-?corso|videocorso)\b/iu;
-
-/**
- * Il materiale promesso è scritto nel Kit? Se la frase non promette un
- * materiale («ti rispondo sul tuo caso») va bene; se lo promette, nel Kit
- * deve esserci lo stesso tipo di materiale.
- */
-function materialeNelKit(materiale: string, kit: string): boolean {
-  const tipo = materiale.match(MATERIALI)?.[0];
-  if (!tipo) return true;
-  return new RegExp(`\\b${tipo.slice(0, 4)}`, "iu").test(kit);
 }

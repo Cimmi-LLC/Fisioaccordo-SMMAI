@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { messaggioErrore } from '@/lib/errors';
-import type { EsempioTema } from '@/lib/brand/ideeSicure';
+import { RIGA_ULTIMA_RICERCA, eRigaUltimaRicerca, fraseTolte, leggiUltimaRicerca, rigaUltimaRicerca, type EsempioTema, type UltimaRicercaSalvata } from '@/lib/brand/ideeSicure';
 
 export interface TrendingTopic {
   id: string;
@@ -17,6 +18,25 @@ export interface TrendingTopic {
   suggested_format?: string | null;
   /** 1-2 video della libreria Video virali che parlano dello stesso tema. */
   esempi?: EsempioTema[];
+}
+
+/** Un tema tolto dal filtro, col motivo (note revisione v4 e v5: non spariscono in silenzio). */
+export interface TemaTolto {
+  topic: string;
+  motivo: string;
+}
+
+/**
+ * L'ultima ricerca salvata in database. Revisione v6: per brand, con
+ * piattaforma, avviso e temi tolti (riga di riepilogo, vedi ideeSicure).
+ */
+export interface RicercaDalDatabase {
+  niche: string;
+  quando: string;
+  trends: TrendingTopic[];
+  platform?: string;
+  avviso?: string | null;
+  tolte?: TemaTolto[];
 }
 
 export const useTrends = () => {
@@ -37,9 +57,10 @@ export const useTrends = () => {
         .from('trending_topics')
         .select('*')
         .gte('expires_at', new Date().toISOString())
+        .neq('topic', RIGA_ULTIMA_RICERCA)
         .order('trend_score', { ascending: false });
       if (error) throw error;
-      if (!ripristinato.current) setTrends((data as any[]) || []);
+      if (!ripristinato.current) setTrends(((data as any[]) || []).filter((r) => !eRigaUltimaRicerca(r)));
     } catch (err) {
       console.error('Error fetching trends:', err);
     } finally {
@@ -55,7 +76,7 @@ export const useTrends = () => {
     try {
       const excludeTopics = append ? trends.map(t => t.topic) : [];
 
-      const { data, error } = await supabase.functions.invoke('find-trends', {
+      const { data, error } = await invocaFunzione('find-trends', {
         body: { niche, platform, count: 10, excludeTopics, contesto, brandId }
       });
       if (error) throw error;
@@ -96,12 +117,15 @@ export const useTrends = () => {
         setTrends(enrichedTrends);
       }
 
-      const tolte = Number(data.tolte) || 0;
+      const tolteDettaglio: TemaTolto[] = (Array.isArray(data.tolte_dettaglio) ? data.tolte_dettaglio : [])
+        .map((t: { topic?: unknown; motivo?: unknown }) => ({ topic: String(t?.topic ?? ''), motivo: String(t?.motivo ?? '') }))
+        .filter((t: TemaTolto) => t.topic);
+      const tolte = Math.max(Number(data.tolte) || 0, tolteDettaglio.length);
       toast({
-        title: `${newTrends.length} temi per ${niche}`,
-        description: tolte ? `Ne ho tolti ${tolte} che promettevano risultati o erano promozioni.` : undefined,
+        title: `${newTrends.length} ${newTrends.length === 1 ? 'tema' : 'temi'} per ${niche}`,
+        description: tolte ? `${fraseTolte(tolte)}: ${tolte === 1 ? 'lo trovi' : 'li trovi'} in fondo alla lista, col motivo.` : undefined,
       });
-      return { trends: append ? null : enrichedTrends, nuovi: enrichedTrends as TrendingTopic[], tolte };
+      return { trends: append ? null : enrichedTrends, nuovi: enrichedTrends as TrendingTopic[], tolte, tolteDettaglio };
     } catch (err) {
       toast({ title: 'Temi non trovati', description: messaggioErrore(err), variant: 'destructive' });
       return null;
@@ -136,5 +160,67 @@ export const useTrends = () => {
     setTrends(salvati);
   }, []);
 
-  return { trends, loading, searching, findTrends, removeTrend, ripristina, refetch: fetchTrends };
+  /**
+   * Salva in database l'ultima ricerca del brand (revisione v6): toglie il
+   * riepilogo di prima di quel brand e scrive quello nuovo. Se non riesce si
+   * perde solo il ripiego: la ricerca resta nel browser.
+   */
+  const salvaUltimaRicerca = useCallback(async (brandId: string | null, u: Omit<UltimaRicercaSalvata<TrendingTopic>, 'brand_id'>): Promise<boolean> => {
+    if (!user || !brandId) return false;
+    try {
+      const { error: errCanc } = await supabase
+        .from('trending_topics')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('topic', RIGA_ULTIMA_RICERCA)
+        .eq('source', brandId);
+      if (errCanc) throw errCanc;
+      const { error } = await supabase.from('trending_topics').insert(rigaUltimaRicerca(user.id, { ...u, brand_id: brandId }) as any);
+      if (error) throw error;
+      return true;
+    } catch (err) {
+      console.warn('Ultima ricerca dei trend non salvata in database:', err);
+      return false;
+    }
+  }, [user]);
+
+  /**
+   * L'ultima ricerca salvata in database (note revisione v5: rientrando la
+   * pagina era vuota). Revisione v6: prima il riepilogo del brand attivo, con
+   * avviso e temi tolti; se non c'è (ricerche fatte prima del 03/12/2026) e
+   * c'è un brand solo, le righe dei temi come prima: della stessa nicchia,
+   * salvate entro 10 minuti dall'ultima.
+   */
+  const ultimaDalDatabase = useCallback(async (brandId: string | null = null, unBrandSolo = false): Promise<RicercaDalDatabase | null> => {
+    if (!user) return null;
+    if (brandId) {
+      const { data } = await supabase
+        .from('trending_topics')
+        .select('topic, source, suggested_content, created_at')
+        .eq('user_id', user.id)
+        .eq('topic', RIGA_ULTIMA_RICERCA)
+        .eq('source', brandId)
+        .order('created_at', { ascending: false })
+        .limit(3);
+      const u = leggiUltimaRicerca<TrendingTopic>(data as any[], brandId);
+      if (u && u.trends.length) return { niche: u.niche, quando: u.quando, trends: u.trends, platform: u.platform, avviso: u.avviso, tolte: u.tolte };
+    }
+    if (!unBrandSolo) return null;
+    const { data, error } = await supabase
+      .from('trending_topics')
+      .select('*')
+      .eq('user_id', user.id)
+      .neq('topic', RIGA_ULTIMA_RICERCA)
+      .order('created_at', { ascending: false })
+      .limit(40);
+    if (error || !data?.length) return null;
+    const righe = (data as TrendingTopic[]).filter((r) => !eRigaUltimaRicerca(r));
+    if (!righe.length) return null;
+    const prima = righe[0];
+    const ultimo = Date.parse(prima.created_at);
+    const stessa = righe.filter((r) => r.category === prima.category && ultimo - Date.parse(r.created_at) <= 10 * 60_000);
+    return { niche: prima.category, quando: prima.created_at, trends: stessa.reverse() };
+  }, [user]);
+
+  return { trends, loading, searching, findTrends, removeTrend, ripristina, ultimaDalDatabase, salvaUltimaRicerca, refetch: fetchTrends };
 };

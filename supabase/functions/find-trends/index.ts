@@ -1,10 +1,11 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
-import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
+import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
-import { REGOLA_IDEE, esempiPerTema, filtraIdee, testoDelKit, type KitPerIdee, type VideoPerEsempio } from "../_shared/brand/ideeSicure.ts";
-import { eFuoriNicchia } from "../_shared/brand/virali.ts";
+import { REGOLA_IDEE, esempiPerTema, filtraIdee, temaFuoriDaiServizi, testoDelKit, type KitPerIdee, type VideoPerEsempio } from "../_shared/brand/ideeSicure.ts";
+import { eFuoriNicchia, messaggioPerLePersone, messaggioServizio } from "../_shared/brand/virali.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, fetchEntro } from "../_shared/durata.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -71,10 +72,21 @@ serve(async (req) => {
     const kit = brand ? testoDelKit(brand) : (typeof contesto === "string" ? contesto.trim() : "");
     // Servizi e pubblico del brand: senza, uno studio che tratta solo
     // cervicale e vertigini riceveva temi da fisioterapia generica.
+    // Note revisione v5 (02/12/2026): per «pavimento pelvico», fuori dai
+    // servizi del Kit, l'avviso diceva «le idee sono in tema» ma la regola qui
+    // sotto ne spostava 7 su 10 sui servizi del Kit. Se il tema chiesto non è
+    // fra i servizi, le idee restano sul tema chiesto e l'avviso lo dice.
+    const temaFuori = !!brand && typeof niche === "string" && temaFuoriDaiServizi(niche, brand);
     const bloccoBrand = kit
-      ? `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kit.slice(0, 1400)}\nAlmeno 7 temi su ${count || 10} devono riguardare proprio questi servizi e questo pubblico; gli altri possono essere della nicchia in generale.`
+      ? temaFuori
+        ? `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kit.slice(0, 1400)}\nIl tema chiesto («${niche}») non è fra i servizi scritti nel Kit: tutti i temi devono riguardare «${niche}», detti per il pubblico di questo studio. Non spostarti sui servizi del Kit.`
+        : `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kit.slice(0, 1400)}\nAlmeno 7 temi su ${count || 10} devono riguardare proprio questi servizi e questo pubblico; gli altri possono essere della nicchia in generale.`
       : "";
-    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaData()].filter(Boolean).join("\n\n");
+    // Le cose che il brand non dice valgono anche per le idee (note v5:
+    // «Il ruolo della postura della testa in avanti» con «postura» vietata).
+    const paroleKit = (brand as Grezzo | null)?.parole_da_evitare;
+    const coseDaNonDire = Array.isArray(paroleKit) ? paroleKit : [];
+    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
     if (!niche) {
       return new Response(JSON.stringify({ error: "Specifica una nicchia" }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -82,7 +94,7 @@ serve(async (req) => {
     }
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not configured");
+    if (!GEMINI_API_KEY) throw new Error("Questa funzione non è ancora attiva: scrivici per attivarla.");
 
     const today = new Date().toISOString().split("T")[0];
 
@@ -117,7 +129,8 @@ Rispondi SOLO con JSON valido:
   ]
 }`;
 
-    const geminiResponse = await fetch(
+    // Durata massima (revisione v4, riga 1): una sola chiamata, al massimo 120 s.
+    const geminiResponse = await fetchEntro(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: "POST",
@@ -133,7 +146,11 @@ Rispondi SOLO con JSON valido:
       }
     );
 
-    if (!geminiResponse.ok) throw new Error(`Gemini API error: ${geminiResponse.status}`);
+    if (!geminiResponse.ok) {
+      // Revisione v6: niente nomi tecnici a vista («Gemini API error: 503»).
+      console.error("find-trends: servizio di scrittura", geminiResponse.status);
+      throw new Error(messaggioServizio(geminiResponse.status));
+    }
 
     const geminiData = await geminiResponse.json();
     const raw = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -148,7 +165,7 @@ Rispondi SOLO con JSON valido:
     const { tenute, tolte } = filtraIdee(
       grezzi,
       (t) => [t.topic, t.why_trending, t.content_idea].map((x) => String(x ?? "")).join("\n"),
-      { sanitario },
+      { sanitario, coseDaNonDire },
     );
     if (tolte.length) console.log("find-trends: idee tolte", tolte.map((t) => `${t.voce.topic}: ${t.motivo}`));
     const video = await videoDellaLibreria(supabaseAdmin, prof.id);
@@ -165,12 +182,14 @@ Rispondi SOLO con JSON valido:
       };
     });
 
-    return new Response(JSON.stringify({ trends, tolte: tolte.length, libreria: video.length > 0 }), {
+    // Le idee tolte si mostrano col motivo (note v4 e v5: non spariscono in silenzio).
+    const tolteDettaglio = tolte.map((t) => ({ topic: String(t.voce.topic ?? ""), motivo: t.motivo })).filter((t) => t.topic);
+    return new Response(JSON.stringify({ trends, tolte: tolte.length, tolte_dettaglio: tolteDettaglio, libreria: video.length > 0 }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
     console.error("find-trends error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
+    return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : messaggioPerLePersone(e) }), {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

@@ -126,7 +126,7 @@ const SmartCopyActions: React.FC<SmartCopyActionsProps> = ({
         console.error(`Error downloading slide ${i + 1}`);
       }
     }
-    toast({ title: "Download completato!", description: `${imageSlides.length} immagini scaricate` });
+    toast({ title: "Download completato!", description: imageSlides.length === 1 ? "1 immagine scaricata" : `${imageSlides.length} immagini scaricate` });
   };
 
   const handleOpenPlatform = async (platform: 'instagram' | 'facebook') => {

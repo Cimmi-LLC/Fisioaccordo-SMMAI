@@ -29,7 +29,7 @@ describe('testoCarosello', () => {
       'Slide 1\nStai seduto 8 ore?\n\n' +
       'Slide 2\nAlzati ogni 30 minuti\nDue minuti in piedi bastano.\n\n' +
       'Slide 3\nTi aiutiamo noi\nPrenota la valutazione\nPrenota\n\n' +
-      'Caption\nLa schiena ringrazia.\n\n#schiena #postura',
+      'Didascalia\nLa schiena ringrazia.\n\n#schiena #postura',
     );
   });
 

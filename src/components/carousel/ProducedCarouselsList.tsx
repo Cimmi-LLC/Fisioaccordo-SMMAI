@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/use-toast';
 import { messaggioErrore } from '@/lib/errors';
 import { CAROSELLI_AGGIORNATI, daRiprendere } from '@/lib/carouselText';
 
+import { invocaFunzione } from '@/lib/invocaFunzione';
 type Row = {
   id: string;
   title: string;
@@ -79,9 +80,9 @@ const ProducedCarouselsList: React.FC<ProducedCarouselsListProps> = ({ brandId, 
     if (!brandId) return;
     setRiprendendo(r.id);
     try {
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: { action: 'riprendi', brandId, carouselId: r.id },
-      });
+      }, { nome: 'Carosello' });
       if (error || data?.error) throw new Error(data?.error || error?.message);
       toast({
         title: data?.pronte ? 'Le slide ci sono già tutte' : 'Preparo le slide che mancano',

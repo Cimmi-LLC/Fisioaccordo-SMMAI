@@ -1,8 +1,11 @@
 
 import { useState, useCallback } from 'react';
 import { supabase } from "@/integrations/supabase/client";
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from "@/hooks/use-toast";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
+import { messaggioErrore } from "@/lib/errors";
+import { immaginiPronte } from "@/lib/carouselText";
 
 interface CarouselSlide {
   type: string;
@@ -48,7 +51,7 @@ export const useCarouselSlides = (formData: FormData, user: any, basePhoto: stri
     setImageGenProgress({ current: 0, total: numSlides });
 
     try {
-      const { data, error } = await supabase.functions.invoke('generate-content', {
+      const { data, error } = await invocaFunzione('generate-content', {
         body: { topic, audience: '', platform: 'instagram', tone: 'professionale', postType, numSlides, brandId: activeBrandId }
       });
 
@@ -128,7 +131,7 @@ export const useCarouselSlides = (formData: FormData, user: any, basePhoto: stri
         });
       }, 2000);
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-images', {
+      const { data, error } = await invocaFunzione('generate-carousel-images', {
         body: { slides: slideData, style: 'modern, clean, professional', format: imageFormat, brandId: activeBrandId }
       });
 
@@ -157,13 +160,12 @@ export const useCarouselSlides = (formData: FormData, user: any, basePhoto: stri
         if (successCount === 0) {
           toast({ title: "Immagini non generate", description: "Riprova tra qualche secondo", variant: "destructive" });
         } else if (successCount < totalCount) {
-          toast({ title: `${successCount}/${totalCount} immagini generate`, description: "Alcune immagini non sono state create. Usa 'Rigenera Immagini' per riprovare." });
+          toast({ title: immaginiPronte(successCount, totalCount), description: "Alcune immagini non sono arrivate: usa «Rigenera immagini» per riprovare." });
         }
       }
     } catch (err) {
       console.error('Error generating images:', err);
-      const { extractErrorMessage } = await import('@/lib/errors');
-      toast({ title: "Errore generazione immagini", description: extractErrorMessage(err), variant: "destructive" });
+      toast({ title: "Immagini non generate", description: messaggioErrore(err, "Le immagini non sono arrivate. Riprova tra poco."), variant: "destructive" });
     } finally {
       setIsGeneratingImages(false);
     }

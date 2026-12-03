@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from '@/hooks/use-toast';
 import { messaggioErrore } from '@/lib/errors';
 import { chiudiPendenti } from '@/lib/brand/carouselSlides';
@@ -33,9 +34,13 @@ export interface Nb2Slide {
   /** Signed URL per il rendering. */
   imageUrl: string | null;
   error: string | null;
+  /** La foto usata dal server (per la riga Foto del semaforo, revisione v5). */
+  foto?: { chiave: string; tags?: string[]; larghezza?: number | null; altezza?: number | null } | null;
+  /** Solo copertina: le foto di copertina degli ultimi due caroselli. */
+  fotoRecenti?: string[];
 }
 
-type SlideRow = Omit<Nb2Slide, 'imageUrl'> & { status?: string };
+type SlideRow = Omit<Nb2Slide, 'imageUrl' | 'fotoRecenti'> & { status?: string; foto_recenti?: string[] };
 
 type ProducedRow = {
   id: string;
@@ -112,6 +117,8 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       path: s.path,
       imageUrl: s.path ? (urlCache.current.get(s.path) || null) : null,
       error: s.error ?? null,
+      foto: s.foto && typeof s.foto.chiave === 'string' ? s.foto : null,
+      fotoRecenti: Array.isArray(s.foto_recenti) ? s.foto_recenti.filter((x): x is string => typeof x === 'string') : [],
     }));
     // Riga chiusa: una slide senza immagine e senza errore non arriverà più
     // (caroselli «ready» con slide perse, fino al 09/11/2026). Niente
@@ -228,7 +235,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       // Stato ottimistico: tutte le slide in "generazione".
       setSlides(inputs.map((inp) => ({ ...inp, path: null, imageUrl: null, error: null })));
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: {
           action: 'generate',
           brandId,
@@ -296,7 +303,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
         number: current.number,
         illustration: current.illustration,
       };
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: { action: 'regenerate', brandId, carouselId, slides: [input], colors },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);
@@ -326,7 +333,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
     const id = rowId || carouselId;
     if (!brandId || !id) return false;
     try {
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: { action: 'riprendi', brandId, carouselId: id },
       });
       if (error || data?.error) throw new Error(data?.error || error?.message);

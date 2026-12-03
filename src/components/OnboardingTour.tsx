@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useOnboardingTour } from '@/hooks/useOnboardingTour';
+import { intervalloTempo, stimaTempi } from '@/lib/brand/postCaroselli';
 
 interface TourStep {
   target: string;            // CSS selector OR 'body' for center modal
@@ -10,12 +11,15 @@ interface TourStep {
   route?: string;            // navigate here before showing this step
 }
 
+// Tempi veri, gli stessi della stima sotto il tasto Genera (revisione v4).
+const TEMPI_POST = stimaTempi(1, 5);
+
 const TOUR_STEPS: TourStep[] = [
   { target: 'body', placement: 'center', title: 'Benvenuto', content: 'Tour rapido delle sezioni principali. Puoi saltare in qualsiasi momento.' },
   { target: '[data-tour="nav-post"]', title: 'Post', content: 'Qui generi caroselli e post singoli Instagram.', placement: 'right', route: '/posts' },
   { target: '[data-tour="post-input"]', title: 'Scrivi l\'argomento', content: 'Descrivi di cosa vuoi parlare. L\'AI prende tono, target e servizi dal tuo Brand Kit.', placement: 'right', route: '/posts' },
   { target: '[data-tour="post-quantity"]', title: 'Quanti post diversi', content: 'Da 2+ l\'AI crea angoli diversi sullo stesso topic (esercizi, miti, errori, segnali).', placement: 'right', route: '/posts' },
-  { target: '[data-tour="post-generate"]', title: 'Genera', content: 'Click e attendi ~10s a post. Ogni slide avrà testi, hashtag, caption e immagine coerente.', placement: 'top', route: '/posts' },
+  { target: '[data-tour="post-generate"]', title: 'Genera', content: `Clicca e aspetta: il testo arriva in ${intervalloTempo(TEMPI_POST.testo)}, poi le slide di un carosello da 5 in ${intervalloTempo(TEMPI_POST.slide)} (sotto il tasto vedi la stima per quanti post e slide hai scelto). Puoi anche chiudere la pagina: il post resta in Archivio e le slide in «Caroselli prodotti».`, placement: 'top', route: '/posts' },
   { target: '[data-tour="nav-storie"]', title: 'Storie', content: 'Batch di storie Instagram da topic, recensioni Google Maps o MioDottore.', placement: 'right', route: '/storie' },
   { target: 'body', placement: 'center', title: 'Cosa puoi fare nelle Storie', content: 'Genera quiz, curiosità, miti-verità. Importa recensioni e crea storie automaticamente.', route: '/storie' },
   { target: '[data-tour="nav-reel"]', title: 'Reel', content: 'Script video con hook, struttura e inquadrature.', placement: 'right', route: '/reel' },

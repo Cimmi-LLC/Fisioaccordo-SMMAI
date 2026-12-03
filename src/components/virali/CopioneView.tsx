@@ -1,12 +1,18 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Copy, Smartphone, Clapperboard } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { copioneDaLeggere, durataDalleFrasi, senzaNomiDiCampo, type Copione } from '@/lib/brand/virali';
-import DaRivedere from '@/components/DaRivedere';
+import {
+  applicaAlCopione, conVociInPiu, copioneDaLeggere, ripulisciCopione, senzaNomiDiCampo, testoPerSemaforo, vociDelCopione,
+  type Copione,
+} from '@/lib/brand/virali';
+import { testoDelKit } from '@/lib/brand/ideeSicure';
+import { brandSanitario, semaforoDelBrand } from '@/lib/semaforoBrand';
+import { SemaforoPannello, useControlloSemaforo } from '@/components/semaforo/Semaforo';
 import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
+import type { BrandProfile } from '@/types/brand';
 
 // I mattoncini arrivano dal modello coi nomi del metodo («topic», «hook»…):
 // a schermo si scrivono in italiano.
@@ -24,25 +30,48 @@ const Blocco: React.FC<{ titolo: string; children: React.ReactNode }> = ({ titol
   </div>
 );
 
-const CopioneView: React.FC<{ copione: Copione }> = ({ copione: originale }) => {
-  const { toast } = useToast();
-  // Anche i copioni salvati prima del 01/12/2026: durata dalle parole dette
-  // (non quella dell'originale) e nessun nome di campo a schermo.
-  const copione: Copione = {
-    ...originale,
-    testo_in_alto: senzaNomiDiCampo(originale.testo_in_alto),
-    hook_visivo: senzaNomiDiCampo(originale.hook_visivo),
-    frasi: originale.frasi.map(senzaNomiDiCampo),
-    testi_a_schermo: originale.testi_a_schermo.map((t) => ({ ...t, testo: senzaNomiDiCampo(t.testo) })),
-    come_girarlo: originale.come_girarlo.map(senzaNomiDiCampo),
-    cosa_serve: originale.cosa_serve.map(senzaNomiDiCampo),
-    lead_magnet: senzaNomiDiCampo(originale.lead_magnet),
-    durata_stimata_s: durataDalleFrasi(originale.frasi),
+/** Anche i copioni salvati prima del 01/12/2026: nessun nome di campo a schermo. */
+function normalizzato(c: Copione): Copione {
+  return {
+    ...c,
+    testo_in_alto: senzaNomiDiCampo(c.testo_in_alto),
+    hook_visivo: senzaNomiDiCampo(c.hook_visivo),
+    frasi: c.frasi.map(senzaNomiDiCampo),
+    testi_a_schermo: c.testi_a_schermo.map((t) => ({ ...t, testo: senzaNomiDiCampo(t.testo) })),
+    come_girarlo: c.come_girarlo.map(senzaNomiDiCampo),
+    cosa_serve: c.cosa_serve.map(senzaNomiDiCampo),
+    lead_magnet: senzaNomiDiCampo(c.lead_magnet),
   };
-  const copia = async (testo: string, cosa: string) => {
+}
+
+/**
+ * Il copione di «Duplica questo video» con il semaforo comune sotto (note
+ * revisione v5, 02/12/2026: il riquadro «Da rivedere prima di registrare» non
+ * compariva mai). Il semaforo si calcola sul testo che c'è adesso: le frasi si
+ * correggono con un clic e «Copia» passa dal controllo, come nei reel.
+ */
+const CopioneView: React.FC<{ copione: Copione; brand?: Partial<BrandProfile> | null; brandId?: string | null }> = ({ copione: originale, brand = null, brandId = null }) => {
+  const { toast } = useToast();
+  const { controlla, dialogo } = useControlloSemaforo();
+  // Durata dalle parole dette, intercalari dell'originale e «se seguirai
+  // questo profilo» tolti anche dai copioni salvati prima.
+  const pulito = useMemo(() => ripulisciCopione(normalizzato(originale)), [originale]);
+  const [copione, setCopione] = useState<Copione>(pulito);
+  useEffect(() => { setCopione(pulito); }, [pulito]);
+  const corretto = copione !== pulito;
+
+  const testo = useMemo(() => testoPerSemaforo(copione), [copione]);
+  const righe = useMemo(() => conVociInPiu(
+    semaforoDelBrand(testo, brand, { oggi: new Date(), ...(copione.argomento ? { richiesta: copione.argomento } : { senzaRichiesta: true }) }),
+    // Revisione v6: anche qui la cautela segue la regola dei reel (ogni gesto
+    // chiesto al paziente), solo per i profili sanitari come il semaforo.
+    vociDelCopione(copione, { kit: brand ? testoDelKit(brand as never) : undefined, sanitario: brandSanitario(brand) }),
+  ), [testo, brand, copione]);
+
+  const copia = async (testoDaCopiare: string, cosa: string) => {
     try {
       // Negli appunti senza asterischi: Instagram non legge il markdown.
-      await navigator.clipboard.writeText(senzaMarkdown(testo));
+      await navigator.clipboard.writeText(senzaMarkdown(testoDaCopiare));
       toast({ title: `${cosa} copiato` });
     } catch {
       toast({ title: 'Copia non riuscita', description: 'Seleziona il testo e copialo a mano.', variant: 'destructive' });
@@ -80,8 +109,6 @@ const CopioneView: React.FC<{ copione: Copione }> = ({ copione: originale }) => 
         </span>
       </div>
 
-      <DaRivedere voci={copione.da_rivedere} quando="registrare" />
-
       {copione.mattoncini_cambiati.length > 0 && (
         <Blocco titolo="Cosa cambia rispetto all'originale"><InlineMarkdown testo={copione.mattoncini_cambiati.map(nomeMattoncino).join(', ')} /></Blocco>
       )}
@@ -114,16 +141,30 @@ const CopioneView: React.FC<{ copione: Copione }> = ({ copione: originale }) => 
       )}
       {copione.didascalia && <Blocco titolo="Didascalia"><TestoMarkdown testo={copione.didascalia} /></Blocco>}
 
+      <SemaforoPannello
+        righe={righe}
+        testo={testo}
+        onCambiaTesto={(nuovo) => setCopione((c) => applicaAlCopione(c, nuovo))}
+        brandId={brandId}
+        titolo="Semaforo prima di registrare"
+      />
+      {corretto && (
+        <p className="text-xs" style={{ color: 'var(--ink3)' }}>
+          Le correzioni fatte qui valgono in questa pagina: copia il copione adesso. Nell'archivio resta il copione com'era stato scritto.
+        </p>
+      )}
+
       <div className="flex flex-wrap gap-2 pt-1">
-        <Button size="sm" onClick={() => copia(copioneDaLeggere(copione), 'Copione')}>
+        <Button size="sm" onClick={() => controlla('copiare', () => righe, () => { void copia(copioneDaLeggere(copione), 'Copione'); })}>
           <Copy className="h-4 w-4 mr-1" aria-hidden="true" /> Copia il copione
         </Button>
         {copione.didascalia && (
-          <Button size="sm" variant="outline" onClick={() => copia(copione.didascalia, 'Didascalia')}>
+          <Button size="sm" variant="outline" onClick={() => controlla('copiare', () => righe, () => { void copia(copione.didascalia, 'Didascalia'); })}>
             <Copy className="h-4 w-4 mr-1" aria-hidden="true" /> Copia la didascalia
           </Button>
         )}
       </div>
+      {dialogo}
     </div>
   );
 };

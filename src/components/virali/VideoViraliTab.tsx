@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ExternalLink, Eye, Heart, MessageCircle, Share2, Bookmark, Loader2 } from 'lucide-react';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
-import { argomentoVideo, numeroBreve, urlIncorporato } from '@/lib/brand/virali';
+import { argomentoVideo, numeroBreve, urlIncorporato, videoFuoriNicchia } from '@/lib/brand/virali';
 import { messaggioErrore } from '@/lib/errors';
 import { listaVideo, PER_PAGINA, type FiltriVideo, type VideoVirale } from '@/services/virali';
 import { senzaDoppioni } from '@/lib/brand/virali';
@@ -84,6 +84,7 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null; escludiHandle?: s
   const [caricando, setCaricando] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
   const [aperto, setAperto] = useState<VideoVirale | null>(null);
+  const [mostraFuori, setMostraFuori] = useState(false);
 
   const filtriEffettivi = useCallback((): FiltriVideo => ({
     ...filtri,
@@ -112,6 +113,18 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null; escludiHandle?: s
 
   const set = <K extends keyof FiltriVideo>(k: K, v: FiltriVideo[K]) => setFiltri((f) => ({ ...f, [k]: v }));
 
+  // Note revisione v5 (02/12/2026): un video motivazionale in inglese di un
+  // profilo di corsa e lifestyle era terzo in classifica. Oltre agli account
+  // segnati «Fuori nicchia», si tolgono i singoli video che non parlano di
+  // niente del settore; si possono rivedere con un clic. Fra i propri
+  // competitor non si toglie niente.
+  const professioneVista = filtriEffettivi().professione;
+  const fuori = useMemo(
+    () => (soloHandle ? [] : video.filter((v) => videoFuoriNicchia(v, professioneVista === 'tutte' ? '' : professioneVista))),
+    [video, soloHandle, professioneVista],
+  );
+  const visibili = mostraFuori || !fuori.length ? video : video.filter((v) => !fuori.includes(v));
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
@@ -137,14 +150,25 @@ const VideoViraliTab: React.FC<{ soloHandle?: string[] | null; escludiHandle?: s
 
       {errore && <div className="text-sm" style={{ color: 'var(--rosa)' }}>{errore}</div>}
 
+      {fuori.length > 0 && (
+        <p className="text-xs" style={{ color: 'var(--ink3)' }}>
+          {mostraFuori
+            ? <>Stai vedendo anche {fuori.length === 1 ? 'il video che parla' : `i ${fuori.length} video che parlano`} d'altro (motivazione, lifestyle…). </>
+            : <>{fuori.length === 1 ? 'Ho nascosto 1 video che parla' : `Ho nascosto ${fuori.length} video che parlano`} d'altro rispetto al tuo settore (motivazione, lifestyle…). </>}
+          <button type="button" className="underline font-semibold" onClick={() => setMostraFuori((x) => !x)}>
+            {mostraFuori ? 'Nascondili' : (fuori.length === 1 ? 'Mostralo' : 'Mostrali')}
+          </button>
+        </p>
+      )}
+
       {!caricando && video.length === 0 && !errore && (
         <div className="rounded-2xl p-8 text-center text-sm" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink)' }}>
-          Nessun video con questi filtri. La libreria si aggiorna una volta a settimana: prova «Tutte» le professioni o un periodo più lungo.
+          Nessun video con questi filtri: prova «Tutte» le professioni o un periodo più lungo. La libreria si rilegge ogni lunedì: la data dell'ultima lettura è in cima alla pagina.
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {video.map((v) => {
+        {visibili.map((v) => {
           // Di cosa parla il video, da quello che è già salvato (note revisione v4: card mute).
           const argomento = argomentoVideo(v);
           return (

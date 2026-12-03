@@ -95,9 +95,13 @@ describe('controlli sul testo', () => {
     expect(c[0]).toEqual(s[0]);
     // Già con la cautela: non si tocca.
     expect(cautelaNellAzione(c)).toEqual(c);
-    // Niente sintomi importanti: non si tocca.
+    // v5: anche senza sintomi importanti un'azione per il paziente vuole la cautela
+    // (mancava nel reel col tono Tecnico, che aveva lo stesso esercizio dell'Empatico).
     const tranquillo = sez('Collo rigido la mattina?', 'Gira piano la testa a destra.', 'Scrivimi COLLO');
-    expect(cautelaNellAzione(tranquillo)).toEqual(tranquillo);
+    expect(cautelaNellAzione(tranquillo)[3].testo.endsWith(FRASE_CAUTELA)).toBe(true);
+    // Niente azione per il paziente: non si tocca.
+    const senzaAzione = sez('Collo rigido la mattina?', 'Spesso dipende dalle ore al computer.', 'Scrivimi COLLO');
+    expect(cautelaNellAzione(senzaAzione)).toEqual(senzaAzione);
   });
 
   it('la cautela nella caption va prima della CTA', () => {
@@ -129,13 +133,17 @@ describe('hashtag di nicchia', () => {
       ['#peggiorano', '#perfetta', '#salute', '#benessere', '#postura', '#cervicale', '#malditesta', '#terapiamanuale', '#fisioterapia'],
       { kit, tema: 'Perché i mal di testa peggiorano la mattina', coseDaNonDire: ['postura'], sanitario: true },
     );
-    expect(hashtag).toEqual(['cervicale', 'malditesta', 'terapiamanuale', 'fisioterapia']);
+    // I quattro buoni restano nell'ordine; v5: sotto i cinque si riempie dal Kit.
+    expect(hashtag.slice(0, 4)).toEqual(['cervicale', 'malditesta', 'terapiamanuale', 'fisioterapia']);
+    expect(hashtag).toHaveLength(5);
     expect(tolti).toEqual(expect.arrayContaining(['peggiorano', 'perfetta', 'salute', 'benessere', 'postura']));
   });
 
-  it('#salute resta se il Kit la nomina', () => {
-    const { hashtag } = hashtagDiNicchia(['#salute', '#cervicale', '#fisioterapia'], { kit: [...kit, 'Salute della donna'], tema: 'collo' });
-    expect(hashtag).toContain('salute');
+  it('revisione v5: #salute esce anche se il Kit la nomina, il composto del Kit resta', () => {
+    const { hashtag, tolti } = hashtagDiNicchia(['#salute', '#salutedelladonna', '#cervicale', '#fisioterapia'], { kit: [...kit, 'Salute della donna'], tema: 'collo' });
+    expect(hashtag).not.toContain('salute');
+    expect(hashtag).toContain('salutedelladonna');
+    expect(tolti).toContain('salute');
   });
 
   it('con meno di tre hashtag si riempie dall\'elenco di nicchia', () => {

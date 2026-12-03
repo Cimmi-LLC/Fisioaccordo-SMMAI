@@ -1,12 +1,13 @@
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useToast } from "@/hooks/use-toast";
 import { useGlobalLoading } from "@/contexts/GlobalLoadingContext";
 import { useContentCache } from "@/contexts/ContentCacheContext";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { contentService } from "@/services/contentService";
-import { supabase } from "@/integrations/supabase/client";
-import { caroselloDaRisposta, conTempoMassimo, testoCarosello } from "@/lib/carouselText";
+import { invocaFunzione } from '@/lib/invocaFunzione';
+import { nuovoGruppo } from '@/lib/codaGenerazioni';
+import { caroselloDaRisposta, prendiIlTurno, testoCarosello } from "@/lib/carouselText";
 import { messaggioErrore } from "@/lib/errors";
 import { stimaTempi } from "@/lib/brand/postCaroselli";
 
@@ -36,8 +37,15 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
   const [generatedContent, setGeneratedContent] = useState('');
   const [lastRawResponse, setLastRawResponse] = useState<any>(null);
   const [lastRawResponses, setLastRawResponses] = useState<any[]>([]);
+  // Una generazione alla volta da questa pagina: Invio o un secondo clic
+  // mentre scrive non ne avviano un'altra (revisione v5).
+  const turno = useRef(prendiIlTurno());
 
-  const generateContent = useCallback(async () => {
+  // `opzioni.confermato`: il tema chiedeva conferma (fuori mestiere o di
+  // un'altra professione) e chi pubblica ha detto di sì. Un clic su un
+  // pulsante passa l'evento: si ignora.
+  const generateContent = useCallback(async (opzioni?: unknown) => {
+    const confermato = !!(opzioni && typeof opzioni === 'object' && (opzioni as { confermato?: unknown }).confermato === true);
     if (!formData.description.trim()) {
       toast({
         title: "Manca l'argomento",
@@ -47,8 +55,20 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       return;
     }
 
+    if (!turno.current.prendi()) {
+      toast({
+        title: "Sto già scrivendo",
+        description: "Aspetta che finisca il post in corso: poi puoi chiederne un altro.",
+      });
+      return;
+    }
+
     const numVariations = Math.max(1, Math.min(4, parseInt(formData.numVariations || '1', 10) || 1));
     const cacheKey = `${formData.description}-${formData.postType}-${formData.numSlides}-v${numVariations}`;
+    // Le idee (expand-topic) e le varianti sono una generazione sola nella
+    // coda della scheda: stesso gruppo, così le varianti non perdono il turno
+    // dopo le idee.
+    const gruppoPost = nuovoGruppo('post');
 
     try {
       const slidePerPost = formData.postType === 'carosello' ? parseInt(formData.numSlides || '5', 10) || 5 : 1;
@@ -65,13 +85,16 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       let ideas: Array<{ formato?: string; focus?: string }> = [];
       if (numVariations > 1) {
         loadingState.updateProgress(15, 'Cerco angoli diversi sullo stesso argomento');
-        const { data: expand, error: expandErr } = await conTempoMassimo(
-          supabase.functions.invoke('expand-topic', {
-            body: { topic: formData.description, count: numVariations, brandId: activeBrandId }
-          }),
-          IDEE_MAX_MS,
-          "La ricerca degli angoli diversi ci sta mettendo troppo. Riprova, oppure chiedi un post solo.",
-        );
+        // Dalla coda della scheda, come i post: il tempo massimo parte
+        // quando la chiamata parte davvero (src/lib/invocaFunzione.ts).
+        const { data: expand, error: expandErr } = await invocaFunzione('expand-topic', {
+          body: { topic: formData.description, count: numVariations, brandId: activeBrandId }
+        }, {
+          gruppo: gruppoPost,
+          nome: 'Post',
+          tempoMassimoMs: IDEE_MAX_MS,
+          messaggioTempo: "La ricerca degli angoli diversi ci sta mettendo troppo. Riprova, oppure chiedi un post solo.",
+        });
         if (expandErr || expand?.error || !expand?.ideas?.length) {
           throw new Error(expand?.error || expandErr?.message || 'Non ho trovato angoli diversi su questo argomento: riprova o chiedi un post solo.');
         }
@@ -89,22 +112,29 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
       // expand-topic: generate-content li segue invece di sceglierli lui.
       // temaRichiesto: quello che ha scritto lo studio, anche quando il topic
       // della variante è l'angolo trovato da expand-topic (avvisi, tema foto).
+      // Le varianti sono una generazione sola nella coda della scheda: partono
+      // insieme; un'altra generazione aspetta che finiscano. Il tempo massimo
+      // conta dal momento in cui ognuna parte (src/lib/invocaFunzione.ts).
       const promises = topicsForGeneration.map((specificTopic, i) =>
-        conTempoMassimo(
-          supabase.functions.invoke('generate-content', {
-            body: {
-              topic: specificTopic,
-              temaRichiesto: formData.description,
-              postType: formData.postType,
-              numSlides: formData.numSlides,
-              brandId: activeBrandId,
-              formato: ideas[i]?.formato,
-              angolo: ideas[i]?.focus,
-            }
-          }),
-          TESTO_MAX_MS,
-          TROPPO_LENTO,
-        )
+        invocaFunzione('generate-content', {
+          body: {
+            topic: specificTopic,
+            temaRichiesto: formData.description,
+            postType: formData.postType,
+            numSlides: formData.numSlides,
+            brandId: activeBrandId,
+            formato: ideas[i]?.formato,
+            angolo: ideas[i]?.focus,
+            confermato,
+            // La posizione fra i post chiesti insieme: il server dà a ognuno
+            // una foto di copertina diversa (revisione v5).
+            variante: i,
+            // Revisione v5: il post lo salva il server appena è scritto, così
+            // compare in Archivio e nei contenuti salvati anche se la pagina
+            // si chiude prima (o se arriva dai Trend).
+            archivia: { audience: formData.audience, platform: formData.platform, tone: formData.tone, length: formData.length },
+          }
+        }, { gruppo: gruppoPost, nome: 'Post', tempoMassimoMs: TESTO_MAX_MS, messaggioTempo: TROPPO_LENTO })
       );
 
       const settled = await Promise.allSettled(promises);
@@ -139,7 +169,8 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
 
       // Ogni variante finisce nei contenuti salvati: senza template le slide
       // non si producono e prima i testi si perdevano ricaricando la pagina.
-      const salvataggi = await Promise.all(successful.map((raw) => {
+      // Quelle che il server ha già salvato (contentId) non si salvano due volte.
+      const salvataggi = await Promise.all(successful.filter((raw) => !raw?.contentId).map((raw) => {
         const carosello = caroselloDaRisposta(raw, formData.description);
         return contentService.saveContent({
           brandId: activeBrandId,
@@ -180,6 +211,8 @@ export const useContentGeneration = (user: any, formData: FormData, generateCaro
         description: messaggioErrore(error, 'Il post non è uscito. Riprova tra poco.'),
         variant: "destructive"
       });
+    } finally {
+      turno.current.lascia();
     }
   // CRITICAL: activeBrandId MUST be in deps. Without it the callback caches
   // the brandId from the moment it was first created → switching brand in the

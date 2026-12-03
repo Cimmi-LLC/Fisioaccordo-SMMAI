@@ -51,6 +51,21 @@ async function chiamaGemini(apiKey: string, body: unknown, scadenzaMs: number): 
   return { ok: false, status: ultimo };
 }
 
+// Messaggi che arrivano a chi usa le Storie (storie, recensioni, colori): in
+// italiano, con cosa fare, mai il nome del modello o della funzione (revisione
+// v6 del reparto social, 03/12/2026: «Gemini è temporaneamente sovraccarico…»
+// si leggeva a vista).
+// Il dettaglio tecnico resta nei log della funzione.
+const MESSAGGI = {
+  carico: "Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi.",
+  quota: "Il servizio di scrittura ha ricevuto troppe richieste. Riprova tra qualche minuto.",
+  tempo: (s: number) => `Il servizio di scrittura non ha risposto entro ${s} secondi. Riprova fra un minuto.`,
+  errore: "Il servizio di scrittura ha avuto un problema. Riprova fra un minuto; se succede ancora, scrivici.",
+  troppe: "Hai fatto molte richieste di fila. Aspetta un minuto e riprova.",
+  vuota: "La richiesta è arrivata vuota. Ricarica la pagina e riprova.",
+  spenta: "La scrittura dei testi non è attiva in questo momento. Scrivici: la riattiviamo noi.",
+};
+
 // Convert Claude-style messages to Gemini format
 function convertMessages(messages: any[]) {
   const contents: any[] = [];
@@ -95,7 +110,8 @@ serve(async (req) => {
       const supabaseAdmin = adminClient();
       const rl = await requireWithinRateLimit(supabaseAdmin, auth.userId, "generate-stories", 50, 60);
       if (!rl.ok) {
-        return new Response(JSON.stringify({ error: rl.error }), {
+        // Il messaggio comune nomina la funzione («su generate-stories»): qui uno per le persone.
+        return new Response(JSON.stringify({ error: MESSAGGI.troppe }), {
           status: 429,
           headers: { ...corsHeaders, "Content-Type": "application/json", "Retry-After": String(rl.retryAfter ?? 60) },
         });
@@ -107,7 +123,7 @@ serve(async (req) => {
     const { messages, max_tokens, temperature, json, pensiero, tempo_massimo_s } = await req.json();
 
     if (!messages || !Array.isArray(messages)) {
-      return new Response(JSON.stringify({ error: "messages array is required" }), {
+      return new Response(JSON.stringify({ error: MESSAGGI.vuota }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -115,7 +131,8 @@ serve(async (req) => {
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     if (!GEMINI_API_KEY) {
-      return new Response(JSON.stringify({ error: "GEMINI_API_KEY not configured" }), {
+      console.error("generate-stories: GEMINI_API_KEY non configurata");
+      return new Response(JSON.stringify({ error: MESSAGGI.spenta }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -141,13 +158,14 @@ serve(async (req) => {
     const geminiResult = await chiamaGemini(GEMINI_API_KEY, { contents, generationConfig }, scadenzaS * 1000);
 
     if (!geminiResult.ok) {
+      console.warn(`generate-stories: il modello non ha risposto (stato ${geminiResult.status}${geminiResult.tempo ? ", tempo scaduto" : ""})`);
       const userMsg = geminiResult.tempo
-        ? `Il servizio che scrive i testi non ha risposto entro ${scadenzaS} secondi. Riprova fra un minuto.`
+        ? MESSAGGI.tempo(scadenzaS)
         : geminiResult.status === 503
-        ? "Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi."
+        ? MESSAGGI.carico
         : geminiResult.status === 429
-        ? "Quota Gemini superata. Riprova tra qualche minuto."
-        : `AI API error: ${geminiResult.status}`;
+        ? MESSAGGI.quota
+        : MESSAGGI.errore;
       return new Response(JSON.stringify({ error: userMsg }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -174,7 +192,7 @@ serve(async (req) => {
   } catch (e) {
     console.error("generate-stories error:", e);
     return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }),
+      JSON.stringify({ error: MESSAGGI.errore }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

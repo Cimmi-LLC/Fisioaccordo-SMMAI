@@ -7,10 +7,10 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
-import { eFuoriNicchia, handleValido, normalizzaHandle, numeroBreve, piattaformaDaLink, urlProfilo, type Paese, type Piattaforma } from '@/lib/brand/virali';
+import { eFuoriNicchia, handleValido, letturaRiuscita, normalizzaHandle, numeroBreve, piattaformaDaLink, riepilogoNicchie, urlProfilo, videoLetti, type Paese, type Piattaforma } from '@/lib/brand/virali';
 import { messaggioErrore } from '@/lib/errors';
 import {
-  accendiRicerca, aggiornaLibreria, aggiungiAccount, aggiungiRicerca, contoApify, eliminaAccount, eliminaRicerca, modificaAccount, raccogliAccount, verificaProfilo,
+  accendiRicerca, aggiornaLibreria, ricontrollaNicchie, aggiungiAccount, aggiungiRicerca, contoApify, eliminaAccount, eliminaRicerca, modificaAccount, raccogliAccount, verificaProfilo,
   type AccountSeguito, type ContoApify, type RicercaInserzioni,
 } from '@/services/virali';
 import { Filtro, OPZIONI_PROFESSIONE, dataBreve, etichettaPaese, etichettaPiattaforma, etichettaProfessione } from './comuni';
@@ -30,7 +30,7 @@ const RigaAccount: React.FC<{
     setLavoro(true);
     try {
       const r = await raccogliAccount(a.id);
-      toast({ title: r.errore ? `@${a.handle}: ${r.errore}` : `@${a.handle}: ${r.video ?? 0} video letti` });
+      toast({ title: r.errore ? `@${a.handle}: ${r.errore}` : `@${a.handle}: ${videoLetti(r.video)}` });
       onCambia();
     } catch (e) {
       toast({ title: 'Lettura non riuscita', description: messaggioErrore(e), variant: 'destructive' });
@@ -60,7 +60,8 @@ const RigaAccount: React.FC<{
         {a.follower ? ` · ${numeroBreve(a.follower)} follower` : ''}
         {a.media_views ? ` · media ${numeroBreve(a.media_views)} visualizzazioni` : ''}
         {a.vende ? ` · vende: ${a.vende}` : ''}
-        {a.ultimo_giro ? ` · letto il ${dataBreve(a.ultimo_giro)}` : ' · mai letto'}
+        {/* Revisione v6: la data è quella di una lettura riuscita; un giro in errore non conta. */}
+        {letturaRiuscita(a) ? ` · letto il ${dataBreve(letturaRiuscita(a))}` : a.ultimo_giro ? ' · ultima lettura non riuscita' : ' · mai letto'}
       </span>
       {a.ultimo_errore && (
         // «Fuori nicchia» è un avviso, non un errore: i suoi video escono dalla classifica.
@@ -166,7 +167,7 @@ const AccountSeguitiTab: React.FC<{
       onCambia();
       toast({ title: `@${handle} aggiunto`, description: 'Leggo i suoi video, ci vuole circa un minuto…' });
       const r = await raccogliAccount(nuovo.id);
-      toast({ title: r.errore ? `@${handle}: ${r.errore}` : `@${handle}: ${r.video ?? 0} video letti` });
+      toast({ title: r.errore ? `@${handle}: ${r.errore}` : `@${handle}: ${videoLetti(r.video)}` });
       onCambia();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -181,11 +182,28 @@ const AccountSeguitiTab: React.FC<{
     setAggiornoTutto(true);
     try {
       const r = await aggiornaLibreria();
-      toast({ title: r.messaggio || `Messi in coda ${r.giri ?? 0} giri`, description: 'I video arrivano nei prossimi 10-30 minuti.' });
+      toast({ title: r.messaggio || (!r.giri ? 'Nessun giro messo in coda' : r.giri === 1 ? 'Messo in coda 1 giro' : `Messi in coda ${r.giri} giri`), description: 'I video arrivano nei prossimi 10-30 minuti.' });
     } catch (e) {
       toast({ title: 'Non avviato', description: messaggioErrore(e), variant: 'destructive' });
     } finally {
       setAggiornoTutto(false);
+    }
+  };
+
+  const [ricontrollo, setRicontrollo] = useState(false);
+  const ricontrollaNicchia = async () => {
+    setRicontrollo(true);
+    try {
+      const r = await ricontrollaNicchie();
+      toast({
+        title: riepilogoNicchie(r.segnati, r.tolti),
+        description: `Dai video già salvati di ${r.account} account, senza usare Apify.`,
+      });
+      onCambia();
+    } catch (e) {
+      toast({ title: 'Ricontrollo non riuscito', description: messaggioErrore(e), variant: 'destructive' });
+    } finally {
+      setRicontrollo(false);
     }
   };
 
@@ -266,13 +284,18 @@ const AccountSeguitiTab: React.FC<{
         <div className="flex flex-wrap items-center gap-3">
           <div className="font-black" style={{ color: 'var(--ink)' }}>Libreria: {libreria.length} account in Italia e in America</div>
           {isAdmin && (
-            <Button size="sm" variant="outline" className="ml-auto" onClick={aggiornaTutto} disabled={aggiornoTutto}>
-              {aggiornoTutto ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : <RefreshCw className="h-4 w-4 mr-1" aria-hidden="true" />} Aggiorna adesso
-            </Button>
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={ricontrollaNicchia} disabled={ricontrollo} title="Ricalcola «Fuori nicchia» dai video già salvati, senza Apify">
+                {ricontrollo ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : null} Ricontrolla la nicchia
+              </Button>
+              <Button size="sm" variant="outline" onClick={aggiornaTutto} disabled={aggiornoTutto}>
+                {aggiornoTutto ? <Loader2 className="h-4 w-4 animate-spin mr-1" aria-hidden="true" /> : <RefreshCw className="h-4 w-4 mr-1" aria-hidden="true" />} Aggiorna adesso
+              </Button>
+            </div>
           )}
         </div>
         <p className="text-sm" style={{ color: 'var(--ink3)' }}>
-          Professionisti della salute che fanno tante visualizzazioni e vendono con i video. Si rileggono da soli una volta a settimana, il lunedì notte. Gli account che parlano d'altro sono segnati «Fuori nicchia» e i loro video non entrano in classifica.
+          Professionisti della salute che fanno tante visualizzazioni e vendono con i video. Si rileggono da soli una volta a settimana, nella notte fra domenica e lunedì. Gli account che parlano d'altro sono segnati «Fuori nicchia» (si ricontrolla ogni giorno dai video già letti) e i loro video non entrano in classifica.
         </p>
         {isAdmin && conto && (
           <div className="rounded-xl px-3 py-2 text-xs" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink)' }}>

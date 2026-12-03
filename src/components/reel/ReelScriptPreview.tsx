@@ -1,7 +1,10 @@
 import React from 'react';
 import DaRivedere from '@/components/DaRivedere';
+import { SemaforoPannello } from '@/components/semaforo/Semaforo';
 import { Card, CardContent } from '@/components/ui/card';
 import { Copy, RefreshCw, Loader2, Hash, Clock, Film } from 'lucide-react';
+import { fuoriDalSemaforo } from '@/lib/brand/copioneReel';
+import type { RigaSemaforo } from '@/lib/brand/semaforo';
 import type { ReelScript } from '@/types/reel';
 import { SECTION_COLORS } from '@/types/reel';
 
@@ -13,6 +16,16 @@ interface ReelScriptPreviewProps {
   onCopyCaption: () => void;
   /** Apre «Pubblica un Reel» con questa caption: il video lo carica l'utente. */
   onPublish?: () => void;
+  /**
+   * Il semaforo dello script (revisione v4 e v5): cinque righe sul testo di
+   * adesso, sotto lo script e prima di Copia e Pubblica.
+   */
+  semaforo?: {
+    righe: RigaSemaforo[];
+    testo: string;
+    onCambiaTesto?: (nuovo: string) => void;
+    brandId?: string | null;
+  };
 }
 
 const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
@@ -22,6 +35,7 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
   onCopyScript,
   onCopyCaption,
   onPublish,
+  semaforo,
 }) => {
   if (generating) {
     return (
@@ -72,10 +86,11 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
         </CardContent>
       </Card>
 
-      <DaRivedere voci={script.da_rivedere} quando="registrare" />
+      {/* Le voci del semaforo stanno nel pannello sotto: qui solo le altre (frasi insicure, durata). */}
+      <DaRivedere voci={fuoriDalSemaforo(script.da_rivedere)} quando="registrare" />
 
       {/* Sezioni dello script */}
-      {script.sezioni.map((sezione, i) => {
+      {(script.sezioni || []).map((sezione, i) => {
         const color = SECTION_COLORS[sezione.nome] || SECTION_COLORS['CONTENUTO'];
         return (
           <Card key={i} className="panel-card" style={{ borderLeft: `4px solid ${color}` }}>
@@ -126,7 +141,7 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
             Caption Instagram
           </div>
           <div className="p-3 rounded-xl text-xs leading-relaxed mb-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', color: 'var(--ink)' }}>
-            {script.caption_instagram.split('\\n\\n').join('\n\n').split('\n\n').map((para, i) => (
+            {String(script.caption_instagram || '').split('\\n\\n').join('\n\n').split('\n\n').map((para, i) => (
               <p key={i} style={{ marginBottom: 10 }}>
                 {para.split('\\n').join('\n').split('\n').map((line, j) => (
                   <React.Fragment key={j}>{j > 0 && <br />}{line}</React.Fragment>
@@ -135,14 +150,14 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
             ))}
           </div>
 
-          {script.hashtag_suggeriti.length > 0 && (
-            <div className="mb-4">
+          {(script.hashtag_suggeriti || []).length > 0 && (
+            <div>
               <div className="flex items-center gap-1 mb-2">
                 <Hash className="h-3 w-3" style={{ color: 'var(--ink3)' }} />
                 <span className="text-[10px] font-bold uppercase" style={{ color: 'var(--ink3)' }}>Hashtag</span>
               </div>
               <div className="flex flex-wrap gap-1">
-                {script.hashtag_suggeriti.map((h, i) => (
+                {(script.hashtag_suggeriti || []).map((h, i) => (
                   <span key={i} className="text-[10px] px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--viola)' }}>
                     #{h.replace(/^#+/, '').toLowerCase()}
                   </span>
@@ -151,7 +166,22 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
             </div>
           )}
 
-          {/* Action buttons */}
+        </CardContent>
+      </Card>
+
+      {semaforo && (
+        <SemaforoPannello
+          righe={semaforo.righe}
+          testo={semaforo.testo}
+          onCambiaTesto={semaforo.onCambiaTesto}
+          brandId={semaforo.brandId}
+          titolo="Semaforo prima di registrare e pubblicare"
+        />
+      )}
+
+      <Card className="panel-card">
+        <CardContent style={{ padding: '16px 20px' }}>
+          {/* Copia e Pubblica passano dal semaforo: con del giallo si apre il riepilogo. */}
           <div className="flex gap-2">
             <button
               onClick={onCopyScript}

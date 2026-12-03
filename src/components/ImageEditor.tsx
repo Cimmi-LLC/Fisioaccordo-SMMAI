@@ -7,10 +7,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Wand2, Undo2, Redo2, Trash2, Type, Download } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import AdvancedTextEditor from './AdvancedTextEditor';
 
+import { invocaFunzione } from '@/lib/invocaFunzione';
+import { messaggioErrore } from '@/lib/errors';
 interface ImageVersion {
   url: string;
   prompt?: string;
@@ -118,16 +119,16 @@ const ImageEditor: React.FC<ImageEditorProps> = ({ imageUrl, onImageUpdate, onCl
         return;
       }
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-images', {
+      const { data, error } = await invocaFunzione('generate-carousel-images', {
         body: {
           slides: [{ title: enhancePrompt, body: enhancePrompt, theme: 'image enhancement' }],
           style: 'photorealistic, professional'
         }
-      });
+      }, { nome: 'Immagine' });
 
       const imageUrl = data?.images?.[0]?.url;
       if (error || !imageUrl) {
-        throw new Error('Errore nella generazione dell\'immagine');
+        throw new Error(data?.error || error?.message || "L'immagine non è arrivata: riprova tra poco.");
       }
 
       addToHistory(imageUrl, enhancePrompt);
@@ -140,8 +141,8 @@ const ImageEditor: React.FC<ImageEditorProps> = ({ imageUrl, onImageUpdate, onCl
     } catch (error) {
       console.error('Errore nel miglioramento immagine:', error);
       toast({
-        title: "Errore",
-        description: "Errore durante il miglioramento dell'immagine",
+        title: "Immagine non migliorata",
+        description: messaggioErrore(error, "Non sono riuscito a migliorare l'immagine. Riprova tra poco."),
         variant: "destructive"
       });
     } finally {

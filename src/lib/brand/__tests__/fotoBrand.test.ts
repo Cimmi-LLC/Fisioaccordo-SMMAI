@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TAG_TESTO, TAG_VISTA, TAG_VOLTO, assegnaFoto, daGuardare, haTestoSopra, leggiEtichette, scegliFoto, tagDaEtichette, tagVisibili,
+  TAG_FUOCO, TAG_FUOCO_MANO, TAG_TESTO, TAG_VISTA, TAG_VOLTO, assegnaFoto, daGuardare, fuocoDaTag, haTestoSopra, leggiEtichette, scegliFoto,
+  tagConFuocoAMano, tagDaEtichette, tagVisibili,
   type FotoPool,
 } from '../fotoBrand';
 
@@ -14,6 +15,7 @@ describe('etichette automatiche', () => {
       parole: ['collo', 'neck', 'terapia manuale', 'lettino'],
       testoSopra: false,
       volto: true,
+      fuoco: null,
     });
   });
 
@@ -23,12 +25,44 @@ describe('etichette automatiche', () => {
   });
 
   it('i tag salvati tengono quelli scritti a mano e segnano la foto come vista', () => {
-    const tags = tagDaEtichette({ descrizione: '', parole: ['collo', 'neck'], testoSopra: true, volto: false }, ['studio', TAG_VISTA]);
-    expect(tags).toEqual(['studio', 'collo', 'neck', TAG_VISTA, TAG_TESTO]);
+    const tags = tagDaEtichette({ descrizione: '', parole: ['collo', 'neck'], testoSopra: true, volto: false, fuoco: null }, ['studio', TAG_VISTA]);
+    expect(tags).toEqual(['studio', 'collo', 'neck', TAG_VISTA, TAG_TESTO, `${TAG_FUOCO}-`]);
     expect(daGuardare(tags)).toBe(false);
     expect(daGuardare([])).toBe(true);
     expect(haTestoSopra(tags)).toBe(true);
     expect(tagVisibili([...tags, TAG_VOLTO])).toEqual(['studio', 'collo', 'neck']);
+  });
+});
+
+describe('punto focale (revisione v4, «ritaglio sul volto che funzioni sempre»)', () => {
+  it('il modello lo scrive al caricamento: si legge e si salva nei tag', () => {
+    const e = leggiEtichette('{"descrizione":"Terapista in piedi","parole":["studio"],"testo_sopra":false,"volto":true,"fuoco":{"x":0.62,"y":0.18,"h":0.21}}')!;
+    expect(e.fuoco).toEqual({ x: 0.62, y: 0.18, h: 0.21 });
+    const tags = tagDaEtichette(e, []);
+    expect(tags).toContain(`${TAG_FUOCO}0.62,0.18,0.21`);
+    expect(fuocoDaTag(tags)).toEqual({ x: 0.62, y: 0.18, h: 0.21, aMano: false });
+  });
+
+  it('valori fuori scala tenuti tra 0 e 1; senza x o y nessun punto', () => {
+    expect(leggiEtichette('{"parole":[],"fuoco":{"x":1.4,"y":-0.2}}')!.fuoco).toEqual({ x: 1, y: 0, h: 0 });
+    expect(leggiEtichette('{"parole":[],"fuoco":{"x":0.5}}')!.fuoco).toBeNull();
+    expect(leggiEtichette('{"parole":[],"fuoco":"centro"}')!.fuoco).toBeNull();
+  });
+
+  it('quello scelto a mano in Galleria vince e resta anche quando la foto viene riguardata', () => {
+    const conMano = tagConFuocoAMano(['collo', TAG_VISTA, `${TAG_FUOCO}0.5,0.3,0.2`], { x: 0.25, y: 0.4 });
+    expect(fuocoDaTag(conMano)).toEqual({ x: 0.25, y: 0.4, h: 0.2, aMano: true });
+    const riguardata = tagDaEtichette({ descrizione: '', parole: ['collo'], testoSopra: false, volto: true, fuoco: { x: 0.7, y: 0.2, h: 0.15 } }, conMano);
+    expect(fuocoDaTag(riguardata)).toEqual({ x: 0.25, y: 0.4, h: 0.15, aMano: true });
+    expect(riguardata.filter((t) => t.startsWith(TAG_FUOCO_MANO))).toHaveLength(1);
+    expect(tagVisibili(riguardata)).toEqual(['collo']);
+  });
+
+  it('le foto con un volto etichettate prima, senza punto focale, si riguardano una volta sola', () => {
+    expect(daGuardare(['collo', TAG_VISTA, TAG_VOLTO])).toBe(true);
+    expect(daGuardare(['collo', TAG_VISTA, TAG_VOLTO, `${TAG_FUOCO}-`])).toBe(false);
+    expect(daGuardare(['collo', TAG_VISTA, TAG_VOLTO, `${TAG_FUOCO_MANO}0.5,0.5`])).toBe(false);
+    expect(daGuardare(['collo', TAG_VISTA])).toBe(false);
   });
 });
 

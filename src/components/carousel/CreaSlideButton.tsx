@@ -17,6 +17,7 @@ import { messaggioErrore } from '@/lib/errors';
 import { slideDaCopy } from '@/lib/brand/postCaroselli';
 import { CAROSELLI_AGGIORNATI, caroselloDaTesto, daRiprendere } from '@/lib/carouselText';
 
+import { invocaFunzione } from '@/lib/invocaFunzione';
 interface CreaSlideButtonProps {
   titolo: string;
   testo: string;
@@ -58,7 +59,7 @@ const CreaSlideButton: React.FC<CreaSlideButtonProps> = ({ titolo, testo, classN
         return;
       }
 
-      const { data, error } = await supabase.functions.invoke('generate-carousel-slides', {
+      const { data, error } = await invocaFunzione('generate-carousel-slides', {
         body: esistente
           ? { action: 'riprendi', brandId: activeBrandId, carouselId: esistente.id }
           : {
@@ -68,7 +69,7 @@ const CreaSlideButton: React.FC<CreaSlideButtonProps> = ({ titolo, testo, classN
               copy: carosello,
               title: carosello.titolo_carosello,
             },
-      });
+      }, { nome: 'Carosello' });
       if (error || data?.error) throw new Error(data?.error || error?.message);
       window.dispatchEvent(new Event(CAROSELLI_AGGIORNATI));
       toast({

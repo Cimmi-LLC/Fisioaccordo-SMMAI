@@ -15,7 +15,7 @@
 // File PURO, specchiato in supabase/functions/_shared/brand/ideeSicure.ts
 // (vedi mirrorSync.test): importa solo file specchiati, con l'estensione .ts.
 
-import { claimSanitari } from './metodoCopy.ts';
+import { claimSanitari, coseDelBrandTrovate } from './metodoCopy.ts';
 import { consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
 import { argomentoVideo, senzaDoppioni, type AnalisiVideo } from './virali.ts';
 
@@ -241,7 +241,56 @@ export function avvisoTema(tema: string, b: KitPerIdee | null | undefined, mesti
   if (temaFuoriDaiServizi(t, b)) {
     return `«${t}» non è fra i servizi del tuo Brand Kit: le idee sono in tema, ma pubblicale solo se lo tratti davvero (oppure aggiungilo al Kit).`;
   }
-  return null;
+  return parolaDaNonDireNelTema(t, b);
+}
+
+/** Se il tema contiene una parola che il Kit dice di non usare, l'avviso; altrimenti null. */
+function parolaDaNonDireNelTema(t: string, b: KitPerIdee | null | undefined): string | null {
+  const trovata = coseDelBrandTrovate(t, (b as { parole_da_evitare?: unknown } | null | undefined)?.parole_da_evitare)[0];
+  return trovata ? `«${trovata.parole}»: nel tuo Brand Kit hai scritto di non dire «${trovata.voce}». Le idee che la usano le trovi fra quelle tolte.` : null;
+}
+
+/** Quante idee parlano del tema chiesto (almeno una parola in comune). */
+export function ideeSulTema(tema: string, testi: string[]): number {
+  const T = radici(tema);
+  if (T.length === 0) return testi.length;
+  return testi.filter((x) => {
+    const R = new Set(radici(x));
+    return T.some((r) => R.has(r));
+  }).length;
+}
+
+/**
+ * L'avviso sopra i risultati, coerente con quello che la lista mostra (note
+ * revisione v5, 02/12/2026: per «pavimento pelvico» l'avviso diceva «le idee
+ * sono in tema» e la lista parlava dei servizi del Kit). Si calcola dopo la
+ * ricerca, sulle idee arrivate.
+ */
+export function avvisoDopoRisultati(tema: string, b: KitPerIdee | null | undefined, mestiere: string, idee: string[]): string | null {
+  const t = String(tema || '').trim();
+  if (!t) return null;
+  if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`)) {
+    return `«${t}» non c'entra con il tuo lavoro: qui sotto trovi temi presi dal tuo Brand Kit.`;
+  }
+  if (temaFuoriDaiServizi(t, b) && idee.length > 0) {
+    const sul = ideeSulTema(t, idee);
+    if (sul === 0) return `«${t}» non è fra i servizi del tuo Brand Kit: le idee qui sotto sono prese dal tuo Brand Kit, non da «${t}».`;
+    if (sul * 2 < idee.length) {
+      return `«${t}» non è fra i servizi del tuo Brand Kit: ${sul} ${sul === 1 ? 'idea parla' : 'idee parlano'} di «${t}» (pubblicale solo se lo tratti davvero), le altre vengono dal tuo Brand Kit.`;
+    }
+    return `«${t}» non è fra i servizi del tuo Brand Kit: le idee qui sotto parlano di «${t}», pubblicale solo se lo tratti davvero (oppure aggiungilo al Kit).`;
+  }
+  return avvisoTema(t, b, mestiere);
+}
+
+/**
+ * «Ne ho tolto 1», «Ne ho tolti 3» (note revisione v5: «Ne ho tolti 1»).
+ * genere 'f' per le idee: «Ne ho tolta 1», «Ne ho tolte 3».
+ */
+export function fraseTolte(n: number, genere: 'm' | 'f' = 'm'): string {
+  const una = n === 1;
+  const finale = genere === 'f' ? (una ? 'a' : 'e') : (una ? 'o' : 'i');
+  return `Ne ho tolt${finale} ${n}`;
 }
 
 // ── Idee che un sanitario non può pubblicare ──
@@ -262,9 +311,13 @@ export const REGOLA_IDEE = `=== IDEE CHE UN SANITARIO PUÒ PUBBLICARE ===
  * Il motivo per cui un'idea non si propone a un professionista sanitario,
  * o null se va bene. Per chi non è sanitario non si scarta niente.
  */
-export function ideaDaScartare(testo: string, opz: { sanitario: boolean }): string | null {
-  if (!opz.sanitario) return null;
+export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaNonDire?: unknown }): string | null {
   const t = String(testo || '');
+  // Note revisione v5: «Il ruolo della postura della testa in avanti» con
+  // «postura» fra le cose che il brand non dice (anche «posturali», #postura).
+  const parola = coseDelBrandTrovate(t, opz.coseDaNonDire)[0];
+  if (parola) return `usa «${parola.parole}», che nel tuo Brand Kit hai scritto di non dire`;
+  if (!opz.sanitario) return null;
   if (claimSanitari(t).length > 0 || PROMESSE_IN_PIU.test(t)) return 'promette un risultato';
   if (TESTIMONIANZE.test(t) || esitiInRecensione(t).length > 0) return "racconta l'esito di un paziente";
   if (REGALI.test(t) || promozioniSanitarie(t).length > 0) return 'è una promozione';
@@ -275,7 +328,7 @@ export function ideaDaScartare(testo: string, opz: { sanitario: boolean }): stri
 }
 
 /** Divide una lista di idee fra quelle che restano e quelle tolte, col motivo. */
-export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
+export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean; coseDaNonDire?: unknown }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
   const tenute: T[] = [];
   const tolte: Array<{ voce: T; motivo: string }> = [];
   for (const v of Array.isArray(voci) ? voci : []) {
@@ -360,4 +413,76 @@ export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 
       outlier: v.outlier,
       argomento: argomentoVideo(v, 80),
     }));
+}
+
+// ── Ultima ricerca dei Trend, salvata in database per brand (revisione v6) ──
+//
+// Note v6: rientrando nei Trend il ripiego dal database funzionava solo con
+// un brand, e dal database non tornavano né l'avviso né i temi tolti. Le
+// righe di trending_topics non hanno il brand e la tabella non ha una
+// colonna JSON (né il permesso di modificarle): senza migrazioni si salva
+// una riga di riepilogo dell'ultima ricerca per brand, con il marcatore in
+// `topic`, il brand in `source` e tutta la ricerca (nicchia, piattaforma,
+// avviso, temi tolti e temi) in JSON dentro `suggested_content`. Le liste
+// dei temi la saltano (eRigaUltimaRicerca).
+
+export const RIGA_ULTIMA_RICERCA = '__ultima_ricerca__';
+
+export type UltimaRicercaSalvata<T = unknown> = {
+  brand_id: string;
+  niche: string;
+  platform: string;
+  avviso: string | null;
+  quando: string;
+  tolte: Array<{ topic: string; motivo: string }>;
+  trends: T[];
+};
+
+/** Vero se la riga è il riepilogo dell'ultima ricerca, non un tema. */
+export function eRigaUltimaRicerca(r: { topic?: unknown } | null | undefined): boolean {
+  return !!r && r.topic === RIGA_ULTIMA_RICERCA;
+}
+
+/** La riga di trending_topics che salva l'ultima ricerca di un brand. */
+export function rigaUltimaRicerca<T>(userId: string, u: UltimaRicercaSalvata<T>): Record<string, unknown> {
+  const quando = Number.isFinite(Date.parse(u.quando)) ? u.quando : new Date().toISOString();
+  return {
+    user_id: userId,
+    topic: RIGA_ULTIMA_RICERCA,
+    category: u.niche || '—',
+    trend_score: -1,
+    source: u.brand_id,
+    suggested_content: JSON.stringify({ v: 1, ...u, quando }),
+    // Non scade con i temi (7 giorni): resta finché non arriva una ricerca nuova.
+    expires_at: new Date(Date.parse(quando) + 365 * 86_400_000).toISOString(),
+  };
+}
+
+/** L'ultima ricerca salvata per quel brand, dalle righe di trending_topics (la più recente). */
+export function leggiUltimaRicerca<T = unknown>(
+  righe: Array<{ topic?: unknown; source?: unknown; suggested_content?: unknown; created_at?: unknown }> | null | undefined,
+  brandId: string | null | undefined,
+): UltimaRicercaSalvata<T> | null {
+  if (!brandId) return null;
+  const candidate = (righe || [])
+    .filter((r) => eRigaUltimaRicerca(r) && r.source === brandId)
+    .sort((a, b) => (Date.parse(String(b.created_at || '')) || 0) - (Date.parse(String(a.created_at || '')) || 0));
+  for (const r of candidate) {
+    try {
+      const u = JSON.parse(String(r.suggested_content || '')) as Partial<UltimaRicercaSalvata<T>>;
+      if (!u || typeof u.niche !== 'string' || !Array.isArray(u.trends)) continue;
+      return {
+        brand_id: brandId,
+        niche: u.niche,
+        platform: typeof u.platform === 'string' && u.platform ? u.platform : 'instagram',
+        avviso: typeof u.avviso === 'string' && u.avviso ? u.avviso : null,
+        quando: typeof u.quando === 'string' ? u.quando : String(r.created_at || ''),
+        tolte: (Array.isArray(u.tolte) ? u.tolte : [])
+          .map((t) => ({ topic: String(t?.topic ?? ''), motivo: String(t?.motivo ?? '') }))
+          .filter((t) => t.topic),
+        trends: u.trends,
+      };
+    } catch { /* riga rovinata: si prova la precedente */ }
+  }
+  return null;
 }

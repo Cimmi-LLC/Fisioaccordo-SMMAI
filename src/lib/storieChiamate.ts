@@ -9,6 +9,8 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import { signedUrls } from '@/lib/storage';
+import { eGenerazioneLunga } from '@/lib/codaGenerazioni';
+import { codaGenerazioni } from '@/lib/invocaFunzione';
 import type { FotoPool } from '@/lib/brand/fotoBrand';
 
 /** Errore di tempo scaduto: messaggioErrore lo traduce in «non ha risposto in tempo». */
@@ -23,11 +25,30 @@ export class TempoScaduto extends Error {
 
 type ClientFunzioni = { url: string; fetch: typeof fetch };
 
+/** Tutte le chiamate lunghe delle storie sono una generazione sola nella coda. */
+const GRUPPO_STORIE = 'storie';
+
 /**
  * Chiama una funzione del server e la chiude allo scadere di `tempoMassimoMs`.
  * Un `segnale` esterno (es. la pagina che si chiude) la chiude prima.
+ *
+ * Le generazioni lunghe passano dalla coda della scheda (src/lib/codaGenerazioni.ts,
+ * tenuta sotto sforzo): i blocchi delle storie partono insieme, una generazione
+ * di un'altra pagina aspetta che finiscano. Il tempo massimo parte quando la
+ * chiamata parte davvero, non quando entra in coda.
  */
 export async function invocaConTempo<T = unknown>(
+  nome: string,
+  body: unknown,
+  tempoMassimoMs: number,
+  segnale?: AbortSignal,
+): Promise<T> {
+  const chiama = () => chiamataConTempo<T>(nome, body, tempoMassimoMs, segnale);
+  if (!eGenerazioneLunga(nome, body)) return chiama();
+  return codaGenerazioni.esegui(chiama, { gruppo: GRUPPO_STORIE, nome: 'Storie', segnale });
+}
+
+async function chiamataConTempo<T>(
   nome: string,
   body: unknown,
   tempoMassimoMs: number,

@@ -300,8 +300,20 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   [/\bgarant[\p{L}]+|\bgaranzi[\p{L}]+|\b100\s?%/giu, 'risultato garantito'],
   [/\bdefinitiv[\p{L}]+|\bper sempre\b|\buna volta per tutte\b|\bduratur[\p{L}]+|\bpermanent[\p{L}]+/giu, 'risultato promesso per sempre'],
   [/\bsenza\s+(?:più\s+|piu\s+|dover\s+|ricorrere\s+a(?:i|lla|gli)?\s+|bisogno\s+di\s+|prendere\s+|assumere\s+|l'uso\s+di\s+){0,2}(?:i\s+|gli\s+|le\s+)?(?:farmac|medicin|antidolorific|antinfiammator|pastigli|operazion|chirurgi|bisturi|infiltrazion)[\p{L}]*|\bfarmaci\s+inutili\b/giu, '«senza farmaci» o «senza operazione»'],
-  [/\b(?:spar(?:ir|isc)|scompar|svan(?:ir|isc))[\p{L}]*|\bd[iì]'?\s+addio\b|\bdire\s+addio\b|\belimin[\p{L}]+\s+(?:definitivamente\s+)?(?:(?:il|i|la|le|lo|gli|ogni|tuo|tuoi|tua|tue)\s+|l'){1,2}(?:dolor|mal\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem)[\p{L}]*/giu, 'sintomi che spariscono'],
+  [/\b(?:spar(?:ir|isc)|scompar|svan(?:ir|isc))[\p{L}]*|\bd[iì]'?\s+addio\b|\bdire\s+addio\b|\belimin[\p{L}]+\s+(?:definitivamente\s+)?(?:(?:il|i|la|le|lo|gli|ogni|tuo|tuoi|tua|tue|quei|quel|quella|quelle|questi|questo|questa|queste)\s+|l'){1,2}(?:dolor|mal\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem)[\p{L}]*/giu, 'sintomi che spariscono'],
+  // Revisione v6: il risultato al passato, raccontato come fatto («Dopo 3
+  // sedute il dolore è sparito», «Vertigini sparite in una settimana»,
+  // «Grazie al trattamento non ho più dolore»).
+  [/\bsparit[oaie]\b|\bscompars[oaie]\b|\bsvanit[oaie]\b|\b(?:dolor[ei]|mal\s+di\s+[\p{L}]+|fastidi[oi]?|vertigini|sintom[oi])\s+(?:è|sono|era|erano)\s+(?:completamente\s+|del\s+tutto\s+)?passat[oaie]\b|\bnon\s+(?:ho|hai|avrai|sento|senti|sentirai|avverto|soffro|soffrirai)\s+più\s+(?:(?:nessun|alcun)[\p{L}]*\s+|il\s+|la\s+|i\s+|le\s+|di\s+)?(?:dolor|mal\b|male\b|mal\s+di|fastidi|sintom|vertigin|formicol|rigidit|emicrani|cefale)[\p{L}]*/giu, 'sintomi che spariscono'],
   [/\brisolv(?:i|erai)\s+(?:subito\s+|finalmente\s+)?(?:(?:il|i|la|le|lo|gli)\s+)?(?:tuo|tuoi|tua|tue)\b/giu, 'risultato promesso a chi legge'],
+  // Revisione v5 (02/12/2026): «Risolvi il dolore al collo o lo nascondi?» in
+  // copertina, «torni a muoverti libero», «ritrovare il movimento senza fatica».
+  [/\brisolv(?:i|erai)\s+(?:subito\s+|finalmente\s+|davvero\s+)?(?:il\s+|i\s+|la\s+|le\s+|lo\s+|gli\s+|l'\s*)(?:dolor|mal\b|male\b|sintom|vertigin|cervical|fastidi|tension|problem|rigidit|sbandament|contrattur|infiammazion|mal\s+di)[\p{L}]*|\btorn(?:i|erai)\s+a\s+(?:muoverti|camminare|girare|correre|allenarti|dormire|vivere)\s+(?:liber[\p{L}]*|come\s+prima|senza\s+(?:dolore|fastidi[\p{L}]*|paura|limiti))|\britrov(?:i|erai|are)\s+(?:il\s+movimento|la\s+libert[àa]|la\s+mobilit[àa]|il\s+benessere)\s+senza\s+(?:fatica|dolore|limiti)/giu, 'risultato promesso a chi legge'],
+  // Revisione v6: la promessa al futuro («Starai meglio.», «ti sentirai
+  // meglio»): il copione dei virali toglieva «se seguirai questo profilo» e
+  // lasciava «Starai meglio.».
+  // «subito meglio» ha già la sua regola (tempi promessi): qui non si ripete.
+  [/\bstarai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo)\b|\bti\s+sentirai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo|rinat[\p{L}]*|liber[\p{L}]*|come\s+nuov[\p{L}]*|legger[\p{L}]*)|\bsentirai\s+(?:subito\s+)?(?:meno\s+dolore|la\s+differenza)\b|\btornerai\s+a\s+stare\s+bene\b/giu, 'risultato promesso a chi legge'],
   [/\bin\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|una?|due|tre|quattro|cinque|sei|poch[ei])\s+(?:sedut[ae]|trattament[oi]|incontr[oi])\b|\b(?:già\s+|fin\s+)?dalla\s+prima\s+seduta\b|\bsubito\s+meglio\b|\bsollievo\s+immediato\b|\brisultat[oi]\s+immediat[oi]\b|\b(?:riduzione\s+del\s+numero\s+di|ridurre\s+il\s+numero\s+di|meno)\s+sedute\b/giu, 'tempi o numero di sedute promessi'],
 ];
 
@@ -329,16 +341,59 @@ export function claimSanitari(testo: string): Claim[] {
   return trovati;
 }
 
-/** Le voci del brand («Cose da non dire») che compaiono nel testo. */
-export function coseDelBrandIn(testo: string, coseDaNonDire: unknown): string[] {
-  const basso = String(testo || '').toLocaleLowerCase('it').replace(/\s+/g, ' ');
+// ── Cose da non dire: si cerca la radice, non la parola intera ──
+//
+// Revisione v5 (02/12/2026): con «postura» vietata passavano #posturologia e
+// «segnali posturali» nel Competitor. Di ogni parola lunga si tiene la radice
+// («postura» → «postur»), che prende tutta la famiglia.
+
+function senzaAccenti(s: string): string {
+  return String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it');
+}
+
+/** Radice di una parola: le parole oltre i 5 caratteri perdono le vocali finali. */
+export function radiceParola(parola: string): string {
+  const w = senzaAccenti(parola).replace(/[^\p{L}\p{N}]/gu, '');
+  return w.length > 5 ? w.replace(/[aeiou]+$/u, '') : w;
+}
+
+function reVoce(voce: string): RegExp | null {
+  const parti = senzaAccenti(voce).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (parti.length === 0) return null;
+  const pezzi = parti.map((p) => {
+    const r = radiceParola(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return r.length >= 5 && r !== p ? `${r}\\p{L}*` : `${r}(?![\\p{L}\\p{N}])`;
+  });
+  return new RegExp(`(^|[^\\p{L}\\p{N}])(${pezzi.join('[^\\p{L}\\p{N}]+')})`, 'giu');
+}
+
+/** Le voci del brand trovate nel testo, con le parole esatte («postura» → «posturologia»). */
+export function coseDelBrandTrovate(testo: string, coseDaNonDire: unknown): { voce: string; parole: string }[] {
+  const piano = senzaAccenti(testo);
   const lista = Array.isArray(coseDaNonDire) ? coseDaNonDire : [];
-  const trovate: string[] = [];
+  const out: { voce: string; parole: string }[] = [];
+  const viste = new Set<string>();
   for (const p of lista) {
     const w = String(p || '').trim();
-    if (w.length > 2 && basso.includes(w.toLocaleLowerCase('it').replace(/\s+/g, ' '))) trovate.push(w);
+    if (w.length <= 2) continue;
+    const re = reVoce(w);
+    if (!re) continue;
+    for (const m of piano.matchAll(re)) {
+      // Le parole esatte dal testo senza accenti (stesse posizioni del testo «piano»).
+      const inizio = (m.index ?? 0) + m[1].length;
+      const parole = String(testo || '').normalize('NFD').replace(/\p{M}/gu, '').slice(inizio, inizio + m[2].length);
+      const k = `${w}|${m[2]}`;
+      if (viste.has(k)) continue;
+      viste.add(k);
+      out.push({ voce: w, parole });
+    }
   }
-  return [...new Set(trovate)];
+  return out;
+}
+
+/** Le voci del brand («Cose da non dire») che compaiono nel testo, anche come parole della stessa famiglia. */
+export function coseDelBrandIn(testo: string, coseDaNonDire: unknown): string[] {
+  return [...new Set(coseDelBrandTrovate(testo, coseDaNonDire).map((c) => c.voce))];
 }
 
 /**
@@ -371,7 +426,7 @@ export function senzaClaim(voci: unknown): { tenute: string[]; tolte: string[] }
 export const REGOLA_CLAIM = `=== COSE DA NON DIRE (profilo sanitario: vale sempre) ===
 - Mai promettere il risultato: niente guarigione, niente «garantito», «definitivo», «per sempre», «duraturo», «100%».
 - Mai «senza farmaci» o «senza operazione», mai «farmaci inutili».
-- Mai dire che dolori o sintomi spariranno o si eliminano, mai «subito meglio» o «sollievo immediato», mai «Risolvi i tuoi dolori» rivolto a chi legge.
+- Mai dire che dolori o sintomi spariranno, sono spariti o si eliminano (nemmeno al passato: «il dolore è sparito», «non ho più dolore»), mai «subito meglio», «sollievo immediato», «starai meglio» o «ti sentirai meglio», mai «Risolvi i tuoi dolori» rivolto a chi legge.
 - Mai tempi o numero di sedute promessi («in 3 sedute», «dalla prima seduta», «meno sedute»).
 - Si dice cosa fai, per chi e come lavori. Dei risultati si parla come possibilità che dipende dalla persona, mai come promessa.
 - Se una promessa così è scritta nel sito o nei dati del brand, NON riportarla: descrivi il servizio senza la promessa.`;
@@ -380,7 +435,7 @@ export const REGOLA_CLAIM = `=== COSE DA NON DIRE (profilo sanitario: vale sempr
 export function regolaCoseDelBrand(coseDaNonDire: unknown): string {
   const voci = (Array.isArray(coseDaNonDire) ? coseDaNonDire : []).map((v) => String(v || '').trim()).filter((v) => v.length > 2);
   if (voci.length === 0) return '';
-  return `=== COSE CHE QUESTO BRAND NON DICE MAI (parole, frasi, promesse) ===\n${voci.map((v) => `- ${v}`).join('\n')}`;
+  return `=== COSE CHE QUESTO BRAND NON DICE MAI (parole, frasi, promesse) ===\n${voci.map((v) => `- ${v}`).join('\n')}\n- Vale anche per le parole della stessa famiglia e per gli hashtag («postura» vieta anche «posturale», «posturologia», #postura).`;
 }
 
 /** Frase per chi riscrive: cosa togliere e come dirlo. */

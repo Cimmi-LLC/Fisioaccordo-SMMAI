@@ -21,9 +21,19 @@ export type FotoPool = { url: string; tags: string[]; caption: string | null };
 
 export const PROMPT_ETICHETTE = `Guarda questa foto caricata da uno studio sanitario per i suoi post.
 Rispondi SOLO con JSON:
-{"descrizione":"cosa mostra, in italiano, massimo 12 parole","parole":["6-10 parole chiave: parte del corpo, gesto, ambiente, attrezzo; ognuna in italiano E in inglese"],"testo_sopra":true se nell'immagine ci sono scritte, titoli, loghi o grafiche sovrapposte (copertina di un video, locandina, screenshot), altrimenti false,"volto":true se c'è un volto in primo piano, altrimenti false}`;
+{"descrizione":"cosa mostra, in italiano, massimo 12 parole","parole":["6-10 parole chiave: parte del corpo, gesto, ambiente, attrezzo; ognuna in italiano E in inglese"],"testo_sopra":true se nell'immagine ci sono scritte, titoli, loghi o grafiche sovrapposte (copertina di un video, locandina, screenshot), altrimenti false,"volto":true se c'è un volto in primo piano, altrimenti false,"fuoco":{"x":0-1,"y":0-1,"h":0-1}}
+"fuoco": se c'è un volto, il centro del volto più grande (x da sinistra, y dall'alto, in proporzione alla foto) e "h" l'altezza del volto dalla fronte al mento in proporzione all'altezza della foto; senza volto, il centro della cosa più importante della foto, con "h" 0.`;
 
-export type Etichette = { descrizione: string; parole: string[]; testoSopra: boolean; volto: boolean };
+/**
+ * Punto della foto da tenere al centro del ritaglio (0-1 da sinistra e
+ * dall'alto) e altezza del volto (0-1, 0 se non c'è). Revisione v4 (volto
+ * tagliato) e v5: il riconoscimento del viso del browser (FaceDetector) di
+ * solito non c'è, quindi il punto si calcola una volta al caricamento e si
+ * salva sulla foto; il terapista lo può spostare a mano in Galleria.
+ */
+export type FuocoFoto = { x: number; y: number; h: number };
+
+export type Etichette = { descrizione: string; parole: string[]; testoSopra: boolean; volto: boolean; fuoco: FuocoFoto | null };
 
 /** Risposta del modello → etichette, o null se non è leggibile. */
 export function leggiEtichette(raw: string): Etichette | null {
@@ -39,19 +49,94 @@ export function leggiEtichette(raw: string): Etichette | null {
       parole: [...new Set<string>(parole)].slice(0, 20),
       testoSopra: o.testo_sopra === true,
       volto: o.volto === true,
+      fuoco: leggiFuoco(o.fuoco),
     };
   } catch {
     return null;
   }
 }
 
-/** Etichette → tag da salvare, tenendo quelli scritti a mano dallo studio. */
+/** Etichette → tag da salvare, tenendo quelli scritti a mano dallo studio e il punto focale scelto a mano. */
 export function tagDaEtichette(e: Etichette, giaPresenti: string[] = []): string[] {
   const aMano = giaPresenti.filter((t) => t && !t.startsWith('__'));
-  return [...new Set([...aMano, ...e.parole, TAG_VISTA, ...(e.testoSopra ? [TAG_TESTO] : []), ...(e.volto ? [TAG_VOLTO] : [])])];
+  const fuocoAMano = giaPresenti.filter((t) => typeof t === 'string' && t.startsWith(TAG_FUOCO_MANO));
+  return [...new Set([
+    ...aMano, ...e.parole, TAG_VISTA, ...(e.testoSopra ? [TAG_TESTO] : []), ...(e.volto ? [TAG_VOLTO] : []),
+    tagFuoco(e.fuoco), ...fuocoAMano,
+  ])];
 }
 
-export const daGuardare = (tags: string[] | null | undefined): boolean => !(tags || []).includes(TAG_VISTA);
+// ── Punto focale salvato nei tag (nessuna migrazione: brand_photos.tags) ──
+//
+// «__fuoco:0.52,0.31,0.18» = calcolato dal modello al caricamento;
+// «__fuoco:-» = guardata, nessun punto trovato; «__fuoco_mano:0.5,0.4» =
+// scelto a mano dal terapista in Galleria (vince sempre e non si perde quando
+// la foto viene riguardata).
+
+export const TAG_FUOCO = '__fuoco:';
+export const TAG_FUOCO_MANO = '__fuoco_mano:';
+
+const tra01 = (v: unknown): number | null => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : null;
+};
+
+/** Il punto focale scritto dal modello, se è leggibile. */
+export function leggiFuoco(v: unknown): FuocoFoto | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const x = tra01(o.x);
+  const y = tra01(o.y);
+  if (x === null || y === null) return null;
+  return { x, y, h: tra01(o.h) ?? 0 };
+}
+
+const due = (n: number) => String(Math.round(n * 1000) / 1000);
+
+/** Il tag del punto focale calcolato («__fuoco:-» se non c'è). */
+export function tagFuoco(f: FuocoFoto | null | undefined): string {
+  return f ? `${TAG_FUOCO}${due(f.x)},${due(f.y)},${due(f.h)}` : `${TAG_FUOCO}-`;
+}
+
+function fuocoDaTesto(s: string): FuocoFoto | null {
+  const [x, y, h] = s.split(',').map((v) => tra01(v));
+  return x === null || x === undefined || y === null || y === undefined ? null : { x, y, h: h ?? 0 };
+}
+
+/** Il punto focale della foto: quello scelto a mano vince su quello calcolato. */
+export function fuocoDaTag(tags: string[] | null | undefined): (FuocoFoto & { aMano: boolean }) | null {
+  const t = (tags || []).filter((x) => typeof x === 'string');
+  const mano = t.find((x) => x.startsWith(TAG_FUOCO_MANO));
+  if (mano) {
+    const f = fuocoDaTesto(mano.slice(TAG_FUOCO_MANO.length));
+    if (f) {
+      // L'altezza del volto la sa solo il modello: si tiene quella calcolata.
+      const auto = t.find((x) => x.startsWith(TAG_FUOCO));
+      const h = auto ? fuocoDaTesto(auto.slice(TAG_FUOCO.length))?.h ?? 0 : 0;
+      return { x: f.x, y: f.y, h: f.h || h, aMano: true };
+    }
+  }
+  const auto = t.find((x) => x.startsWith(TAG_FUOCO));
+  const f = auto ? fuocoDaTesto(auto.slice(TAG_FUOCO.length)) : null;
+  return f ? { ...f, aMano: false } : null;
+}
+
+/** I tag con il punto focale scelto a mano al posto di quello di prima. */
+export function tagConFuocoAMano(tags: string[] | null | undefined, f: { x: number; y: number }): string[] {
+  const x = tra01(f.x) ?? 0.5;
+  const y = tra01(f.y) ?? 0.5;
+  return [...(tags || []).filter((t) => !String(t).startsWith(TAG_FUOCO_MANO)), `${TAG_FUOCO_MANO}${due(x)},${due(y)}`];
+}
+
+/**
+ * Da guardare: mai vista, oppure con un volto ma senza punto focale (foto
+ * etichettate prima del 02/12/2026): si riguarda una volta per calcolarlo.
+ */
+export const daGuardare = (tags: string[] | null | undefined): boolean => {
+  const t = tags || [];
+  if (!t.includes(TAG_VISTA)) return true;
+  return t.includes(TAG_VOLTO) && !t.some((x) => typeof x === 'string' && (x.startsWith(TAG_FUOCO) || x.startsWith(TAG_FUOCO_MANO)));
+};
 export const haTestoSopra = (tags: string[] | null | undefined): boolean => (tags || []).includes(TAG_TESTO);
 /** Tag da mostrare allo studio (senza quelli di servizio). */
 export const tagVisibili = (tags: string[] | null | undefined): string[] => (tags || []).filter((t) => t && !t.startsWith('__'));

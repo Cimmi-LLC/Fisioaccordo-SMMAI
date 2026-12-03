@@ -27,7 +27,7 @@ serve(async (req) => {
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     if (!GEMINI_API_KEY) {
-      return new Response(JSON.stringify({ error: "GEMINI_API_KEY non configurata" }), {
+      return new Response(JSON.stringify({ error: "Il servizio di analisi non è attivo: avvisa l'assistenza." }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -79,9 +79,9 @@ Analizza attentamente e ricava:
 - I servizi offerti, con il lessico della professione (es. fisioterapia, piani alimentari, personal training, igiene orale, ecc.)
 - Il target di pazienti o clienti (anziani, sportivi, bambini, donne in gravidanza, ecc.)
 - Il tono di comunicazione percepito (professionale, empatico, informale, tecnico)
-- I punti di forza e vantaggi competitivi: solo FATTI verificabili (specializzazione, formazione, anni di attività, strumenti, numero di recensioni). MAI promesse di risultato prese dal sito: niente «risoluzione duratura», «guarigione», «risultati garantiti», «senza farmaci», «meno sedute». Se il sito ha solo promesse, scrivi il fatto che c'è dietro (es. «si occupa solo di cervicale e vertigini») o lascia fuori la voce
-- La mission o i valori del brand (se presenti)
-- Suggerisci 5 temi chiave adatti per i post social, coerenti con la professione
+- I punti di forza e vantaggi competitivi: solo FATTI verificabili (specializzazione, formazione, anni di attività, strumenti; le recensioni solo con il numero e la fonte scritti sul sito, es. «120 recensioni su Google»). MAI promesse di risultato prese dal sito: niente «risoluzione duratura», «guarigione», «risultati garantiti», «senza farmaci», «meno sedute», «efficace». MAI vanti che il paziente non può verificare: niente «elevato numero di recensioni positive», «pazienti soddisfatti», «il migliore», «leader». Se il sito ha solo promesse, scrivi il fatto che c'è dietro (es. «si occupa solo di cervicale e vertigini») o lascia fuori la voce
+- La mission o i valori del brand (se presenti), in frasi intere e senza promettere esiti
+- Suggerisci 5 temi chiave adatti per i post social, coerenti con la professione: argomenti da spiegare (cosa succede, come si fa, quando serve), mai esiti o efficacia promessa («perché è efficace», «storie di successo»)
 - Suggerisci 3 call to action adatte: un'azione (prenota una valutazione, scrivici, chiama), mai una promessa di risultato («Risolvi i tuoi dolori»)
 - La persona di scrittura: "io" se il sito presenta UNA sola persona (un nome e cognome, «Dott.», «il mio studio», una sola biografia), anche quando si chiama «Studio…»; "noi" solo se ci sono più professionisti o un centro con un team
 - I colori principali del brand: scegli SOLO tra i colori della lista fornita sopra (COLORI CSS TROVATI NEL SITO, oppure COLORI RICORRENTI NELLE IMMAGINI DEL PROFILO se arriva da Instagram: sono i colori che il visitatore vede davvero). Il primario è quello più usato per bottoni, titoli e marchio. Restituisci 3 colori hex presi da quella lista. Se la lista manca o non basta, lascia stringa vuota nei campi che non puoi riempire: NON inventare MAI un colore e NON suggerire colori «di settore».
@@ -197,7 +197,9 @@ Rispondi con questo JSON esatto:
     });
   } catch (e) {
     console.error("analyze-brand error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Errore sconosciuto" }), {
+    // Mai il messaggio tecnico («Gemini API error: 503») a vista: una frase
+    // in italiano con cosa fare (revisione v5, «Messaggi tecnici a vista»).
+    return new Response(JSON.stringify({ error: "L'analisi del sito non è riuscita adesso. Riprova tra un minuto o compila i campi a mano." }), {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

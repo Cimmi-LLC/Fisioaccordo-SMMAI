@@ -10,6 +10,7 @@ import TikTokOptionsPanel from '@/components/social/TikTokOptionsPanel';
 import { EMPTY_TIKTOK } from '@/lib/social/videoUnico';
 import { SocialService, PHOTO_BUCKET, MAX_VIDEO_MB, type CreatorInfo } from '@/services/socialService';
 import { supabase } from '@/integrations/supabase/client';
+import { messaggioErrore } from '@/lib/errors';
 import {
   PLATFORM_LABEL,
   SOCIAL_PLATFORMS,
@@ -125,7 +126,7 @@ const PublishSocialDialog: React.FC<Props> = ({ open, onClose, mode, defaultCapt
         const jpegs = await SocialService.prepareTikTokPhotos(bucket, paths);
         if (!cancelled) setPhotoPaths(jpegs);
       } catch (e) {
-        if (!cancelled) toast({ title: 'Foto non pronte', description: e instanceof Error ? e.message : 'Errore', variant: 'destructive' });
+        if (!cancelled) toast({ title: 'Foto non pronte', description: messaggioErrore(e, 'Non sono riuscito a preparare le foto. Riprova tra poco.'), variant: 'destructive' });
       } finally {
         if (!cancelled) setPreparingPhotos(false);
       }
@@ -206,7 +207,7 @@ const PublishSocialDialog: React.FC<Props> = ({ open, onClose, mode, defaultCapt
         onClose();
       }
     } catch (e) {
-      toast({ title: 'Errore', description: e instanceof Error ? e.message : 'Errore', variant: 'destructive' });
+      toast({ title: 'Pubblicazione non riuscita', description: messaggioErrore(e, 'Non sono riuscito a pubblicare. Riprova tra poco.'), variant: 'destructive' });
     } finally {
       setBusy(null);
     }

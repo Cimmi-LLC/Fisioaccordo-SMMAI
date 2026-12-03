@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { callGeminiWithRetry, type GeminiCallResult } from "../_shared/gemini.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
 import { resolveProfession, professionPromptBlock, professionKeywordExamples, delLuogo, nelMioLuogo, ilCliente } from "../_shared/brand/profession.ts";
 import {
   pubblicoDelBrand, formatoPerId, bloccoFormato, elencoFormati, regoleMetodo, SCHEMA_BRIEF,
@@ -12,11 +13,15 @@ import {
 import {
   avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, causeEscluse, anniSbagliati, hashtagSicuri, alSingolare,
   giaDetto, regolaUltimiContenuti, REGOLA_SEMAFORO, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
+  farmaciSenzaMedico, formuleDaVenditore, esempioToCopiato, fattiNonNelKit, giorniSbagliati, regolaAltraProfessione,
 } from "../_shared/brand/semaforo.ts";
 import {
   eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
   REGOLA_AFFERMAZIONI, ultimiContenuti, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
+  regolaFarmaci, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, minacceDaPrenotazione,
 } from "../_shared/brand/postCaroselli.ts";
+import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
+import { messaggioLimite } from "../_shared/messaggiAccesso.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -56,22 +61,8 @@ function testoDi(c: any): string {
   ].join("\n");
 }
 
-/** Applica una trasformazione a ogni testo del contenuto (slide e caption). */
-function suOgniTesto(c: any, f: (t: string) => string): any {
-  return {
-    ...c,
-    slides: (Array.isArray(c?.slides) ? c.slides : []).map((s: any) => {
-      const out = { ...s };
-      for (const k of CAMPI_TESTO) if (typeof out[k] === "string") out[k] = f(out[k]);
-      return out;
-    }),
-    caption_instagram: typeof c?.caption_instagram === "string" ? f(c.caption_instagram) : c?.caption_instagram,
-    titolo_carosello: typeof c?.titolo_carosello === "string" ? f(c.titolo_carosello) : c?.titolo_carosello,
-  };
-}
-
 /** Il copy nella forma salvata in produced_carousels (come caroselloDaRisposta nel sito). */
-function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[]) {
+function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[], correzioni: string[] = []) {
   const slides = Array.isArray(raw?.slides) ? raw.slides : [];
   return {
     titolo_carosello: raw?.titolo_carosello || titoloRiserva,
@@ -91,6 +82,8 @@ function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[]) {
     caption_instagram: raw?.caption_instagram || "",
     hashtag_suggeriti: Array.isArray(raw?.hashtag_suggeriti) ? raw.hashtag_suggeriti : [],
     da_rivedere: daRivedere,
+    // Le correzioni fatte dal server dopo la stesura, dette a chi pubblica.
+    correzioni,
   };
 }
 
@@ -102,7 +95,7 @@ function copiaCarosello(raw: any, titoloRiserva: string, daRivedere: string[]) {
  * risponde subito (202) e disegna in background: la pagina legge lo stato
  * dalla riga. null se non è partita: il sito offre «Genera le slide».
  */
-async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType<typeof copiaCarosello>): Promise<string | null> {
+async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType<typeof copiaCarosello>, variante = 0): Promise<string | null> {
   const url = Deno.env.get("SUPABASE_URL");
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
   if (!url || !anon || !brand?.id) return null;
@@ -122,6 +115,9 @@ async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType
         },
         copy: copia,
         title: copia.titolo_carosello,
+        // La posizione fra i post chiesti insieme: due post dello stesso giro
+        // non prendono la stessa foto di copertina (revisione v5).
+        variante,
       }),
       signal: AbortSignal.timeout(20_000),
     });
@@ -133,6 +129,28 @@ async function avviaProduzione(authHeader: string, brand: any, copia: ReturnType
     return j.carouselId;
   } catch (e) {
     console.warn("produzione slide non partita:", (e as Error).message);
+    return null;
+  }
+}
+
+/**
+ * Salva il post nei contenuti (Archivio e «I tuoi contenuti salvati") dal
+ * server, appena è scritto (revisione v5: i post finiti a pagina chiusa, anche
+ * quelli partiti dai Trend, non comparivano da nessuna parte perché li salvava
+ * solo la pagina, dopo che tutte le varianti erano tornate). Il carosello
+ * prodotto si lega con `images: [{ carousel_id }]`, così l'Archivio lo apre.
+ * La pagina non salva di nuovo le varianti che hanno `contentId`.
+ */
+async function salvaNeiContenuti(db: any, riga: Record<string, unknown>): Promise<string | null> {
+  try {
+    const { data, error } = await db.from("generated_contents").insert(riga).select("id").single();
+    if (error) {
+      console.warn("contenuto non salvato:", error.message);
+      return null;
+    }
+    return data?.id ?? null;
+  } catch (e) {
+    console.warn("contenuto non salvato:", (e as Error).message);
     return null;
   }
 }
@@ -175,6 +193,9 @@ serve(async (req) => {
   }
 
   const inizio = Date.now();
+  // Durata massima (revisione v4, riga 1): oltre, si risponde in italiano
+  // invece di farsi chiudere dal gateway a 150 s.
+  const scadenza = scadenzaDa(inizio);
   try {
     const {
       topic, numSlides, postType, brandId,
@@ -184,16 +205,25 @@ serve(async (req) => {
       // Il tema scritto dallo studio: con più post il topic di ogni variante è
       // l'idea di expand-topic, qui resta quello che ha chiesto.
       temaRichiesto,
+      // Solo la pagina Post lo manda: il server salva il post nei contenuti.
+      // Gli altri chiamanti (rigenera una slide, servizi di copy) no.
+      archivia,
+      // La posizione del post fra quelli chiesti insieme (0, 1, 2, 3).
+      variante,
     } = await req.json();
 
     if (!topic || typeof topic !== "string" || topic.trim().length < 2) {
-      return new Response(JSON.stringify({ error: "Topic is required (min 2 chars)" }), {
+      return new Response(JSON.stringify({ error: "Scrivi l'argomento del post (almeno due lettere)." }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-    if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not configured");
+    if (!GEMINI_API_KEY) {
+      return new Response(JSON.stringify({ error: "Il servizio di scrittura non è configurato: avvisa l'assistenza." }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const slidesCount = Math.min(Math.max(parseInt(numSlides) || 5, 2), 10);
 
@@ -201,6 +231,8 @@ serve(async (req) => {
     let brandData: any = null;
     let resolvedUserId: string | null = null;
     let ultimi: ContenutoPrecedente[] = [];
+    // deno-lint-ignore no-explicit-any
+    let db: any = null;
     const authHeader = req.headers.get("authorization");
     const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -213,11 +245,12 @@ serve(async (req) => {
 
         if (user) {
           resolvedUserId = user.id;
+          db = supabase;
 
           // Rate limit: max 20 content generations per minute per user
           const rl = await requireWithinRateLimit(supabase, user.id, "generate-content", 20, 60);
           if (!rl.ok) {
-            return new Response(JSON.stringify({ error: rl.error }), {
+            return new Response(JSON.stringify({ error: messaggioLimite("post") }), {
               status: 429,
               headers: { ...corsHeaders, "Content-Type": "application/json", "Retry-After": String(rl.retryAfter ?? 60) },
             });
@@ -343,6 +376,13 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
 → Si parla di situazioni concrete ${delLuogo(P)} e della vita di ${chiLegge}, con le sue parole.`;
     }
 
+    // Tema di un'altra professione confermato dalla pagina (revisione v5: «La
+    // dieta giusta per dimagrire dopo le feste»): si resta sul proprio campo.
+    const kitTesto = `${prof.label}\n${testoDelKit(brandData)}`;
+    const regolaTemaAltrui = metodo.sanitario ? regolaAltraProfessione(tema, kitTesto) : "";
+    // Farmaci e presidi (revisione v5, bloccante): frase fissa, niente confronto.
+    const regolaFarmaciTema = regolaFarmaci(tema, topic, angolo);
+
     const isSinglePost = postType === "post-singolo" || postType === "reel";
     // L'avviso non segue un format del metodo: ha il suo schema.
     const formato = avviso ? null : formatoPerId(formatoRichiesto);
@@ -359,7 +399,7 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
 - È l'UNICO invito del contenuto: nella slide finale e nella caption non aggiungere altri inviti (chiama, prenota, scrivi, link in bio, salva, segui).${avviso ? "" : `\n- La frase prima del pulsante lega la CTA al valore appena dato, senza ripeterla.`}`;
 
     const sceltaFormato = avviso
-      ? regolaAvvisoServizio()
+      ? regolaAvvisoServizio(oggi)
       : formato
       ? bloccoFormato(formato, nSlide)
       : `=== FORMAT: SCEGLILO TU PER PRIMO ===
@@ -379,7 +419,7 @@ ${regolaData(oggi)}
 ${brandData ? regolaFattiStudio(brandData.fatti_studio) : ""}
 
 ${regolaUltimiContenuti(ultimi)}
-
+${regolaTemaAltrui ? `\n${regolaTemaAltrui}\n` : ""}${metodo.sanitario && regolaFarmaciTema ? `\n${regolaFarmaciTema}\n` : ""}
 ${sceltaFormato}
 
 ${regolaCta}
@@ -465,21 +505,23 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
     let modelloUsato = "";
     let ultimoErrore: GeminiCallResult | null = null;
     for (const model of MODELLI_STESURA) {
-      const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, body: corpoRichiesta(systemPrompt, userPrompt, model, 0.8) });
-      if (!res.ok) { ultimoErrore = res; continue; }
+      const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, scadenza, body: corpoRichiesta(systemPrompt, userPrompt, model, 0.8) });
+      if (!res.ok) { ultimoErrore = res; if (res.tempo) break; continue; }
       const j = leggiJson(testoRisposta(res));
       if (j && Array.isArray(j.slides) && j.slides.length > 0) { parsed = j; modelloUsato = model; break; }
     }
 
     if (!parsed) {
       const status = ultimoErrore?.status;
-      const userMsg = status === 503
-        ? "Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi."
+      const userMsg = ultimoErrore?.tempo
+        ? MESSAGGIO_TEMPO_SCADUTO
+        : status === 503
+        ? "Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi."
         : status === 429
-        ? "Quota Gemini superata. Riprova tra qualche minuto."
+        ? "Abbiamo fatto troppe richieste di scrittura in poco tempo. Riprova tra qualche minuto."
         : status
-        ? `Gemini API error: ${status}`
-        : "Il copy non è uscito in un formato leggibile. Riprova.";
+        ? "Il servizio di scrittura non ha risposto. Riprova tra poco."
+        : "Il testo non è uscito in un formato leggibile. Riprova.";
       return new Response(JSON.stringify({ error: userMsg }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -515,11 +557,17 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       const t = testoDi(c);
       const out: string[] = [];
       if (metodo.sanitario) {
-        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t)]) {
+        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t), ...formuleDaVenditore(t), ...minacceDaPrenotazione(t)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }
-      for (const v of anniSbagliati(t, oggi)) out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
+      // Fatti: anni e giorni della settimana sbagliati, date e numeri che né
+      // il Kit né la richiesta danno (revisione v5: «martedì 7 gennaio», data
+      // di riapertura inventata, «45 minuti» della prima visita usati per ogni
+      // appuntamento). Tono: l'esempio del Kit copiato parola per parola.
+      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...esempioToCopiato(t)]) {
+        out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
+      }
       if (personaIo && !fornitore) {
         for (const f of pluraleConIo(t).slice(0, 4)) out.push(`persona sbagliata: chi pubblica parla in prima persona singolare, qui c'è il plurale («${f}»). Riscrivi con io, mio, verbi al singolare.`);
       }
@@ -536,6 +584,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
         apiKey: GEMINI_API_KEY,
         model: MODELLO_GIUDICE,
         maxRetries: 2,
+        scadenza,
         body: { contents: [{ role: "user", parts: [{ text: promptGiudice(daVotare(c), metodo, topic, datiBrand) }] }], generationConfig: { temperature: 0.2, responseMimeType: "application/json" } },
       });
       return r.ok ? leggiGiudizio(testoRisposta(r)) : null;
@@ -558,7 +607,9 @@ ${problemi.map((p) => `- ${p}`).join("\n")}
 
 Riscrivi il JSON completo, stessa struttura.`;
       for (const model of modelli) {
-        const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, maxRetries: 2, body: corpoRichiesta(systemPrompt, richiesta, model, 0.7) });
+        // Se il tempo finisce si tiene la prima versione, già controllata.
+        const res = await callGeminiWithRetry({ apiKey: GEMINI_API_KEY, model, maxRetries: 2, scadenza, body: corpoRichiesta(systemPrompt, richiesta, model, 0.7) });
+        if (res.tempo) break;
         const j = res.ok ? leggiJson(testoRisposta(res)) : null;
         if (j && Array.isArray(j.slides) && j.slides.length > 0) {
           parsed = j;
@@ -581,9 +632,25 @@ Riscrivi il JSON completo, stessa struttura.`;
 
     // Persona «io»: quello che resta al plurale nelle forme fisse
     // («Chiamaci», «il nostro studio») si porta al singolare qui.
-    if (personaIo && !fornitore) parsed = suOgniTesto(parsed, alSingolare);
+    // Ogni correzione fatta qui si dice a chi pubblica (revisione v5: «quando
+    // corregge lo dice sempre»).
+    const correzioni: string[] = [];
+    if (personaIo && !fornitore) {
+      const prima = parsed;
+      parsed = suOgniTesto(parsed, alSingolare);
+      correzioni.push(...correzioniPersona(prima, parsed));
+    }
     // Una sola CTA, la stessa nella slide finale e nella caption.
     parsed = unaSolaCta(parsed, ctaFinale, !avviso);
+
+    // Revisione v5: quello che non deve uscire mai si sistema qui, dopo la
+    // riscrittura, invece di sperare che il modello lo abbia corretto:
+    // formule da venditore, copertina senza promesse né confronti (scritta
+    // dal tema se il brief non ne ha una pulita), giorno della settimana e
+    // date sull'immagine (avviso), frase del medico (farmaci e presidi).
+    const rifinito = rifinisci(parsed, { sanitario: metodo.sanitario, avviso, tema, oggi });
+    parsed = rifinito.copia;
+    correzioni.push(...rifinito.correzioni.filter((x) => !correzioni.includes(x)));
 
     // Hashtag dallo stesso filtro dei testi: «postura» fra le cose da non dire
     // rientrava come #postura (note revisione v4).
@@ -604,11 +671,21 @@ Riscrivi il JSON completo, stessa struttura.`;
       oggi,
       ultimi,
       nuovo: nuovoDi(parsed),
+      // La richiesta: le sue date e i suoi numeri non sono «inventati»; coi
+      // Fatti dello studio dice quali dati chiesti mancano (revisione v5).
+      richiesta: tema,
+      fattiStudio,
     });
+    // Minacce per far prenotare: regola del modulo Post, il nucleo del
+    // semaforo non la conosce (la pagina la mostra nella stessa riga).
+    if (metodo.sanitario) {
+      for (const v of minacceDaPrenotazione(testoFinale)) avvisi.push(`Promesse e promozioni: ${v.perche} «${v.frase}»${v.proposta ? ` → ${v.proposta}` : ""}`);
+    }
     if (personaIo && !fornitore) {
       for (const f of pluraleConIo(testoFinale).slice(0, 3)) avvisi.push(`Persona: hai scelto «io» ma qui c'è il plurale «${f}» → riscrivila al singolare.`);
     }
-    if (hashtag.tolti.length > 0) avvisi.push(`Hashtag tolti: ${hashtag.tolti.map((h) => "#" + h.replace(/^#+/, "")).join(", ")} (promettono, promuovono o li hai fra le cose da non dire).`);
+    const notaHashtag = avvisoHashtagTolti(hashtag.tolti);
+    if (notaHashtag) avvisi.push(notaHashtag);
     // Tema chiesto come offerta: il testo è la versione informativa, ma chi
     // pubblica lo deve sapere.
     if (metodo.sanitario && promozioniSanitarie(tema).length > 0) {
@@ -620,6 +697,7 @@ Riscrivi il JSON completo, stessa struttura.`;
       avviso_di_servizio: avviso,
       cta: ctaFinale.bottone,
       riscritto,
+      correzioni,
       voti: giudizio?.voti ?? null,
       problemi_prima_versione: problemi,
       problemi_rimasti: meccanici,
@@ -660,23 +738,47 @@ Riscrivi il JSON completo, stessa struttura.`;
 
     // Slide subito in produzione sul server, per ogni variante: continuano
     // anche se chi le ha chieste chiude la pagina.
+    const copia = copiaCarosello(parsed, topic.trim().slice(0, 80), avvisi, correzioni);
     const carouselId = resolvedUserId && brandData && authHeader
-      ? await avviaProduzione(authHeader, brandData, copiaCarosello(parsed, topic.trim().slice(0, 80), avvisi))
+      ? await avviaProduzione(authHeader, brandData, copia, Math.max(0, Math.floor(Number(variante) || 0)))
+      : null;
+
+    // Il post nei contenuti salvati e in Archivio, anche a pagina chiusa.
+    const opzSalva = archivia && typeof archivia === "object" ? archivia as Record<string, unknown> : {};
+    const contentId = archivia && db && resolvedUserId && brandData
+      ? await salvaNeiContenuti(db, {
+        user_id: resolvedUserId,
+        brand_id: brandData.id,
+        title: String(copia.titolo_carosello).slice(0, 200),
+        content_text: testoDaArchiviare(copia),
+        topic: tema.slice(0, 500),
+        audience: typeof opzSalva.audience === "string" ? opzSalva.audience : "",
+        platform: typeof opzSalva.platform === "string" && opzSalva.platform ? opzSalva.platform : "instagram",
+        post_type: isSinglePost ? "post-singolo" : "carosello",
+        tone: typeof opzSalva.tone === "string" ? opzSalva.tone : "",
+        length: typeof opzSalva.length === "string" ? opzSalva.length : "",
+        images: carouselId ? [{ carousel_id: carouselId }] : [],
+      })
       : null;
 
     return new Response(JSON.stringify({
       ...parsed,
       qualita,
       da_rivedere: avvisi,
+      // Le correzioni fatte dal server, una frase breve ciascuna.
+      correzioni,
       content: parsed.caption_instagram || "",
       carouselId,
+      contentId,
+      // Per il «già detto» del semaforo nella pagina.
+      ultimi,
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
     console.error("generate-content error:", e);
     return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }),
+      JSON.stringify({ error: "Qualcosa non ha funzionato nella scrittura del post. Riprova tra poco." }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

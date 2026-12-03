@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { invocaFunzione } from '@/lib/invocaFunzione';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
@@ -61,7 +62,7 @@ export const useCompetitorAnalysis = () => {
     setAnalyzing(true);
     setErrore(null);
     try {
-      const { data, error } = await supabase.functions.invoke('analyze-competitors', { body: input });
+      const { data, error } = await invocaFunzione('analyze-competitors', { body: input });
       if (error) {
         console.error('Competitor analysis invoke error:', error);
         let testo = '';

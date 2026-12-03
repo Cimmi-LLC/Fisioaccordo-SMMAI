@@ -12,8 +12,19 @@
 // stesso script; gli script restavano sotto la durata chiesta del 5-20%;
 // autotest su vertigini senza cautela; frasi dei pazienti incollate tra
 // virgolette; hashtag presi dalle parole del titolo (#peggiorano, #perfetta).
+//
+// Note revisione v5 (02/12/2026), sezione Script reel: il buono regalo passava
+// senza avviso; la richiesta riscritta («guarire dall'ernia in 3 sedute») non
+// lo diceva; la cautela mancava nel reel col tono Tecnico e in quello
+// sull'anno nuovo; gli hashtag restavano generici (#trattamento, #dolori,
+// #terapia, #manuale); la dieta chiudeva con «scrivimi DIETA».
+// Importa solo semaforo.ts e metodoCopy.ts, specchiati anche loro.
 
-import { FRASE_CAUTELA, autotestSenzaCautela, giaDetto, hashtagSicuri, type ContenutoPrecedente } from './semaforo.ts';
+import {
+  FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
+  promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, toccaFarmaci, type ContenutoPrecedente,
+} from './semaforo.ts';
+import { claimSanitari } from './metodoCopy.ts';
 
 /** Ritmo del parlato in camera, misurato dal reparto social. */
 export const PAROLE_AL_SECONDO = 2.5;
@@ -408,14 +419,40 @@ export function citazioniNelParlato(sezioni: SezioneTesto[]): { sezione: string;
 }
 
 /**
- * Autotest o esercizi su vertigini, formicolii o dolore che scende nel
- * braccio senza la frase di cautela: la si aggiunge in fondo alla sezione
- * AZIONE (o a quella prima della CTA).
+ * Vero se il testo ha già una frase di cautela («fatti vedere da un medico»,
+ * «il tuo medico»…), con la stessa regola del semaforo: si chiede al semaforo
+ * se un gesto messo davanti al testo resterebbe senza cautela.
+ */
+function haCautela(testo: string): boolean {
+  return autotestSenzaCautela(`Prova questo. ${String(testo || '')}`).length === 0;
+}
+
+// Verbi all'imperativo con cui la sezione AZIONE propone qualcosa da fare da
+// soli: più larghi di quelli del semaforo, perché nell'AZIONE ogni invito è un
+// gesto per il paziente («resta seduto sul bordo del letto e conta fino a
+// dieci»). Le parole della CTA (scrivi, commenta, prenota) non contano.
+const IMPERATIVI_AZIONE = /(?:^|[^\p{L}])(?:prova|fai|resta|rimani|conta|nota|osserva|guarda|ascolta|senti|metti|porta|tieni|mantieni|gira|ruota|piega|inclina|abbassa|solleva|alza|appoggia|spingi|premi|allunga|stendi|stringi|apri|chiudi|respira|inspira|espira|cammina|cambia|scegli|bevi|sposta|segna|controlla|misura|ripeti|alterna|rilassa|muovi|accompagna|tocca|massaggia|usa|evita|comincia|inizia|lascia|scendi|sali|sdraiati|siediti|alzati|fermati|muoviti|rilassati|prenditi|mettiti|girati|piegati|appoggiati|allungati)(?![\p{L}])/iu;
+
+/** Vero se la sezione AZIONE propone al paziente un gesto, un test o un'abitudine da fare da solo. */
+export function azionePerIlPaziente(testo: unknown): boolean {
+  const t = String(testo ?? '');
+  return IMPERATIVI_AZIONE.test(t) || haAzionePerIlPaziente(t);
+}
+
+/**
+ * La frase di cautela in fondo alla sezione AZIONE (o a quella prima della
+ * CTA). Revisione v5: si aggancia alla presenza di un'azione per il paziente,
+ * qualunque sia il tono o il tema (mancava nel reel Tecnico e in quello
+ * sull'anno nuovo): oltre ai gesti che riconosce il semaforo, vale ogni invito
+ * a fare qualcosa scritto nell'AZIONE. Non si aggiunge se lo script ha già una
+ * cautela.
  */
 export function cautelaNellAzione<T extends { nome: string; testo: string }>(sezioni: T[]): T[] {
   const tutto = sezioni.map((s) => s.testo).join(' ');
-  if (autotestSenzaCautela(tutto).length === 0) return sezioni;
-  let i = sezioni.findIndex((s) => eSezione(s.nome, 'AZIONE'));
+  const azione = sezioni.findIndex((s) => eSezione(s.nome, 'AZIONE'));
+  const serve = (azione >= 0 && azionePerIlPaziente(sezioni[azione].testo)) || autotestSenzaCautela(tutto).length > 0;
+  if (!serve || haCautela(tutto)) return sezioni;
+  let i = azione;
   if (i < 0) {
     const cta = sezioni.findIndex((s) => eSezione(s.nome, 'CTA'));
     i = cta > 0 ? cta - 1 : sezioni.length - 1;
@@ -428,14 +465,99 @@ export function cautelaNellAzione<T extends { nome: string; testo: string }>(sez
   });
 }
 
-/** La stessa cautela nella caption, prima della riga della CTA (👉). */
-export function captionConCautela(caption: string): string {
+/** Una frase messa nella caption prima della riga della CTA (👉), o in fondo. */
+function fraseNellaCaption(caption: string, frase: string): string {
   const c = String(caption || '');
-  if (autotestSenzaCautela(c).length === 0) return c;
   const righe = c.split('\n');
   const i = righe.findIndex((r) => r.trim().startsWith('👉'));
-  if (i < 0) return `${c.trim()}\n\n${FRASE_CAUTELA}`;
-  return [...righe.slice(0, i), FRASE_CAUTELA, '', ...righe.slice(i)].join('\n');
+  if (i < 0) return `${c.trim()}\n\n${frase}`;
+  return [...righe.slice(0, i), frase, '', ...righe.slice(i)].join('\n');
+}
+
+/**
+ * La stessa cautela nella caption, prima della riga della CTA (👉). Con
+ * `conAzione` (lo script propone un gesto e la caption lo riprende) si mette
+ * anche se il semaforo non riconosce il verbo.
+ */
+export function captionConCautela(caption: string, opz: { conAzione?: boolean } = {}): string {
+  const c = String(caption || '');
+  if (!c.trim()) return c;
+  const serve = autotestSenzaCautela(c).length > 0 || (opz.conAzione === true && !haCautela(c));
+  return serve ? fraseNellaCaption(c, FRASE_CAUTELA) : c;
+}
+
+/**
+ * Farmaci o presidi nel parlato senza il rimando al medico (revisione v5,
+ * bloccante): la frase fissa va in fondo alla prima sezione che li nomina.
+ */
+export function rimandoMedicoNelloScript<T extends { nome: string; testo: string }>(sezioni: T[]): T[] {
+  const tutto = sezioni.map((s) => s.testo).join(' ').trim();
+  if (!toccaFarmaci(tutto) || conRimandoMedico(tutto) === tutto) return sezioni;
+  const i = sezioni.findIndex((s) => toccaFarmaci(s.testo));
+  if (i < 0) return sezioni;
+  return sezioni.map((s, k) => (k === i ? { ...s, testo: conRimandoMedico(s.testo) } : s));
+}
+
+/** Lo stesso rimando al medico nella caption, prima della riga della CTA. */
+export function captionConRimandoMedico(caption: string): string {
+  const c = String(caption || '');
+  if (!toccaFarmaci(c) || conRimandoMedico(c.trim()) === c.trim()) return c;
+  return fraseNellaCaption(c, FRASE_MEDICO_FARMACI);
+}
+
+// ── Avvisi sulla richiesta (in testa ai risultati) ──
+
+/** Tema promozionale o regalo: si scrive la versione informativa (v4, v5). */
+export const AVVISO_PROMOZIONE = 'Questo è un messaggio promozionale: per un sanitario va verificato. Ho scritto la versione informativa (cosa succede in visita, per chi è, come prenotare), senza prezzo, sconto, gratuità, regalo o scadenza.';
+
+/**
+ * Gli avvisi gialli sulla richiesta di chi scrive. Solo promozione o regalo:
+ * l'avviso della promozione. Con promesse (guarigione, sedute, «senza
+ * farmaci»), anche insieme alla promozione: la frase del semaforo che dice
+ * cosa è stato tolto (v5: «Come guarire dall'ernia cervicale in 3 sedute senza
+ * farmaci» diventava un altro titolo senza spiegazione). Mai due avvisi sulla
+ * stessa cosa.
+ */
+export function avvisiDellaRichiesta(tema: string, sanitario: boolean): string[] {
+  const r = richiestaRiscritta(tema, sanitario);
+  if (!r) return [];
+  return claimSanitari(String(tema || '')).length > 0 ? [r] : [AVVISO_PROMOZIONE];
+}
+
+/** Le istruzioni per il modello quando la richiesta va riscritta. */
+export function istruzioneRichiesta(tema: string, sanitario: boolean): string {
+  if (!sanitario) return '';
+  const t = String(tema || '');
+  const righe: string[] = [];
+  if (promozioniSanitarie(t).length) {
+    righe.push('IL TEMA CHIESTO È UN\'OFFERTA PROMOZIONALE O UN REGALO: non scrivere prezzi, sconti, percentuali, «gratis», pacchetti, scadenze, buoni regalo, voucher, omaggi o sedute da regalare o donare, e la parola della CTA non è REGALO né OFFERTA. Scrivi la versione INFORMATIVA dello stesso argomento: cosa succede in visita, per chi è, come si prenota.');
+  }
+  const claim = claimSanitari(t);
+  if (claim.length) {
+    righe.push(`LA RICHIESTA CONTIENE UNA PROMESSA (${[...new Set(claim.map((c) => c.cosa))].join(', ')}): né il titolo né lo script la ripetono, nemmeno come domanda. Parla dello stesso argomento dicendo cosa fai, per chi e come.`);
+  }
+  return righe.length ? `\n${righe.join('\n')}` : '';
+}
+
+/**
+ * L'avviso quando chi scrive ha confermato un tema di un'altra professione
+ * sanitaria (dieta, farmaci, psicologia): lo script resta sul suo campo.
+ */
+export function avvisoAltraProfessione(tema: string, kit: string): string {
+  const regola = regolaAltraProfessione(tema, kit);
+  if (!regola) return '';
+  const campo = (regola.split('\n')[0].match(/PROFESSIONE \((.*)\) ===/) || [])[1] || 'un campo';
+  return `Il tema tocca ${campo}, che è il lavoro di un'altra professione sanitaria: lo script resta sul tuo campo, rimanda al professionista giusto e non invita in studio per quella parte.`;
+}
+
+// Le parole di un'altra professione sanitaria: nella CTA e negli hashtag di un
+// tema confermato non ci vanno (v5: la dieta chiudeva con «scrivimi DIETA»).
+const CAMPI_ALTRUI = /\bdiet[ae]\b|\bdietetic\p{L}*|\bdimagr\p{L}*|\balimentazion\p{L}*|\bnutrizion\p{L}*|\bcalori\p{L}*|\bintegrator\p{L}*|\bfarmac\p{L}*|\bantidolorific\p{L}*|\bantinfiammator\p{L}*|\bpillol\p{L}*|\bpsicolog\p{L}*|\bpsicoterap\p{L}*|\bdepression\p{L}*|\bansia\b/iu;
+
+/** La parola della CTA che invita su un campo di un'altra professione («DIETA»), o ''. */
+export function ctaSulCampoAltrui(cta: unknown): string {
+  const m = String(cta ?? '').match(CAMPI_ALTRUI);
+  return m ? m[0] : '';
 }
 
 /** Il tema chiede un fatto dello studio (durata della visita, prezzo, orari, come si prenota)? */
@@ -479,7 +601,8 @@ function grammi(testi: unknown[]): string[] {
  */
 export function elencoNicchia(kit: unknown[], tema: string): string[] {
   const out: string[] = [];
-  const metti = (h: string) => { if (h.length >= 3 && h.length <= 30 && !out.includes(h)) out.push(h); };
+  // Mai i generici (#trattamento, #terapia, #manuale: revisione v5), nemmeno se stanno nel Kit.
+  const metti = (h: string) => { if (h.length >= 3 && h.length <= 30 && !out.includes(h) && !hashtagGenerico(h)) out.push(h); };
   for (const g of grammi([tema])) if (ZONE_E_SINTOMI.has(g)) metti(g);
   for (const v of kit) {
     const c = piano(String(v ?? '')).replace(/[^\p{L}\p{N}]/gu, '');
@@ -491,28 +614,42 @@ export function elencoNicchia(kit: unknown[], tema: string): string[] {
   return out;
 }
 
+// Parole da titolo che non portano nessuno alla nicchia (v4: #perfetta), anche
+// quando il tema fuori mestiere è confermato e le sue parole valgono.
+const PAROLE_DA_TITOLO = new Set([
+  'perfetta', 'perfetto', 'perfette', 'perfetti', 'giusta', 'giusto', 'giuste', 'giusti', 'migliore', 'migliori', 'facile',
+  'facili', 'veloce', 'veloci', 'semplice', 'semplici', 'nuova', 'nuovo', 'nuove', 'nuovi', 'vera', 'vero', 'vere', 'veri',
+  'davvero', 'sempre', 'subito', 'dopo', 'prima', 'feste', 'oggi', 'domani', 'perche', 'quando', 'quanto', 'quale', 'quali',
+]);
+
 /**
  * Hashtag di nicchia: si tengono solo quelli fatti con parole del Kit
  * (servizi, categorie, temi chiave, professione) o con una zona o un sintomo
  * del tema; niente parole prese dal titolo (#peggiorano, #perfetta) e niente
- * generici (#salute, #benessere) se il Kit non li ha. Poi il filtro del
- * semaforo (#postura fuori se «postura» è fra le cose da non dire). Se ne
- * restano meno di 3 si riempie dall'elenco di nicchia.
+ * generici (#salute, #benessere, #trattamento, #dolori, #terapia, #manuale:
+ * revisione v5), nemmeno se una voce del Kit li contiene («Terapia manuale»
+ * dà #terapiamanuale, non #terapia e #manuale). Poi il filtro del semaforo
+ * (#postura fuori se «postura» è fra le cose da non dire). Con `campoAltrui`
+ * (tema di un'altra professione confermato) via anche #dieta, #dimagrimento,
+ * #farmaci. Se ne restano meno di 5 si riempie dall'elenco di nicchia.
  */
 export function hashtagDiNicchia(
   lista: unknown,
-  opz: { kit: unknown[]; tema?: string; coseDaNonDire?: unknown; sanitario?: boolean; massimo?: number; paroleDelTema?: boolean },
+  opz: { kit: unknown[]; tema?: string; coseDaNonDire?: unknown; sanitario?: boolean; massimo?: number; paroleDelTema?: boolean; campoAltrui?: boolean },
 ): { hashtag: string[]; tolti: string[] } {
   const massimo = opz.massimo ?? 8;
   const tema = opz.tema || '';
   const ammessi = new Set<string>(grammi(opz.kit));
-  for (const g of grammi([tema])) if (ZONE_E_SINTOMI.has(g) || (opz.paroleDelTema && g.length >= 5)) ammessi.add(g);
+  for (const g of grammi([tema])) {
+    if (ZONE_E_SINTOMI.has(g) || (opz.paroleDelTema && g.length >= 5 && !PAROLE_DA_TITOLO.has(g))) ammessi.add(g);
+  }
+  const vale = (h: string) => !hashtagGenerico(h) && !(opz.campoAltrui && CAMPI_ALTRUI.test(h));
   const scelti: string[] = [];
   const tolti: string[] = [];
   const prova = (v: unknown) => {
     const h = piano(String(v ?? '').replace(/^#+/, '')).replace(/[^\p{L}\p{N}_]/gu, '');
     if (!h || scelti.includes(h)) return;
-    if (h.length < 3 || h.length > 30 || !ammessi.has(h)) { tolti.push(h); return; }
+    if (h.length < 3 || h.length > 30 || !ammessi.has(h) || !vale(h)) { tolti.push(h); return; }
     scelti.push(h);
   };
   for (const v of Array.isArray(lista) ? lista : []) prova(v);
@@ -520,13 +657,83 @@ export function hashtagDiNicchia(
   const sicuri = hashtagSicuri(scelti, filtro);
   tolti.push(...sicuri.tolti);
   const out = sicuri.tenuti.slice(0, massimo);
-  if (out.length < 3) {
-    for (const h of hashtagSicuri(elencoNicchia(opz.kit, tema), filtro).tenuti) {
-      if (out.length >= Math.min(5, massimo)) break;
+  const minimo = Math.min(5, massimo);
+  if (out.length < minimo) {
+    for (const h of hashtagSicuri(elencoNicchia(opz.kit, tema).filter(vale), filtro).tenuti) {
+      if (out.length >= minimo) break;
       if (!out.includes(h)) out.push(h);
     }
   }
   return { hashtag: out, tolti: [...new Set(tolti)] };
+}
+
+// ── Il semaforo sullo script intero (pannello sotto lo script) ──
+
+/** Fra una parte e l'altra dello script nel testo del semaforo: una riga a sé, che nessuna frase contiene. */
+const SEPARATORE_PARTI = '\n¶\n';
+
+interface SezioneModificabile { nome: string; testo: string; testo_a_schermo?: string; timing?: string }
+interface ScriptModificabile {
+  titolo_reel?: string;
+  sezioni?: SezioneModificabile[];
+  caption_instagram?: string;
+  script_completo?: string;
+  durata_stimata?: string;
+}
+
+function partiDelloScript(s: ScriptModificabile): string[] {
+  const caption = String(s.caption_instagram || '').split('\\n').join('\n').trim();
+  return [
+    String(s.titolo_reel || '').trim(),
+    ...(s.sezioni || []).flatMap((x) => [String(x.testo || '').trim(), String(x.testo_a_schermo || '').trim()]),
+    caption,
+  ];
+}
+
+/**
+ * Il testo su cui gira il semaforo: titolo, parlato e testo a schermo di ogni
+ * sezione, caption. Ogni parte sta su righe sue, così una correzione con un
+ * clic tocca una parte sola e si rimette al suo posto (scriptDaTesto).
+ */
+export function testoDelloScript(s: ScriptModificabile): string {
+  return partiDelloScript(s).join(SEPARATORE_PARTI);
+}
+
+/**
+ * Lo script con il testo corretto dal semaforo: ogni parte torna al suo
+ * posto; parlato completo, tempi e durata si ricalcolano dalle parole. Null
+ * se il testo non ha più lo stesso numero di parti (allora non si tocca niente).
+ */
+export function scriptDaTesto<T extends ScriptModificabile>(s: T, nuovo: string): T | null {
+  const parti = String(nuovo ?? '').split(/\s*¶\s*/u);
+  const sezioni = s.sezioni || [];
+  if (parti.length !== 2 + sezioni.length * 2) return null;
+  const nuoveSezioni = sezioni.map((x, i) => ({
+    ...x,
+    testo: parti[1 + i * 2].trim(),
+    ...(x.testo_a_schermo !== undefined || parti[2 + i * 2].trim() ? { testo_a_schermo: parti[2 + i * 2].trim() } : {}),
+  }));
+  const { tempi, secondi } = tempiDaParole(nuoveSezioni.map((x) => x.testo));
+  const parole = nuoveSezioni.reduce((n, x) => n + contaParole(x.testo), 0);
+  return {
+    ...s,
+    titolo_reel: parti[0].trim() || s.titolo_reel,
+    sezioni: nuoveSezioni.map((x, i) => ({ ...x, timing: `${tempi[i]} s` })),
+    caption_instagram: parti[parti.length - 1].trim(),
+    script_completo: nuoveSezioni.map((x) => x.testo).join('\n\n'),
+    durata_stimata: `${secondi} secondi detti (${parole} parole)`,
+  };
+}
+
+// I nomi delle righe del semaforo: le voci che cominciano così le mostra il
+// pannello, il riquadro «Da rivedere» tiene solo le altre (frasi insicure, durata).
+const NOMI_RIGHE = semaforo('', { sanitario: true }).map((r) => `${r.nome}: `);
+
+/** Le voci di «Da rivedere» che il semaforo non mostra già. */
+export function fuoriDalSemaforo(voci: unknown): string[] {
+  return (Array.isArray(voci) ? voci : [])
+    .map((v) => String(v ?? ''))
+    .filter((v) => v.trim() && !NOMI_RIGHE.some((n) => v.startsWith(n)));
 }
 
 // ── Archivio e tempi ──

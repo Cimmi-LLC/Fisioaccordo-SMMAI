@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { MetaService } from '@/services/metaService';
 import { it } from 'date-fns/locale';
+import { ERRORE_CARICAMENTO, ERRORE_PROGRAMMAZIONE, ERRORE_PUBBLICAZIONE, esitoInvioStorie } from '@/lib/storieMessaggi';
 
 export interface ScheduleStoryItem {
   id: string;
@@ -124,17 +125,19 @@ const ScheduleStoriesDialog: React.FC<Props> = ({ open, onClose, stories, onSche
     const toProcess = safeStories.filter(s => selected.has(s.id));
     let okCount = 0;
     let failCount = 0;
+    const fallite: string[] = [];
+    let primoErrore: unknown = null;
 
     for (let i = 0; i < toProcess.length; i++) {
       const s = toProcess[i];
-      setSubmitMsg(`Pubblico storia ${i + 1}/${toProcess.length}...`);
+      setSubmitMsg(`Pubblico la storia ${i + 1} di ${toProcess.length}...`);
       try {
         const dataUrl = await s.render();
         const { data: saveData, error: saveErr } = await supabase.functions.invoke('save-slide-image', {
           body: { dataUrl, userId: user.id, slideIndex: i },
         });
         if (saveErr || saveData?.error || !saveData?.path) {
-          throw new Error(saveData?.error || saveErr?.message || 'Upload fallito');
+          throw new Error(saveData?.error || saveErr?.message || ERRORE_CARICAMENTO);
         }
         const { data: pubData, error: pubErr } = await supabase.functions.invoke('meta-publish', {
           body: {
@@ -147,32 +150,27 @@ const ScheduleStoriesDialog: React.FC<Props> = ({ open, onClose, stories, onSche
           },
         });
         if (pubErr || pubData?.error || !pubData?.success) {
-          throw new Error(pubData?.error || pubErr?.message || 'Pubblicazione fallita');
+          throw new Error(pubData?.error || pubErr?.message || ERRORE_PUBBLICAZIONE);
         }
         okCount++;
       } catch (err) {
         console.error(`Story ${i + 1} publish failed:`, err);
         failCount++;
+        fallite.push(s.id);
+        if (primoErrore === null) primoErrore = err;
       }
     }
 
     setPublishing(false);
     setSubmitMsg('');
-    if (okCount > 0) {
-      toast({
-        title: failCount === 0 ? `${okCount} storie pubblicate!` : `${okCount}/${toProcess.length} pubblicate`,
-        description: failCount > 0 ? `${failCount} fallite. Controlla la console.` : 'Restano online 24 ore.',
-        variant: failCount > 0 ? 'destructive' : 'default',
-      });
-      onScheduled?.();
-      onClose();
-    } else {
-      toast({
-        title: 'Pubblicazione fallita',
-        description: 'Nessuna storia e stata pubblicata. Controlla la console.',
-        variant: 'destructive',
-      });
-    }
+    // Revisione v6: il numero con la parola giusta («1 storia pubblicata!»), il
+    // motivo in italiano con cosa fare (prima rimandava alla console del
+    // browser) e, se qualcuna non è andata, resta selezionata.
+    const esito = esitoInvioStorie({ azione: 'pubblica', riuscite: okCount, fallite: failCount, errore: primoErrore });
+    toast({ title: esito.title, description: esito.description, variant: esito.variant });
+    if (okCount > 0) onScheduled?.();
+    if (esito.chiudi) onClose();
+    else setSelected(new Set(fallite));
   };
 
   const submit = async () => {
@@ -181,10 +179,12 @@ const ScheduleStoriesDialog: React.FC<Props> = ({ open, onClose, stories, onSche
     const toProcess = safeStories.filter(s => selected.has(s.id));
     let okCount = 0;
     let failCount = 0;
+    const fallite: string[] = [];
+    let primoErrore: unknown = null;
 
     for (let i = 0; i < toProcess.length; i++) {
       const s = toProcess[i];
-      setSubmitMsg(`Preparo storia ${i + 1}/${toProcess.length}...`);
+      setSubmitMsg(`Preparo la storia ${i + 1} di ${toProcess.length}...`);
       try {
         const dataUrl = await s.render();
         // Upload via save-slide-image → returns {bucket, path, url}.
@@ -194,7 +194,7 @@ const ScheduleStoriesDialog: React.FC<Props> = ({ open, onClose, stories, onSche
           body: { dataUrl, userId: user.id, slideIndex: i },
         });
         if (saveErr || saveData?.error || !saveData?.path) {
-          throw new Error(saveData?.error || saveErr?.message || 'Upload fallito');
+          throw new Error(saveData?.error || saveErr?.message || ERRORE_CARICAMENTO);
         }
         const { data: schedData, error: schedErr } = await supabase.functions.invoke('schedule-post', {
           body: {
@@ -207,34 +207,30 @@ const ScheduleStoriesDialog: React.FC<Props> = ({ open, onClose, stories, onSche
           },
         });
         if (schedErr || schedData?.error) {
-          throw new Error(schedData?.error || schedErr?.message || 'Schedule fallito');
+          throw new Error(schedData?.error || schedErr?.message || ERRORE_PROGRAMMAZIONE);
         }
         okCount++;
       } catch (err) {
         console.error(`Story ${i + 1} failed:`, err);
         failCount++;
+        fallite.push(s.id);
+        if (primoErrore === null) primoErrore = err;
       }
     }
 
     setSubmitting(false);
     setSubmitMsg('');
-    if (okCount > 0) {
-      toast({
-        title: failCount === 0 ? `${okCount} storie programmate!` : `${okCount}/${toProcess.length} programmate`,
-        description: failCount > 0
-          ? `${failCount} fallite. Controlla la console.`
-          : `Saranno pubblicate il ${scheduledDate.toLocaleString('it-IT')}`,
-        variant: failCount > 0 ? 'destructive' : 'default',
-      });
-      onScheduled?.();
-      onClose();
-    } else {
-      toast({
-        title: 'Programmazione fallita',
-        description: 'Nessuna storia è stata programmata. Controlla la console.',
-        variant: 'destructive',
-      });
-    }
+    const esito = esitoInvioStorie({
+      azione: 'programma',
+      riuscite: okCount,
+      fallite: failCount,
+      errore: primoErrore,
+      quando: scheduledDate.toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' }),
+    });
+    toast({ title: esito.title, description: esito.description, variant: esito.variant });
+    if (okCount > 0) onScheduled?.();
+    if (esito.chiudi) onClose();
+    else setSelected(new Set(fallite));
   };
 
   return (

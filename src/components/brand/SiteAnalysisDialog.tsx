@@ -103,7 +103,7 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
           <DialogTitle style={{ color: 'var(--ink)', fontWeight: 800 }}>Cosa ho trovato su {result.url.replace(/^https?:\/\//, '')}</DialogTitle>
           <DialogDescription style={{ color: 'var(--ink3)' }}>
             Spunta cosa portare nel Brand Kit: niente è già spuntato. Niente viene salvato finché non premi "Salva modifiche", e la versione attuale resta nello storico.
-            Le promesse e le promozioni del sito sono già state riscritte o tolte.
+            Le promesse, i vanti che il paziente non può verificare e le promozioni del sito sono già stati riscritti o tolti.
           </DialogDescription>
         </DialogHeader>
 

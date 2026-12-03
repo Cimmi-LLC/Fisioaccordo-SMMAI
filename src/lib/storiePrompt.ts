@@ -13,7 +13,11 @@
 // passa dal semaforo comune (src/lib/brand/semaforo.ts).
 
 import { REGOLA_CLAIM, regolaCoseDelBrand, senzaClaim } from './brand/metodoCopy';
-import { REGOLA_SEMAFORO, avvisiSemaforo, esitiInRecensione, regolaData, regolaFattiStudio, tagliaEsito } from './brand/semaforo';
+import {
+  FRASE_CAUTELA, REGOLA_SEMAFORO, autotestSenzaCautela, avvisiSemaforo, esitiInRecensione, haAzionePerIlPaziente,
+  recensioneSenzaEsiti as recensioneSenzaEsitiNucleo, regolaData, regolaFattiStudio, regolaUltimiContenuti,
+  type ContenutoPrecedente,
+} from './brand/semaforo';
 import { distrettiIn } from './brand/fotoStorie';
 import { TIPI_STORIA, etichettaTipo, limitaEsclamativi, titoloConPromessa } from './storie';
 
@@ -192,9 +196,9 @@ const LUNGHEZZE: Record<string, string> = {
   curiosita: 'curiosita: 1-2 frasi brevi (max 150 caratteri)',
   sapevi_che: 'sapevi_che: 1-2 frasi brevi (max 150 caratteri)',
   consiglio: 'consiglio: 2-3 frasi corte separate da \\n (max 200 caratteri)',
-  mini_esercizio: 'mini_esercizio: 3-4 passi numerati separati da \\n, ogni passo col tu all\'imperativo («Siediti», «Inclina la testa»), mai all\'infinito («Inclinare») (max 200 caratteri)',
+  mini_esercizio: 'mini_esercizio: 3-4 passi numerati separati da \\n, ogni passo col tu all\'imperativo («Siediti», «Inclina la testa»), mai all\'infinito («Inclinare») (max 200 caratteri). Solo sulla zona che lo studio tratta. Per un profilo sanitario l\'ultima riga è la frase di cautela (non conta nei 200 caratteri)',
   mito_verita: 'mito_verita: 1 affermazione comune + la verità (max 150 caratteri)',
-  domanda_aperta: 'domanda_aperta: domanda breve + invito a rispondere (max 100 caratteri)',
+  domanda_aperta: 'domanda_aperta: domanda breve + «Rispondi a questa storia» oppure «Usa l\'adesivo domande qui sotto» (max 100 caratteri). Mai «nei commenti»: le storie non hanno commenti',
   cosa_succede_visita: 'cosa_succede_visita: cosa succede in visita, in 2-4 passi brevi separati da \\n (cosa ti chiedo, cosa guardo, cosa ti spiego). Durata, prezzo o esito mai, se non stanno nei fatti dello studio (max 200 caratteri)',
   quiz: 'quiz: vedi la regola dei quiz',
 };
@@ -208,7 +212,36 @@ export type OpzioniPrompt = {
   oggi?: Date;
   /** Ultima riga, per chi rigenera una storia sola. */
   extra?: string;
+  /**
+   * Il lotto intero e dove comincia questo blocco: ogni blocco vede le
+   * tipologie e i temi già dati agli altri (revisione v5: nel lotto da 18
+   * etichette che non combaciavano e un esercizio fuori nicchia).
+   */
+  lotto?: { compiti: Compito[]; inizio: number };
+  /** Ultimi contenuti del brand (caroselli, post, reel, storie): da non ripetere e non smentire (v4). */
+  ultimi?: ContenutoPrecedente[];
+  /** La richiesta del terapista conteneva una promessa o una promozione (richiestaRiscritta del nucleo). */
+  richiestaRiscritta?: string | null;
+  /** Regola per un tema di un'altra professione confermato (regolaAltraProfessione del nucleo). */
+  regolaTema?: string;
 };
+
+/** Cosa deve essere una storia di ogni tipologia: l'etichetta deve combaciare col contenuto. */
+const COSA_E: Record<string, string> = {
+  quiz: 'una domanda con 3 opzioni (vedi la regola dei quiz)',
+  curiosita: 'un fatto interessante sul corpo o sul disturbo',
+  mito_verita: 'parte da una convinzione diffusa e dice come stanno le cose',
+  consiglio: 'un consiglio pratico per la giornata',
+  sapevi_che: 'un dato o un meccanismo poco conosciuto, che inizia con «Lo sapevi che…»',
+  domanda_aperta: 'una domanda a chi guarda, che risponde alla storia',
+  mini_esercizio: 'un gesto da fare in pochi passi',
+  cosa_succede_visita: 'racconta un momento della visita (cosa chiedi, cosa guardi, cosa spieghi); non smonta miti e non dà consigli',
+};
+
+/** Le zone del corpo nominate nel Brand Kit, per tenere gli esercizi in nicchia. */
+function zoneDelKit(c: ClienteStorie): string[] {
+  return [...distrettiIn(testoDelKit(c))];
+}
 
 /** Prompt per scrivere un blocco di storie (o una sola, per «rigenera»). */
 export function promptBlocco(o: OpzioniPrompt): string {
@@ -221,9 +254,18 @@ export function promptBlocco(o: OpzioniPrompt): string {
   const blocco = o.totaleBlocchi && o.totaleBlocchi > 1
     ? `\nQuesto è il blocco ${(o.blocco ?? 0) + 1} di ${o.totaleBlocchi}: gli altri blocchi li scrive un collega in parallelo. Per non ripetervi segui l'elenco qui sotto, storia per storia.`
     : '';
+  const zone = zoneDelKit(c);
   const elenco = o.compiti
-    .map((x, i) => `${i + 1}. tipo "${x.tipo}" (${etichetta(x.tipo)})${x.tipo === 'quiz' ? ' = 2 card' : ''}${x.spunto ? ` — ${x.spunto}` : ''}`)
+    .map((x, i) => `${i + 1}. tipo "${x.tipo}" (${etichetta(x.tipo)}: ${COSA_E[x.tipo] || 'storia'})${x.tipo === 'quiz' ? ' = 2 card' : ''}${x.spunto ? ` — ${x.spunto}` : ''}${x.tipo === 'mini_esercizio' && zone.length ? ` — esercizio solo per: ${zone.join(', ')}` : ''}`)
     .join('\n');
+  const altri = o.lotto && o.lotto.compiti.length > o.compiti.length
+    ? o.lotto.compiti
+      .map((x, i) => ({ x, n: i + 1 }))
+      .filter(({ n }) => n <= o.lotto!.inizio || n > o.lotto!.inizio + o.compiti.length)
+      .map(({ x, n }) => `- storia ${n}: ${etichetta(x.tipo)}${x.spunto ? ` — ${x.spunto}` : ''}`)
+      .join('\n')
+    : '';
+  const ultimi = regolaUltimiContenuti(o.ultimi || []);
   const profBlock = prof
     ? `\nPROFESSIONE DI CHI PUBBLICA: ${prof.label} (${prof.settore}). ${prof.promptContext || ''} Chiama le persone che segue "${prof.clientePlurale}". Niente contenuti presi da un altro mestiere.`
     : '';
@@ -242,6 +284,12 @@ ${tema
 
 === STORIE DA SCRIVERE, IN QUEST'ORDINE ===
 ${elenco}
+Ogni storia è della sua tipologia: titolo e testo devono combaciare con l'etichetta (un «Cosa succede in visita» non parla di falsi miti; un «Mini Esercizio» propone un gesto).${altri ? `
+
+=== LE STORIE DEGLI ALTRI BLOCCHI (le scrive un collega: non ripeterne temi e titoli) ===
+${altri}` : ''}${ultimi ? `
+
+${ultimi}` : ''}
 
 NICCHIA: parla solo dei disturbi e delle parti del corpo che lo studio tratta (servizi, temi chiave, focus${tema ? ', argomento scelto' : ''}). Niente esercizi o consigli su altre zone del corpo (es. niente schiena per uno studio di cervicale e vertigini).
 
@@ -254,9 +302,16 @@ TITOLI (headline):
 LIMITI TESTO (il testo sta in un template 1080x1920):
 - text: massimo 200 caratteri, frasi corte e dirette, niente paragrafi lunghi.
 
-QUIZ: ogni quiz = 2 oggetti consecutivi:
-1. cardType "quiz_domanda": headline = la domanda breve; text = "A. opzione\\nB. opzione\\nC. opzione" (massimo 25 caratteri per opzione: finiscono nell'adesivo quiz di Instagram, non nella grafica)
-2. cardType "quiz_risposta": headline = "Risposta: X"; text = spiegazione breve, max 150 caratteri
+QUIZ E SONDAGGI: ogni quiz = 2 oggetti consecutivi:
+1. cardType "quiz_domanda": headline = SEMPRE una domanda che finisce con «?» («Quando senti di più il collo rigido?»), mai un'etichetta («Capita al risveglio», «La paura in macchina»); text = "A. opzione\\nB. opzione\\nC. opzione", con lo spazio dopo il punto («C. Calo di pressione»), massimo 25 caratteri per opzione: finiscono nell'adesivo di Instagram, non nella grafica.
+2. cardType "quiz_risposta": headline = "Risposta: X"; text = spiegazione breve, max 150 caratteri.
+- La risposta giusta c'è solo se le opzioni sono fatti generali (una è vera, le altre no).
+- Se le opzioni sono abitudini, esperienze o preferenze di chi guarda («Giro tutto il busto», «Guido solo di giorno»): è un SONDAGGIO. Metti "sondaggio": true su tutte e due le card; la seconda non ha «Risposta: X» ma un titolo come «${testo(c.kit?.persona_scrittura) === 'io' ? 'Cosa ne penso' : 'Cosa ne pensiamo'}» e un commento che non dà ragione a nessuna opzione (mai «Girare il busto protegge il collo» dopo «A. Giro tutto il busto»): un sondaggio non ha una risposta giusta.
+- Mai una diagnosi come risposta né come opzione («Vertigini da cervicale», «Ernia», «Labirintite»): una diagnosi la fa la visita, non un quiz.
+
+STORIE E RISPOSTE: le storie non hanno commenti. Mai «nei commenti», «commenta», «scrivi qui sotto»: per far rispondere scrivi «Rispondi a questa storia» oppure «Usa l'adesivo domande qui sotto».
+
+PAROLE DEI PAZIENTI: quando le usi, mettile tra caporali con la maiuscola («Ho fatto tutti gli esami e non hanno trovato niente») e di' chi le dice («me lo dicono in tanti»), oppure riformulale con parole tue. Mai incollate nel testo come fossero tue.
 
 LUNGHEZZA PER TIPO:
 ${tipiUsati.map((t) => '- ' + (LUNGHEZZE[t] || t)).join('\n')}
@@ -270,15 +325,15 @@ CAMPO "photoQuery":
 
 FORMATO: SOLO un array JSON puro (niente backtick, niente markdown):
 [{"type":"id della tipologia","cardType":"normal","headline":"...","text":"...","photoQuery":"... oppure null"}]
-Il campo "type" è uno tra: ${tipiUsati.join(', ')}. Per i quiz "type" è "quiz" e "cardType" è "quiz_domanda" o "quiz_risposta".
+Il campo "type" è uno tra: ${tipiUsati.join(', ')}. Per i quiz "type" è "quiz" e "cardType" è "quiz_domanda" o "quiz_risposta" (più "sondaggio": true se è un sondaggio).
 
 NO CTA commerciali. NO prezzi. NO numeri di telefono.
 ${regolaData(o.oggi)}
 
-${regolaFattiStudio(c.kit?.fatti_studio)}${sanitario ? '\n\n' + REGOLA_CLAIM + '\n\n' + REGOLA_SEMAFORO : ''}${coseBrand ? '\n\n' + coseBrand : ''}${o.extra ? '\n\n' + o.extra : ''}`;
+${regolaFattiStudio(c.kit?.fatti_studio)}${sanitario ? '\n\n' + REGOLA_CLAIM + '\n\n' + REGOLA_SEMAFORO : ''}${coseBrand ? '\n\n' + coseBrand : ''}${o.richiestaRiscritta ? `\n\n=== LA RICHIESTA VA RISCRITTA ===\nLa richiesta contiene una promessa o una promozione: non ripeterla in nessuna storia. Scrivi cosa fai, per chi e come, senza esiti, tempi, sedute, prezzi o scadenze.` : ''}${o.regolaTema ? '\n\n' + o.regolaTema : ''}${o.extra ? '\n\n' + o.extra : ''}`;
 }
 
-type StoriaGrezza = { type?: unknown; cardType?: unknown; typeLabel?: unknown; emoji?: unknown; headline?: unknown; text?: unknown; photoQuery?: unknown };
+type StoriaGrezza = { type?: unknown; cardType?: unknown; typeLabel?: unknown; emoji?: unknown; headline?: unknown; text?: unknown; photoQuery?: unknown; sondaggio?: unknown };
 
 export type Storia = {
   type: string;
@@ -288,6 +343,10 @@ export type Storia = {
   headline: string;
   text: string;
   photoQuery: string | null;
+  /** Quiz senza risposta giusta: adesivo sondaggio. */
+  sondaggio?: boolean;
+  /** Cosa è stato sistemato da solo dopo la generazione (si dice sempre, v5). */
+  corretto?: string[];
   da_rivedere?: string[];
 };
 
@@ -314,6 +373,7 @@ export function normalizzaBlocco(grezze: unknown, tipiAmmessi: string[]): Storia
       text: testo(g.text),
       photoQuery: quiz ? null : (testo(g.photoQuery) && testo(g.photoQuery) !== 'null' ? testo(g.photoQuery) : null),
     };
+    if (quiz && g.sondaggio === true) storia.sondaggio = true;
     storia.typeLabel = etichettaTipo(storia);
     if (storia.headline || storia.text) out.push(storia);
   }
@@ -397,16 +457,422 @@ export function esitiDellaRecensione(testoRecensione: string): string[] {
 }
 
 /**
- * La recensione senza le frasi di esito: ogni frase gialla diventa la sua
- * parte senza esito (tagliaEsito) o sparisce. Stringa vuota se non resta
- * niente di utile: allora la recensione va tolta.
+ * La recensione senza le frasi di esito: ogni frase con un esito, un tempo di
+ * cura, un farmaco smesso o un confronto con un altro professionista sparisce
+ * tutta (recensioneSenzaEsiti del semaforo comune; v5: dopo il taglio
+ * restavano «Non prendo più antidolorifici.» e «molto meglio dell'ortopedico»).
+ * Stringa vuota se non resta niente di utile: allora la recensione va tolta.
  */
 export function recensioneSenzaEsiti(testoRecensione: string): string {
-  let t = String(testoRecensione || '').replace(/\s+/g, ' ').trim();
-  for (const v of esitiInRecensione(t)) {
-    const resto = tagliaEsito(v.frase);
-    t = t.replace(v.frase, resto ? resto.charAt(0).toLocaleUpperCase('it') + resto.slice(1) + (/[.!?]$/.test(resto) ? '' : '.') : '');
-  }
-  t = t.replace(/\s{2,}/g, ' ').replace(/\s+([.,;!?])/g, '$1').replace(/^[\s.,;!?]+/, '').trim();
+  const t = recensioneSenzaEsitiNucleo(String(testoRecensione || '').replace(/\s+/g, ' ').trim());
   return t.split(/\s+/).filter(Boolean).length >= 4 ? t : '';
+}
+
+// ── Dopo la generazione: quello che si sistema da solo (e si dice) ──────
+//
+// Revisione v5 (02/12/2026), sezione Storie: refuso «C.calo di pressione»;
+// quiz che non sono domande («Capita al risveglio», «La paura in macchina»
+// con «Risposta: A» su tre abitudini); una diagnosi come risposta giusta;
+// frasi dei pazienti incollate senza virgolette e con la minuscola;
+// «Raccontami nei commenti» (le storie non hanno commenti); la cautela che
+// mancava nel Mini Esercizio; «Cosa succede in visita: Falsi miti sulla
+// cervicale». Ogni correzione fatta da sola finisce in `corretto`, che la
+// pagina mostra sotto la storia.
+
+/** «C.calo di pressione» → «C. Calo di pressione»; «b) riposo» → «B. Riposo». */
+export function sistemaOpzioni(testoStoria: string): string {
+  return String(testoStoria || '')
+    .split('\n')
+    .map((r) => r.replace(/^\s*([A-Da-d])\s*[.)]\s*(\S)/u, (_, l: string, p: string) => `${l.toUpperCase()}. ${p.toLocaleUpperCase('it')}`))
+    .join('\n');
+}
+
+/** Le opzioni scritte nel testo di una domanda di quiz («A. …»). */
+export function opzioniDelQuiz(testoStoria: string): Array<{ lettera: string; testo: string }> {
+  return String(testoStoria || '')
+    .split('\n')
+    .map((r) => r.trim().match(/^([A-D])[.)]\s*(.+)$/u))
+    .filter((m): m is RegExpMatchArray => !!m)
+    .map((m) => ({ lettera: m[1], testo: m[2].trim() }));
+}
+
+// Prima persona del presente o risposte di frequenza: l'opzione è un'abitudine di chi guarda.
+const ABITUDINE = /^(?:(?:non|mi|ti|ci|lo|la|li|le|ne|lo|quasi|solo)\s+)*(?:giro|guido|evito|faccio|dormo|prendo|uso|cammino|sto|vado|resto|lavoro|mangio|bevo|corro|sento|aspetto|chiedo|cerco|tengo|metto|alzo|ignoro|continuo|smetto|provo|sopporto|chiamo|cambio|leggo|guardo|controllo|massaggio|respiro|ruoto|piego|blocco|freno|parcheggio|rinuncio|scendo|salgo|esco|torno|rallento|accendo|spengo|fermo|riposo|allungo|appoggio|stringo|apro|chiudo|preferisco|scelgo)\b|^(?:sì|si|no|a volte|spesso|mai|sempre|raramente|ogni giorno|qualche volta|dipende|quasi mai|quasi sempre)(?![\p{L}])/iu;
+
+/** Vero se almeno due opzioni su tre sono abitudini o esperienze di chi guarda: allora non c'è una risposta giusta. */
+export function opzioniSonoAbitudini(opzioni: Array<{ testo: string }>): boolean {
+  if (opzioni.length < 2) return false;
+  const n = opzioni.filter((o) => ABITUDINE.test(o.testo)).length;
+  return n >= Math.max(2, Math.ceil(opzioni.length * 0.6));
+}
+
+const DIAGNOSI = /\bvertigin\p{L}*\s+(?:da|di\s+origine)\s+\p{L}+|\bcervicale\s+infiammat\p{L}*|\bern(?:ia|ie)\b|\berniat\p{L}*|\bprotrusion\p{L}*|\bartros\p{L}*|\bartrit\p{L}*|\blabirintit\p{L}*|\botolit\p{L}*|\bcristalli\b|\bsciatic\p{L}*|\blombosciatalgi\p{L}*|\btendinit\p{L}*|\btendinopati\p{L}*|\bborsit\p{L}*|\bfascit\p{L}*|\bcervicalgi\p{L}*|\blombalgi\p{L}*|\bdiscopati\p{L}*|\bstenosi\b|\bscoliosi\b|\bfibromialgi\p{L}*|\bemicrani\p{L}*|\bcolpo\s+di\s+frusta\b|\bsindrome\s+(?:del|della|di)\s+\p{L}+|\btunnel\s+carpale\b|\bepicondilit\p{L}*|\bcapsulit\p{L}*|\bspalla\s+congelata\b|\bmenisc\p{L}*\s+rott\p{L}*|\blesione\s+(?:del|della|al|alla)\s+\p{L}+/iu;
+
+/** Vero se il testo nomina una diagnosi (ernia, artrosi, «vertigini da cervicale»…). */
+export function nominaDiagnosi(t: string): boolean {
+  return DIAGNOSI.test(String(t || ''));
+}
+
+/** La lettera della risposta giusta («Risposta: A» → «A»). */
+export function letteraRisposta(headline: string | null | undefined): string | null {
+  const m = String(headline || '').match(/^\s*risposta\s*:?\s*([A-D])\b/iu);
+  return m ? m[1].toUpperCase() : null;
+}
+
+/**
+ * Le storie non hanno commenti: «Raccontami nei commenti» diventa «Raccontami
+ * rispondendo a questa storia», «Commenta qui sotto» diventa «Rispondi a
+ * questa storia».
+ */
+export function senzaCommenti(t: string): string {
+  let s = String(t || '');
+  // «Commenta qui sotto la tua esperienza» → «Scrivi la tua esperienza rispondendo a questa storia».
+  s = s.replace(/\b([Cc])ommenta(?:te)?(?:\s+(?:qui\s+)?sotto)?(?![\p{L}])(?:[ \t]+([^.!?\n]*[\p{L}\d][^.!?\n]*))?/gu, (_, c: string, resto?: string) => {
+    const r = String(resto || '').trim();
+    if (!r) return c === 'C' ? 'Rispondi a questa storia' : 'rispondi a questa storia';
+    return `${c === 'C' ? 'Scrivi' : 'scrivi'} ${r} rispondendo a questa storia`;
+  });
+  s = s.replace(/\s*(?:qui\s+sotto\s+)?(?:nei|nel|tra\s+i|fra\s+i)\s+comment[oi](?:\s+(?:qui\s+)?sotto)?(?![\p{L}])/giu, ' rispondendo a questa storia');
+  s = s.replace(/\b(scriv\p{L}*|lasci\p{L}*)\s+(?:qui\s+)?sotto(?![\p{L}])/giu, '$1 rispondendo a questa storia');
+  return s.replace(/[ \t]{2,}/g, ' ');
+}
+
+const SENZA_SEGNI = (f: string) => String(f || '').replace(/^[\s«»"“”']+|[\s«»"“”'.!?…]+$/gu, '').trim();
+const PRIMA_MAIUSCOLA = (f: string) => f.charAt(0).toLocaleUpperCase('it') + f.slice(1);
+const regexDa = (frase: string) => new RegExp(frase.split(/\s+/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), 'iu');
+
+/**
+ * Le parole dei pazienti del Brand Kit dentro una storia: tra caporali e con
+ * la maiuscola, se il modello le ha incollate nude. Se il modello ha cambiato
+ * la fine della frase, si cercano le prime cinque parole e si chiude il
+ * caporale alla prima virgola o al primo punto.
+ */
+export function frasiPazientiTraVirgolette(t: string, frasi: unknown): string {
+  let s = String(t || '');
+  for (const grezza of lista(frasi)) {
+    const f = SENZA_SEGNI(grezza);
+    if (f.split(/\s+/).length < 3) continue;
+    let m = s.match(regexDa(f));
+    if (!m) {
+      const inizio = f.split(/\s+/).slice(0, 5).join(' ');
+      if (inizio.split(/\s+/).length < 4) continue;
+      const m2 = s.match(regexDa(inizio));
+      if (!m2 || m2.index === undefined) continue;
+      const fine = s.slice(m2.index).search(/[,.;!?\n]/u);
+      const lunghezza = fine >= 0 ? fine : s.length - m2.index;
+      m = Object.assign([s.slice(m2.index, m2.index + lunghezza)], { index: m2.index, input: s }) as RegExpMatchArray;
+    }
+    if (m.index === undefined) continue;
+    const prima = s.slice(0, m.index).replace(/\s+$/u, '');
+    if (/[«"“']$/u.test(prima)) continue;
+    const pezzo = m[0].replace(/[\s,.;!?]+$/u, '');
+    s = `${s.slice(0, m.index)}«${PRIMA_MAIUSCOLA(pezzo)}»${s.slice(m.index + pezzo.length)}`;
+  }
+  return s;
+}
+
+/**
+ * La frase di cautela su ogni storia che propone un gesto (Mini Esercizio
+ * compreso, qualunque sia il testo), in una riga a sé: la grafica la disegna
+ * sempre in fondo (storieDisegno.separaCautela). «C'è già» lo decide il
+ * semaforo comune (autotestSenzaCautela), così storia e semaforo non si
+ * contraddicono.
+ */
+export function conCautelaStoria(storia: { type?: string | null; cardType?: string | null; headline?: string | null; text?: string | null }, sanitario: boolean): string {
+  const t = String(storia?.text || '').trim();
+  if (!sanitario || storia?.cardType === 'quiz_domanda' || storia?.cardType === 'quiz_risposta' || storia?.type === 'quiz') return t;
+  const corpo = `${storia?.headline || ''}\n${t}`;
+  const manca = storia?.type === 'mini_esercizio'
+    ? autotestSenzaCautela(`Mini esercizio.\n${corpo}`).length > 0
+    : autotestSenzaCautela(corpo).length > 0;
+  return manca ? `${t}\n${FRASE_CAUTELA}` : t;
+}
+
+const MITO = /\bfals[oi]\s+mit[oi]\b|\bmit[oi]\b|(?:^|[^\p{L}])verità(?![\p{L}])|(?:^|[^\p{L}])è\s+vero\s+che\b|\bnon\s+è\s+vero\b|\bsi\s+dice\s+che\b|\bcredenz\p{L}*/iu;
+const VISITA = /\bvisit\p{L}*|\bti\s+chiedo\b|\bguardo\b|\bvaluto\b|\bvalutazion\p{L}*|\bti\s+spiego\b|\bin\s+studio\b|\bsul\s+lettino\b/iu;
+const PASSI = /^\s*\d+[.)]\s/mu;
+
+/**
+ * La tipologia che combacia col contenuto. «Cosa succede in visita: Falsi
+ * miti sulla cervicale» diventa «Mito o Verità?»; un «Mini Esercizio» senza
+ * nessun gesto diventa «Consiglio». Null se va bene così.
+ */
+export function tipoCheCombacia(storia: { type?: string | null; cardType?: string | null; headline?: string | null; text?: string | null }): string | null {
+  if (!storia || storia.cardType === 'quiz_domanda' || storia.cardType === 'quiz_risposta') return null;
+  const titolo = String(storia.headline || '');
+  const corpo = `${titolo}\n${storia.text || ''}`;
+  const tipo = String(storia.type || '');
+  if (tipo !== 'mito_verita' && MITO.test(titolo) && !(tipo === 'cosa_succede_visita' && VISITA.test(titolo))) return 'mito_verita';
+  if (tipo === 'cosa_succede_visita' && MITO.test(corpo) && !VISITA.test(corpo)) return 'mito_verita';
+  if (tipo === 'mini_esercizio' && !haAzionePerIlPaziente(corpo) && !PASSI.test(String(storia.text || ''))) return 'consiglio';
+  return null;
+}
+
+type PerRifinire = Storia & { corretto?: string[] };
+
+/**
+ * Tutte le correzioni automatiche su un lotto, nell'ordine in cui le storie si
+ * vedono (i quiz sono coppie domanda + risposta). Ogni storia corretta ha in
+ * `corretto` la frase che lo dice.
+ */
+export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: ClienteStorie | null | undefined, opz: { tipi?: string[] } = {}): T[] {
+  const ammessi = opz.tipi && opz.tipi.length ? new Set(opz.tipi) : null;
+  const sanitario = eSanitario(cliente);
+  const frasi = cliente?.kit?.frasi_pazienti || [];
+  const io = testo(cliente?.kit?.persona_scrittura) === 'io';
+  const out = storie.map((s) => ({ ...s, corretto: [...(s.corretto || [])] }));
+  const nota = (s: PerRifinire, frase: string) => { if (!s.corretto!.includes(frase)) s.corretto!.push(frase); };
+
+  for (const s of out) {
+    const prima = { headline: s.headline, text: s.text };
+    s.headline = senzaCommenti(s.headline);
+    s.text = senzaCommenti(s.text);
+    if (s.headline !== prima.headline || s.text !== prima.text) nota(s, 'Le storie non hanno commenti: «nei commenti» è diventato «rispondendo a questa storia».');
+    const virgolette = frasiPazientiTraVirgolette(s.text, frasi);
+    if (virgolette !== s.text) { s.text = virgolette; nota(s, 'Le parole del paziente sono tra caporali, con la maiuscola.'); }
+    if (s.cardType === 'quiz_domanda') {
+      const opz = sistemaOpzioni(s.text);
+      if (opz !== s.text) { s.text = opz; nota(s, 'Opzioni del quiz scritte con lo spazio dopo la lettera («C. calo»).'); }
+    }
+    const tipo = tipoCheCombacia(s);
+    // Solo verso una tipologia scelta da chi genera; altrimenti lo segnala il semaforo.
+    if (tipo && (!ammessi || ammessi.has(tipo))) {
+      const da = etichettaTipo(s);
+      s.type = tipo;
+      const t = TIPI_STORIA.find((x) => x.id === tipo);
+      if (t) s.emoji = t.emoji;
+      s.typeLabel = etichettaTipo(s);
+      nota(s, `L'etichetta «${da}» non combaciava col contenuto: ora è «${s.typeLabel}».`);
+    }
+    const cauto = conCautelaStoria(s, sanitario);
+    if (cauto !== String(s.text || '').trim()) { s.text = cauto; nota(s, 'Aggiunta la frase di cautela: la storia propone un gesto da fare.'); }
+  }
+
+  for (let i = 0; i < out.length; i++) {
+    const d = out[i];
+    if (d.cardType !== 'quiz_domanda') continue;
+    const r = out[i + 1]?.cardType === 'quiz_risposta' ? out[i + 1] : null;
+    const titoloPensiero = io ? 'Cosa ne penso' : 'Cosa ne pensiamo';
+
+    // Revisione v6: «Capita al risveglio» con «Risposta: A. Vertigini da
+    // cervicale» restava un quiz, col solo giallo nella riga Cautele. Una
+    // diagnosi non resta mai fra le opzioni; se era la risposta giusta il
+    // quiz non ha più una risposta giusta e diventa un sondaggio.
+    const diagnosi = senzaDiagnosiNelQuiz(d, r);
+    if (diagnosi) {
+      d.text = diagnosi.domanda.text;
+      d.headline = diagnosi.domanda.headline;
+      if (diagnosi.sondaggio) {
+        d.sondaggio = true;
+        d.typeLabel = etichettaTipo(d);
+        if (r) {
+          r.sondaggio = true;
+          r.headline = titoloPensiero;
+          r.text = TESTO_DOPO_DIAGNOSI;
+          r.typeLabel = etichettaTipo(r);
+        }
+        nota(d, `Una diagnosi non può essere la risposta di un quiz: tolta ${diagnosi.tolte}. Ora è un sondaggio senza risposta giusta, rileggilo.`);
+      } else {
+        if (r && diagnosi.lettera) r.headline = `Risposta: ${diagnosi.lettera}`;
+        nota(d, `Tolta la diagnosi ${diagnosi.tolte} dalle opzioni: la diagnosi la fa la visita, non un quiz.`);
+      }
+    }
+
+    if (!/\?\s*$/u.test(d.headline)) {
+      const domanda = String(d.text || '').split('\n').map((x) => x.trim()).find((x) => /\?$/u.test(x) && !/^[A-D][.)]/u.test(x));
+      const opz = opzioniDelQuiz(d.text);
+      if (domanda) {
+        d.headline = domanda;
+        d.text = String(d.text).split('\n').filter((x) => x.trim() !== domanda).join('\n');
+      } else {
+        // «La paura in macchina» → «La paura in macchina: tu cosa fai?»;
+        // «Capita al risveglio» → «Ti capita al risveglio?» (v6: niente più
+        // «…: qual è quella giusta?», poco naturale).
+        d.headline = titoloComeDomanda(d.headline, d.sondaggio === true || opzioniSonoAbitudini(opz) ? 'sondaggio' : 'quiz');
+      }
+      nota(d, 'Il titolo del quiz non era una domanda: ora finisce con il punto di domanda, rileggilo.');
+    }
+    const opzioni = opzioniDelQuiz(d.text);
+    const sondaggio = d.sondaggio === true || opzioniSonoAbitudini(opzioni);
+    if (sondaggio && r) {
+      const conLettera = !!letteraRisposta(r.headline);
+      const daCambiare = !d.sondaggio || conLettera;
+      d.sondaggio = true;
+      r.sondaggio = true;
+      d.typeLabel = etichettaTipo(d);
+      if (conLettera) r.headline = titoloPensiero;
+      r.text = String(r.text || '').replace(/^\s*(?:la\s+)?risposta(?:\s+giusta)?\s*(?:è)?\s*:?\s*[A-D]\b[.:,]?\s*/iu, '').trim();
+      r.typeLabel = etichettaTipo(r);
+      if (daCambiare) nota(d, 'Le opzioni sono abitudini, non c\'è una risposta giusta: è diventato un sondaggio (adesivo sondaggio).');
+      // Revisione v6: «Girare il busto protegge il collo.» dava ancora ragione
+      // all'opzione A. Un sondaggio non ha una risposta giusta, neanche nel commento.
+      const neutro = commentoNeutro(r.text, opzioni, io);
+      if (neutro !== r.text) {
+        r.text = neutro;
+        nota(r, 'Il commento dava ragione a una delle opzioni: in un sondaggio non c\'è una risposta giusta, ora è neutro.');
+      }
+    }
+  }
+  return out;
+}
+
+// ── Quiz e sondaggi: titolo, diagnosi, commento (revisione v6) ──────────
+
+/** Le opzioni di un sondaggio sulla frequenza, quando le opzioni erano diagnosi. */
+export const OPZIONI_FREQUENZA = ['Sì, spesso', 'A volte', 'Mai'];
+
+/** Il commento dopo un sondaggio nato da un quiz con la diagnosi come risposta. */
+export const TESTO_DOPO_DIAGNOSI = 'Può dipendere da tante cose: se ti capita spesso, da cosa dipende nel tuo caso si capisce in visita, non con un quiz.';
+
+/** Il commento dopo un sondaggio quando quello scritto dava ragione a un'opzione. */
+export function commentoSondaggio(io: boolean): string {
+  return `Non c'è una risposta giusta: ognuno ha le sue abitudini. Rispondi a questa storia e ${io ? 'raccontami' : 'raccontaci'} la tua.`;
+}
+
+// Domande che chiedono il perché o il come («Da cosa dipende…», «Qual è…»).
+const DOMANDA_APERTA = /^(?:da\s+cosa|di\s+cosa|a\s+cosa|perch[eé]|per\s+quale|qual(?:e|\s+è|')?|cosa|che\s+cosa|come|quando|quanto|quant[ie]|dove|chi)(?![\p{L}])/iu;
+// Frasi che sono già una domanda a chi guarda, manca solo il punto («Ti capita…», «Hai mai…»).
+const DOMANDA_A_TE = /^(?:ti|hai|sei|senti|riesci|fai|usi|dormi|lavori|guidi|soffri|conosci|sai)(?![\p{L}])/iu;
+const CAPITA = /^(capit[ao]|succed[ea])(?![\p{L}])(.*)$/iu;
+
+/**
+ * Il titolo di un quiz che non era una domanda, riscritto come domanda
+ * naturale: «Capita al risveglio» → «Ti capita al risveglio?»; «La paura in
+ * macchina» → «La paura in macchina: tu cosa fai?» (sondaggio); un'etichetta
+ * di un quiz → «…: secondo te?»; per un sondaggio sulla frequenza «…: ti capita?».
+ */
+export function titoloComeDomanda(titolo: string | null | undefined, modo: 'quiz' | 'sondaggio' | 'frequenza'): string {
+  const base = String(titolo || '').trim().replace(/[.!:;?…\s]+$/u, '');
+  if (!base) return modo === 'sondaggio' ? 'Tu cosa fai?' : modo === 'frequenza' ? 'Ti capita?' : 'Secondo te, qual è la risposta?';
+  if (DOMANDA_APERTA.test(base) || DOMANDA_A_TE.test(base)) return `${PRIMA_MAIUSCOLA(base)}?`;
+  const capita = base.match(CAPITA);
+  if (capita && modo !== 'sondaggio') {
+    if (/(?:^|[^\p{L}])a\s+te(?![\p{L}])/iu.test(base)) return `${PRIMA_MAIUSCOLA(base)}?`;
+    return `Ti ${capita[1].toLocaleLowerCase('it')}${capita[2]}?`;
+  }
+  if (modo === 'sondaggio') return `${base}: tu cosa fai?`;
+  if (modo === 'frequenza') return `${base}: ti capita?`;
+  return `${base}: secondo te?`;
+}
+
+/** Il testo della domanda con queste opzioni al posto delle vecchie (le altre righe restano). */
+function conOpzioni(testoDomanda: string, opzioni: string[]): string {
+  const altre = String(testoDomanda || '').split('\n').filter((x) => x.trim() && !/^\s*[A-D][.)]/u.test(x));
+  return [...altre, ...opzioni.map((o, k) => `${'ABCD'[k]}. ${o}`)].join('\n');
+}
+
+export type QuizSenzaDiagnosi = {
+  domanda: { headline: string; text: string };
+  /** Vero se il quiz non ha più una risposta giusta. */
+  sondaggio: boolean;
+  /** La nuova lettera della risposta giusta (le opzioni sono state rinumerate). */
+  lettera: string | null;
+  /** Le diagnosi tolte, per dirlo: «A. Vertigini da cervicale». */
+  tolte: string;
+};
+
+/**
+ * Il quiz senza diagnosi fra le opzioni («Capita al risveglio» → «A. Vertigini
+ * da cervicale»). Se la diagnosi era la risposta giusta, o restano meno di due
+ * opzioni, il quiz diventa un sondaggio: sul perché («Da cosa dipende…?») con
+ * le opzioni rimaste, altrimenti sulla frequenza («Ti capita al risveglio?» ·
+ * Sì, spesso · A volte · Mai). Null se non c'è nessuna diagnosi.
+ */
+export function senzaDiagnosiNelQuiz(
+  domanda: { headline?: string | null; text?: string | null; sondaggio?: boolean },
+  risposta: { headline?: string | null } | null | undefined,
+): QuizSenzaDiagnosi | null {
+  const opzioni = opzioniDelQuiz(String(domanda?.text || ''));
+  const diagnosi = opzioni.filter((o) => nominaDiagnosi(o.testo));
+  if (!diagnosi.length) return null;
+  const restano = opzioni.filter((o) => !nominaDiagnosi(o.testo));
+  const lettera = letteraRisposta(risposta?.headline);
+  const tolte = diagnosi.map((o) => `«${o.lettera}. ${o.testo}»`).join(', ');
+  const titolo = String(domanda?.headline || '').trim();
+  const giustaTolta = !!lettera && diagnosi.some((o) => o.lettera === lettera);
+  const giusta = lettera ? restano.findIndex((o) => o.lettera === lettera) : -1;
+  if (!giustaTolta && !domanda?.sondaggio && restano.length >= 2) {
+    return {
+      domanda: { headline: titolo, text: conOpzioni(String(domanda?.text || ''), restano.map((o) => o.testo)) },
+      sondaggio: false,
+      lettera: giusta >= 0 ? 'ABCD'[giusta] : null,
+      tolte,
+    };
+  }
+  const base = titolo.replace(/[.!:;?…\s]+$/u, '');
+  if (DOMANDA_APERTA.test(base) && restano.length >= 2) {
+    // «Da cosa dipende il giramento al risveglio?»: sondaggio sulle opinioni.
+    return {
+      domanda: { headline: `${PRIMA_MAIUSCOLA(base)}?`, text: conOpzioni(String(domanda?.text || ''), restano.map((o) => o.testo)) },
+      sondaggio: true,
+      lettera: null,
+      tolte,
+    };
+  }
+  // Una domanda sì/no resta com'è; un'etichetta diventa «Ti capita…?».
+  const siNo = /\?\s*$/u.test(titolo) && !DOMANDA_APERTA.test(base);
+  return {
+    domanda: { headline: siNo ? titolo : titoloComeDomanda(base, 'frequenza'), text: conOpzioni(String(domanda?.text || ''), OPZIONI_FREQUENZA) },
+    sondaggio: true,
+    lettera: null,
+    tolte,
+  };
+}
+
+const NORMALE = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it');
+const PAROLE_VUOTE = new Set([
+  'anche', 'ancora', 'sempre', 'spesso', 'molto', 'molti', 'molte', 'tutto', 'tutti', 'tutte', 'tutta', 'solo', 'sola', 'soltanto',
+  'questo', 'questa', 'questi', 'queste', 'quello', 'quella', 'quelli', 'quelle', 'della', 'delle', 'dello', 'degli', 'nella',
+  'nelle', 'nello', 'negli', 'dalla', 'dalle', 'dallo', 'dagli', 'alla', 'alle', 'allo', 'agli', 'sulla', 'sulle', 'sullo',
+  'sugli', 'sono', 'essere', 'fare', 'hanno', 'come', 'perche', 'dopo', 'prima', 'mentre', 'senza', 'ogni', 'altro', 'altra',
+  'altri', 'altre', 'proprio', 'cosa', 'cose', 'cosi', 'bene', 'quando', 'volte', 'volta', 'mai', 'nostro', 'nostra', 'vostro',
+  'vostra', 'tuo', 'tua', 'tuoi', 'tue', 'mio', 'mia', 'miei', 'loro', 'ognuno', 'ognuna', 'nessuno', 'qualcuno', 'possono',
+  'puoi', 'puo', 'deve', 'devi', 'serve', 'servono', 'risposta', 'risposte', 'storia', 'storie', 'sondaggio',
+]);
+const PAROLE = (s: string) => (NORMALE(s).match(/\p{L}+/gu) || []).filter((w) => w.length >= 4 && !PAROLE_VUOTE.has(w));
+// Stessa radice: le prime quattro lettere uguali («guido» e «guidare», «busto» e «busto»).
+const STESSA_RADICE = (a: string, b: string) => a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4);
+const VERDETTO = /(?:^|[^\p{L}])(?:[Gg]iust[aoie]|[Cc]orrett[aoie]|[Ss]bagliat[aoie]|[Ee]satt[aoie]|[Mm]iglior[ei]?|[Pp]eggior[ei]?|ha\s+ragione|[Vv]incente|la\s+scelta)(?![\p{L}])|(?:^|[^\p{L}])(?:[Ll]a|[Ll]'|[Oo]pzione|[Rr]isposta)\s*[A-D](?![\p{L}])/u;
+
+/**
+ * Le frasi del commento dopo un sondaggio che danno ragione (o torto) a una
+ * delle opzioni: parlano di una cosa nominata in un'opzione («Girare il busto
+ * protegge il collo.» su «A. Giro tutto il busto»), danno un verdetto
+ * («è la scelta giusta», «la A») o nominano una diagnosi.
+ */
+export function frasiCheScelgono(commento: string, opzioni: Array<{ testo: string }>): string[] {
+  const radici = opzioni.flatMap((o) => PAROLE(o.testo));
+  const frasi = String(commento || '').match(/[^.!?\n]+[.!?]*/gu) || [];
+  return frasi.map((f) => f.trim()).filter((f) => {
+    if (!f) return false;
+    if (/(?:^|[^\p{L}])non\s+c'è\s+una\s+risposta\s+giusta/iu.test(f)) return false;
+    if (VERDETTO.test(f) || nominaDiagnosi(f)) return true;
+    return PAROLE(f).some((w) => radici.some((r) => STESSA_RADICE(w, r)));
+  });
+}
+
+/** Il commento del sondaggio senza le frasi che scelgono un'opzione; se non resta niente, una frase neutra. */
+export function commentoNeutro(commento: string | null | undefined, opzioni: Array<{ testo: string }>, io: boolean): string {
+  const t = String(commento || '').trim();
+  if (t === TESTO_DOPO_DIAGNOSI) return t;
+  const via = frasiCheScelgono(t, opzioni);
+  if (!via.length) return t || commentoSondaggio(io);
+  let resto = t;
+  for (const f of via) resto = resto.replace(f, ' ');
+  resto = resto.replace(/[ \t]{2,}/g, ' ').replace(/^\s+|\s+$/g, '');
+  return resto.split(/\s+/).filter(Boolean).length >= 4 ? resto : commentoSondaggio(io);
+}
+
+/**
+ * La voce per un quiz che dà una diagnosi come risposta giusta («Capita al
+ * risveglio» → «A. Vertigini da cervicale»). Si guarda la coppia: domanda e
+ * risposta.
+ */
+export function diagnosiNelQuiz(domanda: { text?: string | null } | null | undefined, risposta: { headline?: string | null; text?: string | null; sondaggio?: boolean } | null | undefined): string | null {
+  const opzioni = opzioniDelQuiz(String(domanda?.text || ''));
+  const lettera = letteraRisposta(risposta?.headline);
+  const giusta = lettera ? opzioni.find((o) => o.lettera === lettera) : null;
+  if (giusta && nominaDiagnosi(giusta.testo)) return `${giusta.lettera}. ${giusta.testo}`;
+  const conDiagnosi = opzioni.find((o) => nominaDiagnosi(o.testo));
+  return conDiagnosi ? `${conDiagnosi.lettera}. ${conDiagnosi.testo}` : null;
 }

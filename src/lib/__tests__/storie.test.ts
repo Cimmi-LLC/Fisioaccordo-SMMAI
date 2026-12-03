@@ -77,8 +77,24 @@ describe('creaCercaFoto', () => {
 
 describe('messaggi', () => {
   it('la frase del server arriva a schermo così com\'è', () => {
-    const frase = 'Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi.';
+    const frase = 'Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi.';
     expect(messaggioErroreStorie(new Error(frase))).toBe(frase);
+  });
+
+  // Revisione v6: il nome del fornitore non arriva più a schermo, nemmeno in
+  // una frase italiana; il servizio carico ha la sua frase con cosa fare.
+  it('la frase del server sul servizio carico diventa una frase per le persone', () => {
+    const frase = 'Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi.';
+    expect(messaggioErroreStorie(new Error(frase))).toBe('Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi.');
+  });
+
+  it('v6: il nome del modello non si mostra mai, anche dalla funzione pubblicata prima', () => {
+    expect(messaggioErroreStorie(new Error('Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi.')))
+      .toBe('Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi.');
+    expect(messaggioErroreStorie(new Error('Quota Gemini superata. Riprova tra qualche minuto.')))
+      .toBe('Il servizio di scrittura ha ricevuto troppe richieste. Riprova tra qualche minuto.');
+    expect(messaggioErroreStorie(new Error('AI API error: 400'))).not.toMatch(/AI|API|error/);
+    expect(messaggioErroreStorie(new Error('GEMINI_API_KEY not configured'))).not.toMatch(/gemini/i);
   });
 
   it('gli errori tecnici diventano una frase che dice cosa fare (messaggioErrore comune)', () => {

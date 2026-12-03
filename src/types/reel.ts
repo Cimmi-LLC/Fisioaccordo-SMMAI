@@ -1,3 +1,5 @@
+import type { ContenutoPrecedente } from '@/lib/brand/semaforo';
+
 export interface ReelSection {
   nome: string;
   timing: string;
@@ -20,13 +22,20 @@ export interface ReelScript {
   tipo_gancio?: string;
   /** L'angolo scelto per questo script nel lotto (una riga). */
   angolo?: string;
-  /** Avvisi da mostrare in testa (tema promozionale, fatti dello studio da compilare). */
+  /** Avvisi da mostrare in testa (richiesta riscritta, promozione, altra professione, fatti dello studio da compilare). */
   avvisi?: string[];
+  /** Gli ultimi script del brand in Archivio, per la riga «Già detto» del semaforo. */
+  ultimi?: ContenutoPrecedente[];
 }
 
-/** Risposta della funzione quando chiede una conferma prima di generare. */
+/**
+ * Risposta della funzione quando chiede una conferma prima di generare. Il
+ * codice è lo stesso per i due casi; `motivo` dice se il tema è fuori dal
+ * mestiere o di un'altra professione sanitaria (revisione v5).
+ */
 export interface DomandaReel {
   codice: 'TEMA_FUORI_MESTIERE';
+  motivo?: 'fuori_mestiere' | 'altra_professione';
   messaggio: string;
 }
 

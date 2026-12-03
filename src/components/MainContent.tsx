@@ -1,7 +1,7 @@
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useGlobalLoading } from "@/contexts/GlobalLoadingContext";
 import { useToast } from "@/hooks/use-toast";
@@ -11,10 +11,18 @@ import Nb2CarouselPreview from "./carousel/Nb2CarouselPreview";
 import ProducedCarouselsList from "./carousel/ProducedCarouselsList";
 import CarouselCopyView from "./carousel/CarouselCopyView";
 import DaRivedere from "./DaRivedere";
-import { caroselloDaRisposta } from "@/lib/carouselText";
+import { avvisiFuoriSemaforo, caroselloDaRisposta, copiaConParti, kitPerPertinenza, partiDellaCopia, riportaModifica } from "@/lib/carouselText";
+import { conMinacce } from "@/lib/brand/postCaroselli";
+import { SemaforoPannello } from "./semaforo/Semaforo";
+import { brandSanitario, semaforoDelBrand } from "@/lib/semaforoBrand";
+import { richiestaRiscritta, temaDaConfermare, type ContenutoPrecedente, type TemaDaConfermare } from "@/lib/brand/semaforo";
+import { costoStimato, fraseCostoPost, immaginiAPagamento } from "@/lib/costiImmagini";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { testiTemplate } from "@/lib/templateStato";
 import type { CarouselData } from "@/types/carousel";
-import SkeletonLoader from "./ui/skeleton-loader";
 import EnhancedProgress from "./ui/enhanced-progress";
 import { useContentGeneration } from "@/hooks/useContentGeneration";
 import { useNb2Carousel } from "@/hooks/useNb2Carousel";
@@ -22,7 +30,7 @@ import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { resolveProfession } from "@/lib/brand/profession";
 import { templateVecchio } from "@/lib/brand/layouts";
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, Lightbulb, Sparkles } from 'lucide-react';
+import { ChevronDown, Coins, Lightbulb, Sparkles } from 'lucide-react';
 
 interface MainContentProps {
   user: any;
@@ -34,6 +42,17 @@ interface MainContentProps {
 }
 
 export type { MainContentProps };
+
+// Revisione v4: il riquadro del template arriva dopo il brand e spostava giù
+// la pagina. Si ricorda se l'ultima volta c'era, così il posto si tiene
+// solo quando serve (un ricordo per browser: se manca, si tiene il posto).
+const CHIAVE_BANNER = 'smm:post-banner-template';
+function bannerVistoPrima(): boolean {
+  try { return window.localStorage.getItem(CHIAVE_BANNER) !== '0'; } catch { return true; }
+}
+function ricordaBanner(c: boolean) {
+  try { window.localStorage.setItem(CHIAVE_BANNER, c ? '1' : '0'); } catch { /* niente memoria: si tiene il posto */ }
+}
 
 const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSaved }) => {
   const loadingState = useGlobalLoading();
@@ -64,6 +83,12 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   // Cambia quando nasce un carosello nuovo: la lista «Caroselli prodotti» si ricarica.
   const [listaAggiornata, setListaAggiornata] = useState(0);
   const [activeVariant, setActiveVariant] = useState(0);
+  // Gli ultimi contenuti del brand per variante (dal server), per «Già detto».
+  const [ultimiList, setUltimiList] = useState<ContenutoPrecedente[][]>([]);
+  // La richiesta da cui sono nati i post a vista (null per un carosello riaperto).
+  const [richiestaUsata, setRichiestaUsata] = useState<string | null>(null);
+  // Tema che chiede conferma prima di generare (revisione v5: pertinenza).
+  const [daConfermare, setDaConfermare] = useState<TemaDaConfermare | null>(null);
 
   const noopFn = useCallback(() => {}, []);
   const { generatedContent, setGeneratedContent, lastRawResponses, generateContent } = useContentGeneration(user, formData, noopFn, onContentSaved);
@@ -98,11 +123,32 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
       // deve mai far ripartire una produzione (costerebbe di nuovo).
       producedFingerprint.current = '0|' + copy.titolo_carosello + '|' + copy.slides.length;
       setCarouselIds([rowId]);
+      setUltimiList([]);
+      setRichiestaUsata(null);
       setCarouselDataList([copy]);
       setActiveVariant(0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nb2.reopen]);
+
+  // Prima di generare: il tema c'entra col mestiere? (revisione v5: «La
+  // dieta giusta per dimagrire dopo le feste» e «La ricetta della carbonara
+  // perfetta» passavano senza domanda). Se sì si genera subito, se no si
+  // chiede conferma; confermando, il server resta sul campo dello studio.
+  const kitTesto = kitPerPertinenza(activeBrand);
+  const chiediGenera = useCallback(() => {
+    const desc = formData.description.trim();
+    if (!desc) { void generateContent(); return; }
+    const t = temaDaConfermare(desc, kitTesto);
+    if (t) { setDaConfermare(t); return; }
+    setRichiestaUsata(desc);
+    void generateContent();
+  }, [formData.description, kitTesto, generateContent]);
+  const generaConfermato = useCallback(() => {
+    setDaConfermare(null);
+    setRichiestaUsata(formData.description.trim());
+    void generateContent({ confermato: true });
+  }, [formData.description, generateContent]);
 
   // Deep-link from Trend page (?topic=…&type=carosello&auto=1):
   //   1) prefill description
@@ -135,15 +181,18 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   useEffect(() => {
     if (!pendingAuto) return;
     if (!formData.description) return;
+    // Il brand serve per il controllo di pertinenza: si aspetta che arrivi.
+    if (brandLoading) return;
     setPendingAuto(false);
-    generateContent();
-  }, [pendingAuto, formData.description, generateContent]);
+    chiediGenera();
+  }, [pendingAuto, formData.description, brandLoading, chiediGenera]);
 
   // Build CarouselData[] from raw AI responses
   React.useEffect(() => {
     if (!lastRawResponses || lastRawResponses.length === 0) {
       setCarouselDataList([]);
       setCarouselIds([]);
+      setUltimiList([]);
       return;
     }
     const valide = lastRawResponses.filter((r) => r && r.slides);
@@ -153,6 +202,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
     });
     const ids = valide.map((raw) => (typeof raw.carouselId === 'string' ? raw.carouselId : null));
     setCarouselIds(ids);
+    setUltimiList(valide.map((raw) => (Array.isArray(raw.ultimi) ? raw.ultimi : [])));
     setCarouselDataList(list);
     setActiveVariant(0);
     if (ids.some(Boolean)) setListaAggiornata((n) => n + 1);
@@ -189,6 +239,11 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   // Slide rimaste a metà (produzione fermata, pagina chiusa): un tasto le rifà.
   const mancanoSlide = !!nb2.carouselId && !nb2.producing && nb2.slides.some((s) => !s.path);
 
+  // La caption cambiata a mano resta anche cambiando variante.
+  const cambiaCaption = useCallback((t: string) => {
+    setCarouselDataList((l) => l.map((c, i) => (i === activeVariant ? { ...c, caption_instagram: t, hashtag_suggeriti: [] } : c)));
+  }, [activeVariant]);
+
   const handleInputChange = useCallback((field: string, value: string | string[]) => {
     setFormData(prev => ({ ...prev, [field]: value }));
   }, []);
@@ -203,6 +258,44 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   // Prima era un blocco a tutta pagina e chi saltava l'onboarding restava fuori.
   const goToGenesis = () => brandRecord && navigate(`/onboarding/template?brand=${brandRecord.id}`);
   const testiTpl = testiTemplate(brandRecord?.genesis_status, { templateVecchio: tplVecchio });
+  const conBanner = !!brandRecord && (!genesisLocked || tplVecchio);
+  const [postoBanner] = useState(bannerVistoPrima);
+  useEffect(() => { if (brandRecord) ricordaBanner(conBanner); }, [brandRecord, conBanner]);
+  const caricandoBrand = !brandRecord && brandLoading;
+
+  const attivo = carouselDataList[activeVariant];
+  const avvisoRichiesta = attivo && richiestaUsata ? richiestaRiscritta(richiestaUsata, brandSanitario(activeBrand)) : null;
+  // Il semaforo dei testi senza slide lavora sulle parti del carosello
+  // (titolo, campi delle slide, caption): una correzione con un clic torna
+  // nel campo giusto, come nell'anteprima delle slide (revisione dei
+  // revisori, 03/12/2026). Le minacce per far prenotare sono una regola del
+  // modulo Post (postCaroselli), non del nucleo.
+  const partiAttivo = useMemo(() => (attivo ? partiDellaCopia(attivo) : []), [attivo]);
+  const testoAttivo = useMemo(() => partiAttivo.map((p) => p.testo).join('\n\n'), [partiAttivo]);
+  const righeTesto = useCallback(
+    () => conMinacce(semaforoDelBrand(testoAttivo, activeBrand, {
+      ...(richiestaUsata ? { richiesta: richiestaUsata } : { senzaRichiesta: true }),
+      ultimi: ultimiList[activeVariant]?.length ? ultimiList[activeVariant] : undefined,
+      nuovo: attivo ? { titolo: attivo.titolo_carosello, gancio: attivo.slides[0]?.hook || attivo.slides[0]?.titolo || null, cta: attivo.cta_finale || null } : undefined,
+    }), testoAttivo, brandSanitario(activeBrand)),
+    [attivo, testoAttivo, activeBrand, richiestaUsata, ultimiList, activeVariant],
+  );
+  const correggiTesto = useCallback((nuovo: string) => {
+    if (!attivo) return;
+    const nuove = riportaModifica(partiAttivo.map((p) => p.testo), nuovo);
+    if (!nuove) {
+      toast({ title: 'Correggila a mano', description: 'La frase è divisa fra due parti del carosello: cambiala nel testo della slide o nella caption.' });
+      return;
+    }
+    const corretto = copiaConParti(attivo, partiAttivo, nuove);
+    // Una correzione non deve far ripartire la produzione delle slide (si
+    // pagherebbe di nuovo): l'impronta segue il titolo nuovo.
+    const prima = activeVariant + '|' + attivo.titolo_carosello + '|' + attivo.slides.length;
+    if (producedFingerprint.current === prima) {
+      producedFingerprint.current = activeVariant + '|' + corretto.titolo_carosello + '|' + corretto.slides.length;
+    }
+    setCarouselDataList((l) => l.map((c, i) => (i === activeVariant ? corretto : c)));
+  }, [attivo, partiAttivo, activeVariant, toast]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8" style={{ paddingTop: '44px' }}>
@@ -219,10 +312,10 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
 
       {/* Mentre il brand si carica il posto del riquadro resta tenuto: prima
           compariva dopo e spostava giù tutta la pagina. */}
-      {!brandRecord && brandLoading && (
-        <div className="panel-card mb-6 rounded-xl animate-pulse" style={{ minHeight: 92, backgroundColor: 'var(--surface)' }} aria-hidden="true" />
+      {caricandoBrand && postoBanner && (
+        <div className="panel-card mb-6 rounded-xl animate-pulse" style={{ minHeight: 92, backgroundColor: 'var(--surface)' }} aria-hidden="true" data-testid="posto-banner" />
       )}
-      {brandRecord && (!genesisLocked || tplVecchio) && (
+      {conBanner && (
         <Card className="panel-card mb-6">
           <CardContent style={{ padding: 20 }}>
             <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
@@ -288,22 +381,17 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
           orizzontale da telefono (revisione 03/11). */}
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="space-y-4 min-w-0">
-          {loadingState.isLoading ? (
-            <Card>
-              <CardHeader><CardTitle>Configurazione Post</CardTitle></CardHeader>
-              <CardContent><SkeletonLoader type="form" /></CardContent>
-            </Card>
-          ) : (
-            <ContentForm
-              formData={formData}
-              onInputChange={handleInputChange}
-              isGenerating={loadingState.isLoading}
-              onGenerate={generateContent}
-              basePhoto={null}
-              onPhotoUpload={() => {}}
-              onPhotoRemove={() => {}}
-            />
-          )}
+          {/* Revisione v5: l'argomento resta a vista mentre il post si scrive
+              (prima il modulo spariva sotto il caricamento, anche dai Trend). */}
+          <ContentForm
+            formData={formData}
+            onInputChange={handleInputChange}
+            isGenerating={loadingState.isLoading}
+            onGenerate={chiediGenera}
+            basePhoto={null}
+            onPhotoUpload={() => {}}
+            onPhotoRemove={() => {}}
+          />
           {/* I campi del metodo ci sono dal 03/11 ma stanno in una scheda che
               pochi aprono: finché sono vuoti, la pagina lo ricorda. */}
           {brandRecord && !((brandRecord as { frasi_pazienti?: string[] | null }).frasi_pazienti?.length) && (
@@ -343,16 +431,26 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
               })}
             </div>
           )}
-          <DaRivedere voci={carouselDataList[activeVariant]?.da_rivedere} className="mb-4" />
-          {carouselDataList[activeVariant] && (nb2.slides.length > 0 || nb2.producing) && (
+          {/* Richiesta riscritta (revisione v5): si dice cosa è stato tolto. */}
+          {avvisoRichiesta && (
+            <p className="mb-4 rounded-xl p-3 text-[12px]" style={{ backgroundColor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.45)', color: 'var(--ink)' }} data-testid="richiesta-riscritta">
+              {avvisoRichiesta}
+            </p>
+          )}
+          {/* Le note del server che il semaforo non ricalcola già. */}
+          <DaRivedere voci={avvisiFuoriSemaforo(attivo?.da_rivedere)} corrette={attivo?.correzioni} className="mb-4" />
+          {attivo && (nb2.slides.length > 0 || nb2.producing) && (
             <Nb2CarouselPreview
-              key={activeVariant}
-              carousel={carouselDataList[activeVariant]}
+              key={`${activeVariant}|${carouselIds[activeVariant] || ''}|${attivo.titolo_carosello}`}
+              carousel={attivo}
               format={nb2.format}
               slides={nb2.slides}
               producing={nb2.producing}
               regenerating={nb2.regenerating}
               onRegenerate={(index, override) => nb2.regenerateSlide(index, override)}
+              tema={richiestaUsata ?? undefined}
+              ultimi={ultimiList[activeVariant]}
+              onCambiaCaption={cambiaCaption}
             />
           )}
           {carouselDataList[activeVariant] && mancanoSlide && (
@@ -381,7 +479,8 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
                   </p>
                   {/* I testi si vedono sempre: prima senza template restava
                       solo il titolo e il copy scritto dall'AI non compariva. */}
-                  <CarouselCopyView carousel={carouselDataList[activeVariant]} />
+                  <CarouselCopyView carousel={carouselDataList[activeVariant]} righeSemaforo={righeTesto} />
+                  <SemaforoPannello righe={righeTesto()} testo={testoAttivo} onCambiaTesto={correggiTesto} brandId={brandRecord?.id ?? null} compatto />
                   <p className="text-[12px] pt-2" style={{ color: 'var(--ink3)' }}>
                     I testi sono pronti e salvati nei tuoi contenuti; le slide grafiche non sono ancora state prodotte.
                   </p>
@@ -395,6 +494,13 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
                       >
                         Crea le slide
                       </button>
+                      <p className="inline-flex items-center gap-1 text-[11px]" style={{ color: 'var(--ink3)' }}>
+                        <Coins className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
+                        {fraseCostoPost(costoStimato(
+                          (brandRecord as { image_model?: string } | null)?.image_model,
+                          immaginiAPagamento(brandRecord, carouselDataList[activeVariant].slides.length),
+                        ))}
+                      </p>
                       {(!genesisLocked || tplVecchio) && (
                         <p className="text-[12px]" style={{ color: 'var(--ink3)' }}>
                           {testiTpl.sottoCarosello}
@@ -425,6 +531,19 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
           )}
         </div>
       </div>
+
+      <AlertDialog open={!!daConfermare} onOpenChange={(o) => { if (!o) setDaConfermare(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{daConfermare?.motivo === 'altra_professione' ? "Tema di un'altra professione" : 'Tema lontano dal tuo lavoro'}</AlertDialogTitle>
+            <AlertDialogDescription>{daConfermare?.messaggio}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cambio argomento</AlertDialogCancel>
+            <AlertDialogAction onClick={generaConfermato}>Genera lo stesso</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Caroselli gia prodotti: persistono e si riaprono senza rigenerare */}
       <ProducedCarouselsList

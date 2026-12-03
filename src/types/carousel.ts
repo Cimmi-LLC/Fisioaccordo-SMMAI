@@ -30,6 +30,8 @@ export interface CarouselData {
   hashtag_suggeriti: string[];
   /** Promesse sanitarie o cose che il brand non dice, rimaste nel testo dopo la riscrittura. */
   da_rivedere?: string[];
+  /** Correzioni fatte dal server dopo la stesura, dette a chi pubblica («Ho corretto «X» in «Y»…»). */
+  correzioni?: string[];
 }
 
 export interface SlideRenderConfig {

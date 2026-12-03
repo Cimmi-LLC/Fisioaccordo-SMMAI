@@ -11,6 +11,7 @@ import PersonalAccountGuide from './PersonalAccountGuide';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 
+import { messaggioErrore } from '@/lib/errors';
 const MetaConnection: React.FC = () => {
   const [connections, setConnections] = useState<MetaConnectionData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,7 +65,7 @@ const MetaConnection: React.FC = () => {
     } catch (error) {
       toast({
         title: "Errore",
-        description: error instanceof Error ? error.message : "Impossibile avviare l'autenticazione",
+        description: messaggioErrore(error, "Non sono riuscito ad avviare il collegamento. Riprova tra poco."),
         variant: "destructive"
       });
       setConnecting(false);

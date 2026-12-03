@@ -12,6 +12,7 @@
 // race condition che mischiava le diagnostiche di utenti diversi).
 
 import { getProfession, DEFAULT_PROFESSION_ID, type ProfessionProfile } from "../_shared/brand/profession.ts";
+import { tempoPerChiamata } from "../_shared/durata.ts";
 
 const OPENAI_IMAGE_ENDPOINT = "https://api.openai.com/v1/images/generations";
 const AI_IMAGE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -195,7 +196,14 @@ function attemptsForModel(
   ];
 }
 
-/** Prova la cascata di modelli finche una immagine non arriva. */
+/**
+ * Prova la cascata di modelli finche una immagine non arriva.
+ *
+ * `scadenza` (ms, facoltativa): oltre quell'istante non parte un tentativo
+ * nuovo e quello in corso viene chiuso; la slide resta senza immagine AI e
+ * cade sullo stock, invece di tenere aperta la richiesta fino al 504 del
+ * gateway (tenuta sotto sforzo, revisione v4 riga 1).
+ */
 export async function generateAiImage(
   prompt: string,
   apiKey: string,
@@ -203,14 +211,23 @@ export async function generateAiImage(
   models: string[],
   openaiKey: string,
   errors: AiErrorLog,
+  scadenza?: number,
 ): Promise<{ bytes: Uint8Array; contentType: string } | null> {
   for (const model of models) {
     for (const attempt of attemptsForModel(model, prompt, apiKey, aspectRatio, openaiKey)) {
+      const ms = tempoPerChiamata(scadenza);
+      if (ms === null) {
+        errors.push(model + " tempo scaduto: nessun altro tentativo");
+        return null;
+      }
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ms);
       try {
         const res = await fetch(attempt.url, {
           method: "POST",
           headers: attempt.headers,
           body: JSON.stringify(attempt.body),
+          signal: ctrl.signal,
         });
         if (!res.ok) {
           const txt = await res.text();
@@ -232,7 +249,9 @@ export async function generateAiImage(
         errors.push("OK " + model);
         return { bytes, contentType: found && found.mime ? found.mime : "image/jpeg" };
       } catch (e) {
-        errors.push(model + " eccezione :: " + String(e).slice(0, 180));
+        errors.push(model + (ctrl.signal.aborted ? " tempo scaduto dopo " + Math.round(ms / 1000) + " s" : " eccezione :: " + String(e).slice(0, 180)));
+      } finally {
+        clearTimeout(timer);
       }
     }
   }

@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Instagram, CheckCircle, ExternalLink, BarChart3, AlertCircle, Zap } from "lucide-react";
 import { InstagramService } from '@/services/instagramService';
 
+import { messaggioErrore } from '@/lib/errors';
 interface InstagramConnectionData {
   id: string;
   instagram_user_id: string;
@@ -65,7 +66,7 @@ const InstagramConnection: React.FC = () => {
       console.error('Errore avvio autenticazione:', error);
       toast({
         title: "❌ Errore",
-        description: error instanceof Error ? error.message : "Impossibile avviare l'autenticazione Instagram",
+        description: messaggioErrore(error, "Non sono riuscito ad avviare il collegamento con Instagram. Riprova tra poco."),
         variant: "destructive"
       });
       setIsConnecting(false);
