@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Loader2, Users, BarChart3, AlertCircle, Image as ImageIcon, FileText, Calendar } from 'lucide-react';
 
 import { messaggioErrore } from '@/lib/errors';
+import { RIGA_ULTIMA_RICERCA } from '@/lib/brand/ideeSicure';
 interface UserRow {
   user_id: string;
   email?: string;
@@ -158,7 +159,7 @@ const AdminPage = () => {
       const imagesError = (imagesAll || []).filter((r: any) => r.error).length;
       const { count: analysesCount } = await supabase.from('viral_analysis').select('*', { count: 'exact', head: true });
       const { count: competitorsCount } = await supabase.from('competitor_analysis').select('*', { count: 'exact', head: true });
-      const { count: trendsCount } = await supabase.from('trending_topics').select('*', { count: 'exact', head: true });
+      const { count: trendsCount } = await supabase.from('trending_topics').select('*', { count: 'exact', head: true }).neq('topic', RIGA_ULTIMA_RICERCA);
 
       setStats({
         totalUsers: usersList.length,

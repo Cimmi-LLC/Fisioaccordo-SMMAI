@@ -62,7 +62,7 @@ const CopioneView: React.FC<{ copione: Copione; brand?: Partial<BrandProfile> | 
 
   const testo = useMemo(() => testoPerSemaforo(copione), [copione]);
   const righe = useMemo(() => conVociInPiu(
-    semaforoDelBrand(testo, brand, { oggi: new Date(), ...(copione.argomento ? { richiesta: copione.argomento } : {}) }),
+    semaforoDelBrand(testo, brand, { oggi: new Date(), ...(copione.argomento ? { richiesta: copione.argomento } : { senzaRichiesta: true }) }),
     // Revisione v6: anche qui la cautela segue la regola dei reel (ogni gesto
     // chiesto al paziente), solo per i profili sanitari come il semaforo.
     vociDelCopione(copione, { kit: brand ? testoDelKit(brand as never) : undefined, sanitario: brandSanitario(brand) }),
