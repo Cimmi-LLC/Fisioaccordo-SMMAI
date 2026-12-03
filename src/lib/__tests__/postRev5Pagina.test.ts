@@ -10,7 +10,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn(), fu
 
 import { avvisiFuoriSemaforo, kitPerPertinenza, riportaModifica } from '../carouselText';
 import {
-  SALDO_NON_DISPONIBILE, costoStimato, immaginiAPagamento, immaginiDeiPost, rigaCostoPost, testoCrediti,
+  SALDO_NON_DISPONIBILE, costoStimato, fraseCostoPost, immaginiAPagamento, immaginiDeiPost, testoCrediti,
 } from '../costiImmagini';
 import { abbinaCaroselli, haImmagini, idCaroselloDi, type CaroselloProdotto } from '@/services/archiveService';
 import { richiestaRiscritta, temaDaConfermare, regolaAltraProfessione, regolaTono, esempioTono } from '../brand/semaforo';
@@ -71,14 +71,14 @@ describe('costo in crediti prima di generare (revisione v4)', () => {
   });
 
   it('il saldo non esiste nei dati: la riga lo dice invece di inventarlo', () => {
-    expect(rigaCostoPost(costoStimato('nano-2', 6))).toBe(` (6 crediti). ${SALDO_NON_DISPONIBILE}`);
+    expect(fraseCostoPost(costoStimato('nano-2', 6))).toBe(`Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti). ${SALDO_NON_DISPONIBILE}`);
   });
 
   it('slide disegnate dal server: nessuna immagine generata, costo zero (non «6 × 0,10 €»)', () => {
     expect(immaginiAPagamento(normale, 6)).toBe(0);
     expect(immaginiAPagamento(null, 6)).toBe(0);
     expect(costoStimato(normale.image_model, immaginiAPagamento(normale, 6)).testo).toBe('Gratis');
-    expect(rigaCostoPost(costoStimato('nano-2', 0))).toMatch(/senza immagini generate/);
+    expect(fraseCostoPost(costoStimato('nano-2', 0))).toMatch(/senza immagini generate/);
     // Il brand del pilota, che usa ancora il modello delle immagini, paga le sue.
     expect(immaginiAPagamento(pilota, 6)).toBe(6);
   });

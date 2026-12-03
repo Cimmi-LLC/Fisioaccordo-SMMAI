@@ -5,7 +5,7 @@
 // Questo è il testo che si legge, si copia e si salva nei contenuti.
 
 import type { CarouselData, CarouselSlideData } from '@/types/carousel';
-import { captionConHashtag } from './caption';
+import { captionConHashtag, senzaBloccoHashtag } from './caption';
 import { resolveProfession } from './brand/profession';
 import { testoDelKit } from './brand/ideeSicure';
 
@@ -22,7 +22,10 @@ export function captionCarosello(c: CarouselData): string {
   return captionConHashtag(c.caption_instagram || '', c.hashtag_suggeriti);
 }
 
-/** Tutto il testo: titolo, slide numerate e caption. */
+/** Etichetta della didascalia nel testo salvato (prima era «Caption», in inglese). */
+export const ETICHETTA_DIDASCALIA = 'Didascalia';
+
+/** Tutto il testo: titolo, slide numerate e didascalia. */
 export function testoCarosello(c: CarouselData): string {
   const parti: string[] = [];
   if (c.titolo_carosello?.trim()) parti.push(c.titolo_carosello.trim());
@@ -31,7 +34,7 @@ export function testoCarosello(c: CarouselData): string {
     if (righe.length) parti.push(`Slide ${s.numero || i + 1}\n${righe.join('\n')}`);
   });
   const caption = captionCarosello(c);
-  if (caption) parti.push(`Caption\n${caption}`);
+  if (caption) parti.push(`${ETICHETTA_DIDASCALIA}\n${caption}`);
   return parti.join('\n\n');
 }
 
@@ -58,6 +61,7 @@ export function caroselloDaRisposta(raw: any, titoloRiserva: string): CarouselDa
     caption_instagram: raw?.caption_instagram || raw?.content || '',
     hashtag_suggeriti: raw?.hashtag_suggeriti || [],
     da_rivedere: Array.isArray(raw?.da_rivedere) ? raw.da_rivedere.filter((x: unknown) => typeof x === 'string') : [],
+    correzioni: Array.isArray(raw?.correzioni) ? raw.correzioni.filter((x: unknown) => typeof x === 'string' && x.trim()) : [],
   };
 }
 
@@ -75,7 +79,8 @@ export function caroselloDaTesto(testo: string, titolo: string): CarouselData | 
     const t = r.trim();
     if (caption) { caption.push(r); continue; }
     if (/^Slide \d+$/i.test(t)) { corrente = []; blocchi.push(corrente); continue; }
-    if (/^Caption$/i.test(t)) { caption = []; corrente = null; continue; }
+    // «Didascalia»; «Caption» nei testi salvati prima del 03/12/2026.
+    if (/^(?:Caption|Didascalia)$/i.test(t)) { caption = []; corrente = null; continue; }
     if (corrente && t) corrente.push(t);
   }
   const piene = blocchi.filter((b) => b.length > 0);
@@ -107,6 +112,40 @@ export function caroselloDaTesto(testo: string, titolo: string): CarouselData | 
     hashtag_suggeriti: hashtag,
     da_rivedere: [],
   };
+}
+
+/** «1 immagine su 5 pronta», «3 immagini su 5 pronte»: singolare e plurale giusti. */
+export function immaginiPronte(pronte: number, totale: number): string {
+  const n = Math.max(0, Math.floor(Number(pronte) || 0));
+  return n === 1 ? `1 immagine su ${totale} pronta` : `${n} immagini su ${totale} pronte`;
+}
+
+/**
+ * Un turno alla volta: `prendi()` è vero solo se nessuno lo tiene; `lascia()`
+ * lo libera. Serve a non far partire una seconda generazione mentre la prima
+ * scrive (revisione v5: Invio durante la scrittura avviava un altro giro).
+ */
+export function prendiIlTurno(): { prendi: () => boolean; lascia: () => void; occupato: () => boolean } {
+  let preso = false;
+  return {
+    prendi: () => {
+      if (preso) return false;
+      preso = true;
+      return true;
+    },
+    lascia: () => { preso = false; },
+    occupato: () => preso,
+  };
+}
+
+/**
+ * Invio nel campo dell'argomento avvia la generazione? Sì con un argomento
+ * scritto, senza Maiuscole e solo se non ne sta già scrivendo un'altra
+ * (revisione dei revisori, 03/12/2026: Invio durante la scrittura avviava un
+ * secondo giro).
+ */
+export function invioAvviaGenerazione(e: { key: string; shiftKey?: boolean }, descrizione: string, inCorso: boolean): boolean {
+  return e.key === 'Enter' && !e.shiftKey && !inCorso && !!String(descrizione || '').trim();
 }
 
 /** Numero di slide valido per il carosello (tornando da «Post singolo» restava 1). */
@@ -180,6 +219,63 @@ export function riportaModifica(parti: string[], nuovo: string, sep = '\n\n'): s
     inizio = fine + sep.length;
   }
   return null;
+}
+
+/** Una parte del testo di un carosello che il semaforo legge, con il campo da cui viene. */
+export type ParteCopia = { chiave: string; testo: string };
+
+const CAMPI_COPIA = ['hook', 'titolo', 'sottotitolo', 'testo', 'testo_cta', 'bottone_cta'] as const;
+
+/**
+ * Le parti del testo di un carosello senza slide disegnate, nell'ordine:
+ * titolo, i campi di ogni slide (senza ripetere lo stesso testo), caption con
+ * hashtag. Il semaforo del riquadro «testi senza slide» lavora sul loro testo
+ * unito, così una correzione con un clic torna nel campo giusto (revisione
+ * dei revisori, 03/12/2026).
+ */
+export function partiDellaCopia(c: CarouselData): ParteCopia[] {
+  const parti: ParteCopia[] = [];
+  if (c.titolo_carosello?.trim()) parti.push({ chiave: 'titolo', testo: c.titolo_carosello.trim() });
+  c.slides.forEach((s, i) => {
+    const viste = new Set<string>();
+    for (const k of CAMPI_COPIA) {
+      const t = (s[k] || '').trim();
+      if (!t || viste.has(t)) continue;
+      viste.add(t);
+      parti.push({ chiave: `${i}.${k}`, testo: t });
+    }
+  });
+  const caption = captionCarosello(c);
+  if (caption) parti.push({ chiave: 'caption', testo: caption });
+  return parti;
+}
+
+/**
+ * Il carosello con le parti cambiate (da riportaModifica). Un campo di slide
+ * cambia insieme agli altri campi della stessa slide che avevano lo stesso
+ * testo; dalla caption nuova il blocco di hashtag in fondo torna negli hashtag.
+ */
+export function copiaConParti(c: CarouselData, parti: ParteCopia[], nuove: string[]): CarouselData {
+  const out: CarouselData = { ...c, slides: c.slides.map((s) => ({ ...s })) };
+  nuove.forEach((t, i) => {
+    const p = parti[i];
+    if (!p || t === p.testo) return;
+    if (p.chiave === 'titolo') {
+      out.titolo_carosello = t;
+    } else if (p.chiave === 'caption') {
+      // Il blocco di hashtag in fondo torna negli hashtag, il resto è la caption.
+      const corpo = senzaBloccoHashtag(t);
+      out.caption_instagram = corpo;
+      out.hashtag_suggeriti = t.slice(corpo.length).match(/#[\p{L}\p{N}_]+/gu) || [];
+    } else {
+      const n = Number(p.chiave.split('.')[0]);
+      const s = out.slides[n];
+      if (!s) return;
+      for (const k of CAMPI_COPIA) if ((s[k] || '').trim() === p.testo) s[k] = t;
+      if (n === 0 && (c.hook_principale || '').trim() === p.testo) out.hook_principale = t;
+    }
+  });
+  return out;
 }
 
 /**

@@ -92,7 +92,8 @@ describe('modulo Post', () => {
     brandDiProva = { id: 'b1', image_model: 'nano-2', genome: { layout: 'brand_pieno' } };
     const html = render();
     expect(html).toContain('data-testid="costo-post"');
-    expect(html).toContain('Gratis');
+    // Revisione dei revisori (03/12/2026): una frase sola, senza «Gratis:» con due volte i due punti.
+    expect(html).toContain('Costo stimato: gratis, perché le slide le disegna lo strumento');
     expect(html).toContain('senza immagini generate');
   });
 

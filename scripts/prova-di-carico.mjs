@@ -14,6 +14,10 @@
 //   node scripts/prova-di-carico.mjs --a-secco --funzione generate-content --quante 6 --brand <id>
 //   node scripts/prova-di-carico.mjs --esegui  --funzione generate-content --quante 6 --brand <id>
 //
+// 30 storie insieme: il corpo di serie di generate-stories chiede 6 storie a
+// chiamata, quindi 5 chiamate insieme fanno 30 storie:
+//   node scripts/prova-di-carico.mjs --a-secco --funzione generate-stories --quante 5
+//
 // Variabili d'ambiente (mai stampate):
 //   SUPABASE_URL         (o VITE_SUPABASE_URL)
 //   SUPABASE_ANON_KEY    (o VITE_SUPABASE_PUBLISHABLE_KEY)
@@ -61,6 +65,22 @@ const FUNZIONI = {
   }),
 };
 
+// Cosa scrive nel database ogni funzione col corpo di serie (letto nel
+// codice delle funzioni il 03/12/2026). Il corpo di generate-content NON
+// chiede di salvare il post nei contenuti: quello lo chiede solo la pagina
+// Post del sito.
+const SCRITTURE = {
+  'generate-content': [
+    'storico delle generazioni (generation_history) e contatore dei limiti (api_rate_limits);',
+    'una riga in produced_carousels per post, con le slide disegnate su storage (le avvia il server da solo).',
+    'Nei contenuti salvati e in Archivio no: il corpo di serie non lo chiede.',
+  ],
+  'generate-stories': ['solo il contatore dei limiti (api_rate_limits): le storie non si salvano.'],
+  'generate-reel-script': ['storico delle generazioni (generation_history) e contatore dei limiti (api_rate_limits).'],
+  'generate-carousel-images': ['immagini su storage, registro delle immagini (carousel_image_logs) e contatore dei limiti (api_rate_limits).'],
+  'find-trends': ['solo il contatore dei limiti (api_rate_limits).'],
+};
+
 const QUANTE_MAX = 20;
 
 function leggiArgomenti(argv) {
@@ -106,6 +126,9 @@ const AIUTO = `Prova di carico delle generazioni lunghe.
   --tempo-massimo-s S     tempo massimo di ogni generazione lato script (di serie 180)
   --a-secco               stampa il piano e non chiama nulla
   --esegui                esegue davvero (solo con l'ok di Attilio se è la produzione)
+
+Esempio, 30 storie insieme (6 storie a chiamata × 5 chiamate):
+  node scripts/prova-di-carico.mjs --a-secco --funzione generate-stories --quante 5
 `;
 
 function percentile(valori, p) {
@@ -156,8 +179,10 @@ function stampaPiano(a, env, corpo) {
   console.log('  Corpo di ogni richiesta:');
   console.log(JSON.stringify(corpo, null, 2).split('\n').map((r) => '    ' + r).join('\n'));
   console.log('');
-  console.log('  Cosa scrive nel database: quello che scrive una generazione normale');
-  console.log('  (storico delle generazioni, contenuti salvati, immagini su storage).');
+  const scritture = a.corpo ? null : SCRITTURE[a.funzione];
+  console.log('  Cosa scrive nel database:');
+  for (const r of scritture || ['quello che scrive questa funzione col corpo passato: controllalo nel suo codice.']) console.log(`    ${r}`);
+  if (a.funzione === 'generate-stories' && !a.corpo) console.log(`  Storie in tutto: ${a.quante * 6} (6 a chiamata).`);
   console.log('  Da cancellare dopo la prova: le righe del brand di prova create in questa finestra.');
   console.log('');
   console.log('  Per eseguirla davvero: --esegui (contro la produzione solo con l\'ok di Attilio).');

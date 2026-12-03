@@ -8,6 +8,7 @@ import { captionConHashtag } from '@/lib/caption';
 import type { CarouselData, CarouselSlideData, SlideRenderConfig } from '@/types/carousel';
 
 import { messaggioErrore } from '@/lib/errors';
+import { immaginiPronte } from '@/lib/carouselText';
 export const useCarouselPreview = (initialData: CarouselData | null) => {
   const { user } = useAuth();
   const { activeBrand, activeBrandId } = useActiveBrand();
@@ -171,7 +172,7 @@ export const useCarouselPreview = (initialData: CarouselData | null) => {
         if (successCount === carousel.slides.length) {
           toast({ title: 'Immagini pronte', description: successCount === 1 ? '1 immagine creata' : `${successCount} immagini create` });
         } else if (successCount > 0) {
-          toast({ title: `${successCount} immagini su ${carousel.slides.length} pronte`, description: 'Per quelle che mancano, clicca sulla slide e rigenera.' });
+          toast({ title: immaginiPronte(successCount, carousel.slides.length), description: 'Per quelle che mancano, clicca sulla slide e rigenera.' });
         }
       }
     } catch (err) {

@@ -206,14 +206,17 @@ describe('coda delle generazioni lunghe', () => {
 });
 
 describe('quali chiamate passano dalla coda', () => {
-  it('le otto funzioni che generano sì, le altre no', () => {
+  it('le nove funzioni che generano sì, le altre no', () => {
     expect(Object.keys(FUNZIONI_LUNGHE).sort()).toEqual([
-      'analyze-competitors', 'duplica-video', 'find-trends', 'generate-carousel-images',
+      'analyze-competitors', 'duplica-video', 'expand-topic', 'find-trends', 'generate-carousel-images',
       'generate-carousel-slides', 'generate-content', 'generate-reel-script', 'generate-stories',
     ]);
     expect(eGenerazioneLunga('generate-stories', { messages: [] })).toBe(true);
     expect(eGenerazioneLunga('scrape-reviews', { url: 'x' })).toBe(false);
-    expect(eGenerazioneLunga('expand-topic')).toBe(false);
+  });
+
+  it('le idee dei post (expand-topic) passano dalla coda, nello stesso gruppo dei post', () => {
+    expect(eGenerazioneLunga('expand-topic', { topic: 'collo', count: 3 })).toBe(true);
   });
 
   it('l\'etichettatura delle foto del brand resta fuori', () => {
