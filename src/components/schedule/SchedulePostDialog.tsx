@@ -49,7 +49,7 @@ const SchedulePostDialog: React.FC<SchedulePostDialogProps> = ({
   // adesso (anche dopo le modifiche a mano).
   const { activeBrand } = useActiveBrand();
   const { controlla, dialogo } = useControlloSemaforo();
-  const righe = () => (righeSemaforo ? righeSemaforo() : semaforoDelBrand([content, hashtags].filter(Boolean).join('\n\n'), activeBrand));
+  const righe = () => (righeSemaforo ? righeSemaforo() : semaforoDelBrand([content, hashtags].filter(Boolean).join('\n\n'), activeBrand, { senzaRichiesta: true }));
   const { schedulePost, scheduling, connections, loadConnections, loadingConnections } =
     useSchedulePost();
 

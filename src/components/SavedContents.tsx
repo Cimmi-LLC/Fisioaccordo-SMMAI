@@ -144,7 +144,7 @@ const SavedContents: React.FC<SavedContentsProps> = ({ savedContents, isLoading 
                   {testo}
                 </p>
                 {isAperto && (
-                  <SemaforoPannello righe={semaforoDelBrand(testo, activeBrand)} testo={testo} brandId={(activeBrand as { id?: string } | null)?.id ?? null} compatto className="mb-3" />
+                  <SemaforoPannello righe={semaforoDelBrand(testo, activeBrand, { senzaRichiesta: true })} testo={testo} brandId={(activeBrand as { id?: string } | null)?.id ?? null} compatto className="mb-3" />
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
@@ -159,7 +159,7 @@ const SavedContents: React.FC<SavedContentsProps> = ({ savedContents, isLoading 
                       {isAperto ? 'Chiudi' : 'Leggi tutto'}
                     </Button>
                     <CreaSlideButton titolo={content.title} testo={testo} />
-                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:text-primary" onClick={() => controlla('copiare', () => semaforoDelBrand(testo, activeBrand), () => { void copia(testo); })}>
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-xs hover:text-primary" onClick={() => controlla('copiare', () => semaforoDelBrand(testo, activeBrand, { senzaRichiesta: true }), () => { void copia(testo); })}>
                       <Copy className="h-3 w-3 mr-1" />
                       Copia
                     </Button>

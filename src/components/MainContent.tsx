@@ -274,7 +274,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   const testoAttivo = useMemo(() => partiAttivo.map((p) => p.testo).join('\n\n'), [partiAttivo]);
   const righeTesto = useCallback(
     () => conMinacce(semaforoDelBrand(testoAttivo, activeBrand, {
-      richiesta: richiestaUsata ?? undefined,
+      ...(richiestaUsata ? { richiesta: richiestaUsata } : { senzaRichiesta: true }),
       ultimi: ultimiList[activeVariant]?.length ? ultimiList[activeVariant] : undefined,
       nuovo: attivo ? { titolo: attivo.titolo_carosello, gancio: attivo.slides[0]?.hook || attivo.slides[0]?.titolo || null, cta: attivo.cta_finale || null } : undefined,
     }), testoAttivo, brandSanitario(activeBrand)),

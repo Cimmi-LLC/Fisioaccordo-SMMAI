@@ -76,7 +76,7 @@ const ArchivePage: React.FC = () => {
   const { activeBrandId, activeBrand, loading: brandInCaricamento } = useActiveBrand();
   // Revisione v4: il semaforo prima di Copia e Scarica, anche qui.
   const { controlla, dialogo } = useControlloSemaforo();
-  const righeDi = (testo: string, recensioni = false) => () => semaforoDelBrand(testo, activeBrand, recensioni ? { recensioni: true } : {});
+  const righeDi = (testo: string, recensioni = false) => () => semaforoDelBrand(testo, activeBrand, recensioni ? { recensioni: true, senzaRichiesta: true } : { senzaRichiesta: true });
   // Solo l'ultima lettura conta: cambiando scheda o brand in fretta, una
   // risposta arrivata tardi non copre quella giusta.
   const giro = useRef(0);
