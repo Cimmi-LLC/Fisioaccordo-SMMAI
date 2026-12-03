@@ -76,9 +76,11 @@ describe('creaCercaFoto', () => {
 });
 
 describe('messaggi', () => {
-  it('la frase del server arriva a schermo così com\'è', () => {
+  // Revisione v6: il nome del fornitore non arriva più a schermo, nemmeno in
+  // una frase italiana; il servizio carico ha la sua frase con cosa fare.
+  it('la frase del server sul servizio carico diventa una frase per le persone', () => {
     const frase = 'Gemini è temporaneamente sovraccarico. Riprova tra 30 secondi.';
-    expect(messaggioErroreStorie(new Error(frase))).toBe(frase);
+    expect(messaggioErroreStorie(new Error(frase))).toBe('Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi.');
   });
 
   it('gli errori tecnici diventano una frase che dice cosa fare (messaggioErrore comune)', () => {

@@ -301,10 +301,19 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   [/\bdefinitiv[\p{L}]+|\bper sempre\b|\buna volta per tutte\b|\bduratur[\p{L}]+|\bpermanent[\p{L}]+/giu, 'risultato promesso per sempre'],
   [/\bsenza\s+(?:più\s+|piu\s+|dover\s+|ricorrere\s+a(?:i|lla|gli)?\s+|bisogno\s+di\s+|prendere\s+|assumere\s+|l'uso\s+di\s+){0,2}(?:i\s+|gli\s+|le\s+)?(?:farmac|medicin|antidolorific|antinfiammator|pastigli|operazion|chirurgi|bisturi|infiltrazion)[\p{L}]*|\bfarmaci\s+inutili\b/giu, '«senza farmaci» o «senza operazione»'],
   [/\b(?:spar(?:ir|isc)|scompar|svan(?:ir|isc))[\p{L}]*|\bd[iì]'?\s+addio\b|\bdire\s+addio\b|\belimin[\p{L}]+\s+(?:definitivamente\s+)?(?:(?:il|i|la|le|lo|gli|ogni|tuo|tuoi|tua|tue|quei|quel|quella|quelle|questi|questo|questa|queste)\s+|l'){1,2}(?:dolor|mal\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem)[\p{L}]*/giu, 'sintomi che spariscono'],
+  // Revisione v6: il risultato al passato, raccontato come fatto («Dopo 3
+  // sedute il dolore è sparito», «Vertigini sparite in una settimana»,
+  // «Grazie al trattamento non ho più dolore»).
+  [/\bsparit[oaie]\b|\bscompars[oaie]\b|\bsvanit[oaie]\b|\b(?:dolor[ei]|mal\s+di\s+[\p{L}]+|fastidi[oi]?|vertigini|sintom[oi])\s+(?:è|sono|era|erano)\s+(?:completamente\s+|del\s+tutto\s+)?passat[oaie]\b|\bnon\s+(?:ho|hai|avrai|sento|senti|sentirai|avverto|soffro|soffrirai)\s+più\s+(?:(?:nessun|alcun)[\p{L}]*\s+|il\s+|la\s+|i\s+|le\s+|di\s+)?(?:dolor|mal\b|male\b|mal\s+di|fastidi|sintom|vertigin|formicol|rigidit|emicrani|cefale)[\p{L}]*/giu, 'sintomi che spariscono'],
   [/\brisolv(?:i|erai)\s+(?:subito\s+|finalmente\s+)?(?:(?:il|i|la|le|lo|gli)\s+)?(?:tuo|tuoi|tua|tue)\b/giu, 'risultato promesso a chi legge'],
   // Revisione v5 (02/12/2026): «Risolvi il dolore al collo o lo nascondi?» in
   // copertina, «torni a muoverti libero», «ritrovare il movimento senza fatica».
   [/\brisolv(?:i|erai)\s+(?:subito\s+|finalmente\s+|davvero\s+)?(?:il\s+|i\s+|la\s+|le\s+|lo\s+|gli\s+|l'\s*)(?:dolor|mal\b|male\b|sintom|vertigin|cervical|fastidi|tension|problem|rigidit|sbandament|contrattur|infiammazion|mal\s+di)[\p{L}]*|\btorn(?:i|erai)\s+a\s+(?:muoverti|camminare|girare|correre|allenarti|dormire|vivere)\s+(?:liber[\p{L}]*|come\s+prima|senza\s+(?:dolore|fastidi[\p{L}]*|paura|limiti))|\britrov(?:i|erai|are)\s+(?:il\s+movimento|la\s+libert[àa]|la\s+mobilit[àa]|il\s+benessere)\s+senza\s+(?:fatica|dolore|limiti)/giu, 'risultato promesso a chi legge'],
+  // Revisione v6: la promessa al futuro («Starai meglio.», «ti sentirai
+  // meglio»): il copione dei virali toglieva «se seguirai questo profilo» e
+  // lasciava «Starai meglio.».
+  // «subito meglio» ha già la sua regola (tempi promessi): qui non si ripete.
+  [/\bstarai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo)\b|\bti\s+sentirai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo|rinat[\p{L}]*|liber[\p{L}]*|come\s+nuov[\p{L}]*|legger[\p{L}]*)|\bsentirai\s+(?:subito\s+)?(?:meno\s+dolore|la\s+differenza)\b|\btornerai\s+a\s+stare\s+bene\b/giu, 'risultato promesso a chi legge'],
   [/\bin\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|una?|due|tre|quattro|cinque|sei|poch[ei])\s+(?:sedut[ae]|trattament[oi]|incontr[oi])\b|\b(?:già\s+|fin\s+)?dalla\s+prima\s+seduta\b|\bsubito\s+meglio\b|\bsollievo\s+immediato\b|\brisultat[oi]\s+immediat[oi]\b|\b(?:riduzione\s+del\s+numero\s+di|ridurre\s+il\s+numero\s+di|meno)\s+sedute\b/giu, 'tempi o numero di sedute promessi'],
 ];
 
@@ -417,7 +426,7 @@ export function senzaClaim(voci: unknown): { tenute: string[]; tolte: string[] }
 export const REGOLA_CLAIM = `=== COSE DA NON DIRE (profilo sanitario: vale sempre) ===
 - Mai promettere il risultato: niente guarigione, niente «garantito», «definitivo», «per sempre», «duraturo», «100%».
 - Mai «senza farmaci» o «senza operazione», mai «farmaci inutili».
-- Mai dire che dolori o sintomi spariranno o si eliminano, mai «subito meglio» o «sollievo immediato», mai «Risolvi i tuoi dolori» rivolto a chi legge.
+- Mai dire che dolori o sintomi spariranno, sono spariti o si eliminano (nemmeno al passato: «il dolore è sparito», «non ho più dolore»), mai «subito meglio», «sollievo immediato», «starai meglio» o «ti sentirai meglio», mai «Risolvi i tuoi dolori» rivolto a chi legge.
 - Mai tempi o numero di sedute promessi («in 3 sedute», «dalla prima seduta», «meno sedute»).
 - Si dice cosa fai, per chi e come lavori. Dei risultati si parla come possibilità che dipende dalla persona, mai come promessa.
 - Se una promessa così è scritta nel sito o nei dati del brand, NON riportarla: descrivi il servizio senza la promessa.`;

@@ -63,7 +63,8 @@ describe('sez. 2 · farmaci: promesse e nessun rimando al medico (bloccante)', (
   it('collare «non immobilizzare a oltranza» senza la frase per chi l\'ha avuto prescritto', () => {
     const v = consigliAssoluti('Il collare non va tenuto a lungo: meglio non immobilizzare a oltranza il collo.');
     expect(v).toHaveLength(1);
-    expect(v[0].sostituzione).toMatch(/indicato un medico/);
+    // Revisione v6: una frase sola, quella del PDF v5.
+    expect(v[0].sostituzione).toContain(FRASE_MEDICO_FARMACI);
   });
 });
 
