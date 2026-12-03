@@ -5,7 +5,7 @@ import { SFONDI_PRONTI, dipingi, disegnaSfondo, impaginaRecensioni, impaginaStor
 import { nomeAutore, testoRecensione } from "@/lib/brand/recensioni";
 import { regolaAltraProfessione, richiestaRiscritta, soloIniziali, temaDaConfermare, tuttoVerde } from "@/lib/brand/semaforo";
 import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
-import { fuocoDaTag } from "@/lib/brand/fotoBrand";
+import { fuocoSalvato, preparaRiconoscitore, trovaFuoco } from "@/lib/volto";
 import { messaggioErrore } from "@/lib/errors";
 import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, RIGA_CURSORE, STORIE_CURSORE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, conNumero, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, fraseStorieArrivate, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nRecensioni, nStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi, unaRecensionePerStoria } from "@/lib/storie";
 import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, rifinisciStorie, testoDelKit } from "@/lib/storiePrompt";
@@ -361,6 +361,8 @@ const cercaFotoStoria=creaCercaFoto({
       const data=await invocaConTempo('generate-carousel-images',{
         slides:[{tipo:'content',keywords_stock:[q],numero:1}],
         singleIndex:0,
+        // Le foto generate per le storie finiscono nello storico e nei crediti.
+        origine:'storie',
         brandId:brandId||undefined,
         // Le query di tutte le storie con foto e il posto di questa: il
         // server spartisce le foto del brand sull'intera generazione.
@@ -386,21 +388,14 @@ async function cercaFotoPer(story, info, forza=false){
   return cercaFotoStoria.cerca(story?.photoQuery,info?.brandId||null,{forza,piano:info?.piano||null});
 }
 
-// Volto nella foto, se il browser lo sa trovare (FaceDetector, senza librerie
-// in più): il ritaglio si centra lì. Altrimenti il ritaglio sta nel terzo
-// alto dei ritratti (src/lib/storieDisegno.ts).
-async function trovaVolto(img){
-  try{
-    if(!img||typeof window==="undefined"||!("FaceDetector" in window))return null;
-    const fd=new window.FaceDetector({fastMode:true,maxDetectedFaces:3});
-    const facce=await Promise.race([fd.detect(img),new Promise(r=>setTimeout(()=>r([]),1500))]);
-    if(!facce||!facce.length)return null;
-    const area=f=>f.boundingBox.width*f.boundingBox.height;
-    const b=facce.reduce((a,c)=>area(a)>=area(c)?a:c).boundingBox;
-    const w=img.naturalWidth||img.width, h=img.naturalHeight||img.height;
-    if(!w||!h)return null;
-    return {x:(b.x+b.width/2)/w,y:(b.y+b.height/2)/h};
-  }catch{return null;}
+// Punto focale della foto (src/lib/volto.ts): punto scelto a mano, poi
+// quello salvato sulla foto del brand, poi il volto trovato dal riconoscitore
+// (MediaPipe, caricato solo quando serve), poi FaceDetector del browser se
+// c'è; null = fuoco di serie (src/lib/storieDisegno.ts). Al massimo 1,5 s,
+// mai errori.
+async function fuocoDellaFoto(img,tags){
+  if(!img)return null;
+  return (await trovaFuoco(img,{tags})).fuoco;
 }
 
 async function loadImg(src){
@@ -729,6 +724,9 @@ function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto,o
       let pi=null,url=null;
       const np=withPhotos&&storiaConFoto(story);
       const info=senzaBrand&&infoFoto?.brand?{...infoFoto,brand:null,record:null}:infoFoto;
+      // Il riconoscitore dei volti si prepara mentre si cerca la foto (non
+      // serve se la foto del brand ha già il suo punto focale).
+      if(np&&!fuocoSalvato(info?.record?.tags))preparaRiconoscitore();
       if(np&&story.photoQuery){
         onFoto&&onFoto(idx,"cerco");
         const esito=await cercaFotoPer(story,info,forza);
@@ -737,10 +735,9 @@ function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto,o
         else{motivo=fraseSenzaFoto(esito.url?"errore":esito.motivo);onFoto&&onFoto(idx,"senza");}
       }
       // Punto focale: quello salvato sulla foto del brand (scelto a mano o
-      // calcolato al caricamento), altrimenti il rilevatore del browser.
+      // calcolato al caricamento), altrimenti il volto trovato nella foto.
       const rec=pi&&info?.record&&info.brand===url?info.record:null;
-      const salvato=rec?fuocoDaTag(rec.tags):null;
-      const fuoco=pi?(salvato?{x:salvato.x,y:salvato.y,h:salvato.h}:await trovaVolto(pi)):null;
+      const fuoco=await fuocoDellaFoto(pi,rec?.tags);
       if(pi)foto={id:rec?.id||url,url,tags:rec?.tags||null,caption:rec?.caption||null,larghezza:pi.naturalWidth||pi.width||0,altezza:pi.naturalHeight||pi.height||0,fuoco,delBrand:!!rec};
       jpgNuovo=await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"guida"});
       finaleNuovo=domandaQuiz?await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"vuoto"}):null;
@@ -780,7 +777,7 @@ function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto,o
       </div>}
       {meta&&!rend&&<div style={{display:"flex",gap:10,flexWrap:"wrap",fontSize:10,color:fotoGialla?"#b45309":"var(--ink3)",fontWeight:600}}>
         <button onClick={riprovaFoto} style={link} aria-label={"Riprova la foto della storia "+(idx+1)}>Riprova la foto</button>
-        {meta.delBrand&&<button onClick={()=>onPuntoFocale&&onPuntoFocale({id:meta.id,url:meta.url,tags:meta.tags})} style={{...link,display:"inline-flex",alignItems:"center",gap:3}} aria-label={"Scegli il punto focale della foto della storia "+(idx+1)}><Crosshair size={11} aria-hidden="true"/>Punto focale</button>}
+        {meta.delBrand&&<button onClick={()=>onPuntoFocale&&onPuntoFocale({id:meta.id,url:meta.url,tags:meta.tags,fuoco:meta.fuoco||null})} style={{...link,display:"inline-flex",alignItems:"center",gap:3}} aria-label={"Scegli il punto focale della foto della storia "+(idx+1)}><Crosshair size={11} aria-hidden="true"/>Punto focale</button>}
       </div>}
       <SemaforoPannello righe={righe||[]} testo={testoStoria(story)} onCambiaTesto={t=>onCambia&&onCambia(idx,storiaDaTesto(story,t))} brandId={brandId} titolo="Semaforo" compatto/>
       <div style={{display:"flex",gap:5,marginTop:4}}>
@@ -1003,6 +1000,9 @@ export default function StoriesApp({ client: clientProp }){
     const regolaTema=soloMancanti?lotto.regolaTema:(argomento?regolaAltraProfessione(argomento,kitTesto):"");
     setLoading(true);setErr("");setGenMsg("Generazione...");
     setAvanzamento({pronti:0,totale:dividiInBlocchi(quante).length,quante});
+    // Mentre si scrivono i testi si prepara il riconoscitore dei volti: alla
+    // prima foto è pronto (la prima volta scarica qualche MB, poi è in cache).
+    if(withPhotos)preparaRiconoscitore();
     try{
       const ultimi=soloMancanti?lotto.ultimi:await ultimiPer();
       const r=await generateStories(genClient,quante,tipiLotto,argomento,(pronti,totale)=>setAvanzamento({pronti,totale,quante}),{ultimi,richiesta:avviso,regolaTema});
@@ -1064,8 +1064,7 @@ export default function StoriesApp({ client: clientProp }){
     const pi=u?await loadImg(u):null;
     if(!pi)return {pi:null,fuoco:null};
     const rec=infoFoto[i]?.record&&infoFoto[i].brand===u?infoFoto[i].record:null;
-    const salvato=rec?fuocoDaTag(rec.tags):null;
-    return {pi,fuoco:salvato?{x:salvato.x,y:salvato.y,h:salvato.h}:await trovaVolto(pi)};
+    return {pi,fuoco:await fuocoDellaFoto(pi,rec?.tags)};
   };
   // Il semaforo di ogni storia, sul testo di adesso: le cinque righe comuni
   // più le regole delle storie (src/lib/storieSemaforo.ts) e la riga Foto
@@ -1289,7 +1288,7 @@ export default function StoriesApp({ client: clientProp }){
       </AlertDialogContent>
     </AlertDialog>
     {modificaIdx!==null&&stories[modificaIdx]&&<StoryEditModal story={stories[modificaIdx]} onSave={st=>{cambiaStoria(modificaIdx,st);setModificaIdx(null);}} onClose={()=>setModificaIdx(null)}/>}
-    {fuocoDi&&<PuntoFocale key={fuocoDi.id} aperto url={fuocoDi.url} tags={fuocoDi.tags} onSalva={salvaFuoco} onChiudi={()=>setFuocoDi(null)}/>}
+    {fuocoDi&&<PuntoFocale key={fuocoDi.id} aperto url={fuocoDi.url} tags={fuocoDi.tags} fuocoAttuale={fuocoDi.fuoco} onSalva={salvaFuoco} onChiudi={()=>setFuocoDi(null)}/>}
     {editRIdx!==null&&<ReviewEditModal review={reviews[editRIdx]} onSave={r=>{setReviews(p=>p.map((x,i)=>i===editRIdx?r:x));setEditRIdx(null);}} onClose={()=>setEditRIdx(null)}/>}
 
     <div style={{maxWidth:980,margin:"0 auto",padding:"28px 16px 80px"}}>
@@ -1357,7 +1356,7 @@ export default function StoriesApp({ client: clientProp }){
             {stories.length>0&&<SBtn sx={{padding:"14px 20px"}} onClick={()=>controlla("scaricare",righeTutte,dlAll)} disabled={!!genMsg||preparingSchedule}>{genMsg&&!preparingSchedule?"...":"Scarica Tutte"}</SBtn>}
             {stories.length>0&&<button onClick={()=>controlla("programmare",righeTutte,handleSchedule)} disabled={!!genMsg||preparingSchedule} style={{padding:"14px 20px",borderRadius:12,border:"none",cursor:preparingSchedule?"wait":"pointer",background:"linear-gradient(135deg, var(--viola) 0%, var(--rosa) 100%)",color:"#fff",fontSize:13,fontWeight:800,letterSpacing:"0.5px",textTransform:"uppercase",boxShadow:"0 4px 12px rgba(230,0,126,0.25)",opacity:(!!genMsg||preparingSchedule)?0.6:1}}>{preparingSchedule?"Preparo...":"⏰ Programma"}</button>}
             {withPhotos&&immaginiMassime>0&&<div style={{flexBasis:"100%",display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",fontSize:11,color:"var(--ink3)",fontFamily:"Montserrat,sans-serif"}}>
-              <CostoStimato immagini={immaginiMassime}/>
+              <CostoStimato immagini={immaginiMassime} almassimo/>
               <span>al massimo: le foto della tua Galleria che c'entrano con la storia non costano.</span>
             </div>}
           </div>

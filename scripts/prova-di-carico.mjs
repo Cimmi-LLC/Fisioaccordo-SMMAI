@@ -94,6 +94,7 @@ function leggiArgomenti(argv) {
     scaglioneMs: 0,
     tempoMassimoS: 180,
     corpo: '',
+    soloLetture: 0,
   };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -106,6 +107,7 @@ function leggiArgomenti(argv) {
       case '--scaglione-ms': a.scaglioneMs = Number(v); i++; break;
       case '--tempo-massimo-s': a.tempoMassimoS = Number(v); i++; break;
       case '--corpo': a.corpo = v; i++; break;
+      case '--solo-letture': a.soloLetture = Number(v); i++; break;
       case '--a-secco': a.aSecco = true; break;
       case '--esegui': a.esegui = true; break;
       case '--aiuto': case '-h': case '--help': a.aiuto = true; break;
@@ -125,6 +127,9 @@ const AIUTO = `Prova di carico delle generazioni lunghe.
   --lettura-ogni-ms MS    una lettura del database ogni MS durante il carico (di serie 2000)
   --tempo-massimo-s S     tempo massimo di ogni generazione lato script (di serie 180)
   --a-secco               stampa il piano e non chiama nulla
+  --solo-letture N        misura il database adesso, senza carico: N letture con la sola
+                          chiave pubblica (nessuna generazione, nessuna scrittura,
+                          nessun credito; non servono le credenziali)
   --esegui                esegue davvero (solo con l'ok di Attilio se è la produzione)
 
 Esempio, 30 storie insieme (6 storie a chiamata × 5 chiamate):
@@ -246,6 +251,20 @@ async function main() {
   if (!Number.isInteger(a.quante) || a.quante < 1 || a.quante > QUANTE_MAX) throw new Error(`--quante deve essere fra 1 e ${QUANTE_MAX}`);
   if (!(a.letturaOgniMs >= 250)) throw new Error('--lettura-ogni-ms almeno 250');
   const env = ambiente();
+
+  if (a.soloLetture) {
+    if (!Number.isInteger(a.soloLetture) || a.soloLetture < 1 || a.soloLetture > 200) throw new Error('--solo-letture deve essere fra 1 e 200');
+    if (!env.url || !env.anon) throw new Error('Mancano SUPABASE_URL o SUPABASE_ANON_KEY');
+    console.log(`Database adesso, senza carico: ${a.soloLetture} letture semplici su ${new URL(env.url).host} (solo chiave pubblica, nessuna scrittura)`);
+    const base = [];
+    for (let i = 0; i < a.soloLetture; i++) {
+      base.push(await lettura(env, env.anon, ''));
+      await new Promise((r) => setTimeout(r, a.letturaOgniMs));
+    }
+    riassuntoLetture('adesso', base);
+    return;
+  }
+
   const corpo = corpoRichiesta(a);
 
   if (a.aSecco || !a.esegui) {

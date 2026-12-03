@@ -224,3 +224,32 @@ Esito atteso su Small:
 - nessun 504 a 150 s.
 
 Dopo la prova vanno cancellate le righe create sul brand di prova.
+
+### Pronta da lanciare (03/12/2026)
+
+Prova a secco del 03/12, dopo la pubblicazione della PR #45:
+
+| Prova | Generazioni insieme | Durata massima stimata | Cosa scrive |
+|---|---|---|---|
+| `generate-content` sul brand di prova | 3 post-carosello | circa 4 minuti | storico, contatore dei limiti, 3 righe in `produced_carousels` con le slide |
+| `generate-stories` | 5 chiamate da 6 = 30 storie | circa 4 minuti | solo il contatore dei limiti |
+
+Il database senza carico, misurato il 03/12 alle 9:56 (ora italiana) con `--solo-letture 30`, cioè 30 letture con la sola chiave pubblica e nessuna scrittura: mediana 146 ms, p95 541 ms, massimo 592 ms, 0 fallite. Sono tempi visti dal Mac, rete compresa.
+
+La prova vera si lancia con un comando solo, dopo l'ok di Attilio:
+
+```bash
+PROVA_BRAND=<id del brand di prova> bash scripts/prova-di-carico-lancia.sh
+```
+
+Lo script fa questo:
+
+1. chiede di scrivere SI prima di partire;
+2. chiede email e password dell'account di prova, senza mostrarle;
+3. fa la base di 10 letture;
+4. lancia i 3 post-carosello, poi un minuto di pausa, poi le 30 storie;
+5. salva tutto in `esiti-prova-di-carico/` (fuori da git).
+
+Mentre gira si tiene aperto Supabase → Observability → Database: memoria, connessioni e swap del server Small.
+
+Esito atteso: lo stesso della prova proposta qui sopra. Solo se le 30 storie finiscono tutte senza 5xx e con letture sotto 1 s si può alzare il cursore delle storie oltre 18.

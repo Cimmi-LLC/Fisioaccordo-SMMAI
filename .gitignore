@@ -30,3 +30,6 @@ dist-ssr
 
 .vercel
 .env*
+
+# Esiti della prova di carico (scripts/prova-di-carico-lancia.sh)
+esiti-prova-di-carico/

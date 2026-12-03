@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Upload, X, Loader2, Tag as TagIcon } from 'lucide-react';
+import { Upload, X, Loader2, Tag as TagIcon, Palette } from 'lucide-react';
 import { useBrandPhotos, type BrandPhoto } from '@/hooks/useBrandPhotos';
 import { haTestoSopra, tagVisibili } from '@/lib/brand/fotoBrand';
 import { avvisoFotoPiccola, fotoPiccola, misuraFile, LATO_CORTO_MINIMO } from '@/lib/fotoMisura';
@@ -7,17 +7,29 @@ import { useAzioneConAnnulla } from '@/hooks/useAzioneConAnnulla';
 import { useToast } from '@/hooks/use-toast';
 import PuntoFocale from '@/components/stories/PuntoFocale';
 import { fuocoDaTag } from '@/lib/brand/fotoBrand';
+import { messaggioErrore } from '@/lib/errors';
+import { titoloElencoFoto } from '@/lib/elencoFoto';
 
 interface Props {
   brandId: string | null;
+  /**
+   * Immagini per lo stile (brands.gallery_photos, spesso prese dal sito):
+   * stanno nello stesso elenco delle foto, con la loro etichetta. Revisione
+   * v4 del reparto social: «"Le tue immagini (6)" e "Foto del brand (5)"
+   * sono due elenchi con numeri diversi» → «un solo elenco».
+   */
+  immaginiStile?: string[];
+  /** Riceve le immagini per lo stile cambiate (si salvano con «Salva modifiche»). */
+  onImmaginiStile?: (v: string[]) => void;
 }
 
 /**
- * Brand photo pool — uploaded photos used preferentially over Freepik stock
- * when generating post/story images. Each photo can have a caption + tags
- * for keyword matching against the slide's photoQuery.
+ * Le foto dello studio in un elenco solo: quelle caricate qui (usate prima
+ * delle foto di repertorio nei post e nelle storie) e le immagini per lo
+ * stile, segnate «Solo per lo stile», che si possono passare ai post con un
+ * clic. Didascalia e parole chiave aiutano a scegliere la foto giusta.
  */
-const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
+const BrandPhotoGallery: React.FC<Props> = ({ brandId, immaginiStile = [], onImmaginiStile }) => {
   const { photos, loading, busy, addFromFile, remove, updateMeta, setFuoco } = useBrandPhotos(brandId);
   // Foto di cui si sceglie il punto focale (ritaglio sul volto nelle storie, revisione v4).
   const [fuocoDi, setFuocoDi] = useState<BrandPhoto | null>(null);
@@ -29,6 +41,9 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
   const [misure, setMisure] = useState<Record<string, { w: number; h: number }>>({});
   // Foto eliminate da meno di 10 secondi: nascoste, si possono ancora riavere.
   const [nascoste, setNascoste] = useState<Set<string>>(new Set());
+  // Le stesse due cose per le immagini per lo stile (chiave: l'indirizzo).
+  const [nascosteStile, setNascosteStile] = useState<Set<string>>(new Set());
+  const [inCopia, setInCopia] = useState<string | null>(null);
   const conAnnulla = useAzioneConAnnulla();
   const { toast } = useToast();
 
@@ -70,7 +85,44 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
     });
   };
   const visibili = photos.filter((p) => !nascoste.has(p.id));
-  const piccole = visibili.filter((p) => { const m = misure[p.id]; return m && fotoPiccola(m.w, m.h); }).length;
+  const stileVisibili = immaginiStile.filter((u) => !nascosteStile.has(u));
+  const piccole = [
+    ...visibili.map((p) => misure[p.id]),
+    ...stileVisibili.map((u) => misure[`stile:${u}`]),
+  ].filter((m) => m && fotoPiccola(m.w, m.h)).length;
+
+  const eliminaStile = (url: string) => {
+    const mostra = () => setNascosteStile((prev) => { const n = new Set(prev); n.delete(url); return n; });
+    setNascosteStile((prev) => new Set(prev).add(url));
+    conAnnulla({
+      titolo: 'Immagine tolta',
+      esegui: async () => { onImmaginiStile?.(immaginiStile.filter((u) => u !== url)); mostra(); },
+      ripristina: mostra,
+    });
+  };
+
+  // «Usala nei post»: l'immagine diventa una foto come le altre (caricata,
+  // con etichette e punto focale) ed esce dalle immagini per lo stile.
+  const usaNeiPost = async (url: string, n: number) => {
+    setInCopia(url);
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const blob = await r.blob();
+      const tipo = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+      const ext = tipo.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
+      const nuova = await addFromFile(new File([blob], `immagine-stile-${n}.${ext}`, { type: tipo }));
+      if (nuova) onImmaginiStile?.(immaginiStile.filter((u) => u !== url));
+    } catch (e) {
+      toast({
+        title: 'Non riesco a usarla nei post',
+        description: `${messaggioErrore(e)} Puoi scaricarla e caricarla con «Aggiungi foto».`,
+        variant: 'destructive',
+      });
+    } finally {
+      setInCopia(null);
+    }
+  };
 
   const startEdit = (photo: BrandPhoto) => {
     setEditingId(photo.id);
@@ -93,11 +145,17 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
       <div className="flex items-center justify-between mb-3">
         <div>
           <h2 className="text-[14px] font-black" style={{ color: 'var(--ink)' }}>
-            Foto per post e storie <span className="text-[11px] font-normal" style={{ color: 'var(--ink3)' }}>({visibili.length})</span>
+            {titoloElencoFoto(visibili.length + stileVisibili.length)}
           </h2>
           <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink3)' }}>
             Le tue foto vengono usate prima delle foto di repertorio. Una didascalia e qualche parola chiave aiutano a sceglierle per il contenuto giusto.
           </p>
+          {stileVisibili.length > 0 && (
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--ink3)' }}>
+              Quelle segnate «Solo per lo stile» servono a capire colori e atmosfera quando crei il template: nei post entrano solo se non hai altre foto.
+              Con «Usala nei post» diventano foto come le altre. Togliere un'immagine per lo stile vale dopo «Salva modifiche».
+            </p>
+          )}
           {piccole > 0 && (
             <p className="text-[11px] mt-1 font-semibold" style={{ color: '#92400e' }}>
               {piccole === 1 ? '1 foto è piccola' : `${piccole} foto sono piccole`} per una slide da 1080×1350: escono sgranate. Sostituiscile con foto di almeno {LATO_CORTO_MINIMO} pixel sul lato corto.
@@ -128,7 +186,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
         <div className="flex items-center justify-center py-10">
           <Loader2 className="h-5 w-5 animate-spin" style={{ color: 'var(--viola)' }} />
         </div>
-      ) : visibili.length === 0 ? (
+      ) : visibili.length + stileVisibili.length === 0 ? (
         <div
           className="text-center py-10 rounded-xl"
           style={{ border: '2px dashed var(--line)', background: 'var(--bg)' }}
@@ -231,6 +289,52 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId }) => {
                     {fuocoDaTag(photo.tags)?.aMano ? 'Punto focale scelto: cambia' : 'Scegli il punto focale'}
                   </button>
                   </>
+                )}
+              </div>
+            );
+          })}
+          {stileVisibili.map((url, i) => {
+            const m = misure[`stile:${url}`];
+            const avviso = m ? avvisoFotoPiccola(m.w, m.h) : null;
+            return (
+              <div
+                key={`stile-${url}`}
+                className="relative rounded-xl overflow-hidden group"
+                style={{ border: avviso ? '2px solid #f59e0b' : '1px dashed var(--line)', background: 'var(--bg)' }}
+                data-testid="immagine-stile"
+              >
+                <div className="relative" style={{ aspectRatio: '1 / 1' }}>
+                  <img src={url} alt={`Immagine per lo stile ${i + 1}`} className="w-full h-full object-cover"
+                    onLoad={e => { const im = e.currentTarget; setMisure(prev => ({ ...prev, [`stile:${url}`]: { w: im.naturalWidth, h: im.naturalHeight } })); }} />
+                  <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded"
+                    style={{ background: 'rgba(255,255,255,0.92)', color: 'var(--ink)' }}>
+                    <Palette className="h-2.5 w-2.5" aria-hidden="true" /> Solo per lo stile
+                  </span>
+                  {onImmaginiStile && (
+                    <button
+                      type="button"
+                      onClick={() => eliminaStile(url)}
+                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                      style={{ background: 'rgba(0,0,0,0.6)', border: 'none', color: '#fff', cursor: 'pointer' }}
+                      title="Togli l'immagine"
+                      aria-label={`Togli l'immagine per lo stile ${i + 1}`}
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                {avviso && <div className="px-2 pt-1.5 text-[9px] font-semibold leading-tight" style={{ color: '#92400e' }}>{avviso}</div>}
+                {onImmaginiStile && (
+                  <button
+                    type="button"
+                    onClick={() => usaNeiPost(url, i + 1)}
+                    disabled={busy || inCopia !== null}
+                    className="m-2 text-[10px] font-bold py-1 px-2 rounded inline-flex items-center gap-1 disabled:opacity-50"
+                    style={{ background: 'var(--viola)', color: '#fff', border: 'none', cursor: 'pointer' }}
+                  >
+                    {inCopia === url && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
+                    Usala nei post
+                  </button>
                 )}
               </div>
             );
