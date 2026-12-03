@@ -3,7 +3,7 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import { invocaFunzione } from '@/lib/invocaFunzione';
-import { senzaDoppioni, videoAdatto, type AnalisiVideo, type CategoriaInserzione, type Copione, type Paese, type Piattaforma, type TipoCopia } from '@/lib/brand/virali';
+import { messaggioPerLePersone, senzaDoppioni, videoAdatto, type AnalisiVideo, type CategoriaInserzione, type Copione, type Paese, type Piattaforma, type TipoCopia } from '@/lib/brand/virali';
 import { contaParole } from '@/lib/brand/copioneReel';
 import { messaggioErrore as inItaliano } from '@/lib/errors';
 
@@ -193,6 +193,25 @@ export async function listaAccount(): Promise<AccountSeguito[]> {
   return (data || []) as AccountSeguito[];
 }
 
+/**
+ * Quando è stato salvato l'ultimo video di questi account (revisione v6):
+ * aggiornato_il si scrive solo quando una lettura porta video, quindi è la
+ * data dell'ultima lettura riuscita anche se l'account è poi andato in errore.
+ */
+export async function ultimoVideoLetto(handles: string[]): Promise<string | null> {
+  const lista = [...new Set(handles.filter(Boolean))];
+  if (!lista.length) return null;
+  const { data, error } = await db
+    .from('virali_video')
+    .select('aggiornato_il')
+    .in('handle', lista.slice(0, 300))
+    .not('aggiornato_il', 'is', null)
+    .order('aggiornato_il', { ascending: false })
+    .limit(1);
+  if (error) return null;
+  return ((data as Array<{ aggiornato_il: string | null }> | null)?.[0]?.aggiornato_il) || null;
+}
+
 export async function aggiungiAccount(riga: {
   piattaforma: Piattaforma;
   handle: string;
@@ -273,13 +292,21 @@ export async function inserzionePerId(id: string): Promise<InserzioneVirale | nu
   return (data as InserzioneVirale) || null;
 }
 
+/**
+ * Il messaggio del server in italiano. Revisione v6 (03/12/2026): «Gemini
+ * non ha scritto il copione (503)» arrivava a vista; prima del traduttore
+ * comune si tolgono i nomi tecnici (Gemini, Apify, codici), così un 503
+ * dice «molto carico, riprova tra 30 secondi» e non un errore generico.
+ */
+const perLePersone = (m: unknown) => inItaliano(messaggioPerLePersone(m));
+
 /** Errore leggibile da una chiamata a una funzione (corpo JSON con "error"), in italiano. */
 async function messaggioErrore(error: unknown): Promise<string> {
   const ctx = (error as { context?: Response })?.context;
   if (ctx && typeof ctx.json === 'function') {
     try {
       const body = await ctx.json();
-      if (body?.error) return inItaliano(String(body.error));
+      if (body?.error) return perLePersone(String(body.error));
     } catch { /* corpo non JSON */ }
   }
   return inItaliano(error);
@@ -288,7 +315,7 @@ async function messaggioErrore(error: unknown): Promise<string> {
 async function chiama<T>(funzione: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await invocaFunzione(funzione, { body });
   if (error) throw new Error(await messaggioErrore(error));
-  if ((data as { error?: string })?.error) throw new Error(inItaliano((data as { error: string }).error));
+  if ((data as { error?: string })?.error) throw new Error(perLePersone((data as { error: string }).error));
   return data as T;
 }
 

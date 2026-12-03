@@ -1,4 +1,5 @@
 import { fetchEntro } from "../_shared/durata.ts";
+import { messaggioServizio } from "../_shared/brand/virali.ts";
 
 /**
  * Call Gemini once with system + user prompt. Returns parsed JSON or throws.
@@ -30,7 +31,9 @@ export async function callGemini(
   );
 
   if (!response.ok) {
-    throw new Error(`Gemini API error: ${response.status}`);
+    // Revisione v6: niente nomi tecnici a vista («Gemini API error: 503»).
+    console.error("[analyze-competitors] servizio di scrittura:", response.status);
+    throw new Error(messaggioServizio(response.status));
   }
 
   const data = await response.json();
@@ -74,7 +77,7 @@ function parseGeminiJson(raw: string): any {
 
   if (!parsed) {
     console.error("[analyze-competitors] Gemini returned unparseable text. Preview:", raw.substring(0, 300));
-    throw new Error("Risposta non valida dal modello AI. Riprova.");
+    throw new Error("La risposta è arrivata incompleta. Riprova.");
   }
 
   // Unwrap if entire payload is nested in a string field (Gemini quirk)

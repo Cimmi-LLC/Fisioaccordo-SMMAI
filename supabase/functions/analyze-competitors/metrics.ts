@@ -180,7 +180,7 @@ function calcOverallScore(metrics: Omit<ScrapedMetrics, "overall_score">): numbe
 
 export class InsufficientDataError extends Error {
   constructor(public postsFound: number) {
-    super(`Profilo con dati insufficienti: ${postsFound} post estratti (minimo 5)`);
+    super(`Profilo con dati insufficienti: ${postsFound === 0 ? "nessun post estratto" : postsFound === 1 ? "1 post estratto" : `${postsFound} post estratti`} (minimo 5)`);
   }
 }
 

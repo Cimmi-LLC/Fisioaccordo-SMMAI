@@ -10,6 +10,7 @@ import { competitorFuoriNicchia, frequenzaDaDate, numeriDaiPost, pulisciAnalisiC
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE } from "../_shared/brand/ideeSicure.ts";
+import { messaggioPerLePersone } from "../_shared/brand/virali.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -70,7 +71,7 @@ serve(async (req) => {
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     if (!GEMINI_API_KEY) {
-      return new Response(JSON.stringify({ error: "GEMINI_API_KEY non configurata" }), {
+      return new Response(JSON.stringify({ error: "Questa funzione non è ancora attiva: scrivici per attivarla." }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -89,8 +90,11 @@ serve(async (req) => {
     // aspettavano i post (fino a 60 secondi) e intanto a schermo restava
     // l'analisi di prima. Se Apify dice già che il profilo non c'è o è
     // privato, e nella libreria non ci sono suoi video, lo si dice subito.
+    // Revisione v6: anche quando la lettura del profilo torna vuota in pochi
+    // secondi (vuoto), che è il modo più comune in cui un profilo inesistente
+    // risponde.
     const profiloLetto = await profileInArrivo;
-    if (!manualInfo && username && (profiloLetto?.inesistente || profiloLetto?.privato)) {
+    if (!manualInfo && username && (profiloLetto?.inesistente || profiloLetto?.privato || profiloLetto?.vuoto)) {
       const handle = String(username).trim().toLowerCase().replace(/^@/, "").split(/[/?#\s]/)[0];
       const { count } = await adminClient().from("virali_video").select("id", { count: "exact", head: true }).eq("handle", handle);
       if (!count) {
@@ -225,8 +229,8 @@ serve(async (req) => {
     try {
       parsed = await callGemini(GEMINI_API_KEY, LEGACY_SYSTEM_PROMPT, userPrompt, 0.7, scadenza);
     } catch (e) {
-      console.error("Gemini call failed:", e);
-      return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : e instanceof Error ? e.message : "Gemini error" }), {
+      console.error("analyze-competitors: scrittura non riuscita:", e);
+      return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : messaggioPerLePersone(e) }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -288,7 +292,7 @@ serve(async (req) => {
     });
   } catch (e) {
     console.error("analyze-competitors error:", e);
-    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }), {
+    return new Response(JSON.stringify({ error: eTempoScaduto(e) ? MESSAGGIO_TEMPO_SCADUTO : messaggioPerLePersone(e) }), {
       status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

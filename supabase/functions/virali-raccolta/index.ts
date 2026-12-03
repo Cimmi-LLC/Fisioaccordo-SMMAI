@@ -49,6 +49,7 @@ import {
   leggiReelInstagram,
   leggiVideoTiktok,
   medieCanale,
+  messaggioPerLePersone,
   outlier,
   promptCategorie,
   urlRicercaInserzioni,
@@ -128,7 +129,7 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const azione = String(body?.azione || "");
     const token = Deno.env.get("APIFY_API_TOKEN");
-    if (!token) return jsonResponse(req, { error: "APIFY_API_TOKEN non configurato" }, 500);
+    if (!token) return jsonResponse(req, { error: "Questa funzione non è ancora attiva: scrivici per attivarla." }, 500);
     const admin = adminClient();
 
     // ── Chiamate del cron ──
@@ -187,7 +188,7 @@ serve(async (req) => {
     return jsonResponse(req, { error: "azione sconosciuta" }, 400);
   } catch (e) {
     console.error("virali-raccolta:", e instanceof Error ? e.message : e);
-    return jsonResponse(req, { error: e instanceof Error ? e.message : "Errore sconosciuto" }, 500);
+    return jsonResponse(req, { error: messaggioPerLePersone(e) }, 500);
   }
 });
 
@@ -496,8 +497,10 @@ async function leggiDataset(token: string, datasetId: string): Promise<Grezzo[]>
 async function raccogliAccount(admin: Admin, token: string, acc: AccountRiga) {
   const spazio = await spazioApify(token);
   if (!spazio.ok) {
-    await admin.from("virali_account").update({ ultimo_errore: "Quota Apify del mese finita: si legge al prossimo giro" }).eq("id", acc.id);
-    return { ok: false, error: "La quota Apify gratuita del mese è finita: il competitor si legge al prossimo giro." };
+    // Revisione v6: senza «Apify» e senza «quota» (il traduttore degli errori
+    // la scambiava per «troppe richieste di fila»).
+    await admin.from("virali_account").update({ ultimo_errore: "Letture del mese finite: si legge al prossimo giro" }).eq("id", acc.id);
+    return { ok: false, error: "Le letture gratuite del mese sono finite: il competitor si legge al prossimo giro." };
   }
   const giro = { tipo: acc.piattaforma, parametri: { handles: [acc.handle], limite: VIDEO_PRIMO_GIRO, recenti: false } } as const;
   const res = await fetch(`${APIFY}/acts/${ATTORI[acc.piattaforma]}/run-sync-get-dataset-items?token=${token}&timeout=150`, {
@@ -507,8 +510,10 @@ async function raccogliAccount(admin: Admin, token: string, acc: AccountRiga) {
   });
   if (!res.ok) {
     const testo = (await res.text()).slice(0, 200);
-    await admin.from("virali_account").update({ ultimo_errore: `Lettura non riuscita (${res.status})` }).eq("id", acc.id);
-    return { ok: false, error: `Apify ${res.status}: ${testo}` };
+    // Revisione v6: il motivo tecnico resta nei log, a schermo una frase.
+    console.error(`virali-raccolta: lettura di @${acc.handle} non riuscita`, res.status, testo);
+    await admin.from("virali_account").update({ ultimo_errore: "Lettura non riuscita: si riprova al prossimo giro" }).eq("id", acc.id);
+    return { ok: false, error: "Lettura non riuscita: si riprova al prossimo giro." };
   }
   const items = await res.json();
   const salvati = await salvaVideo(admin, acc.piattaforma, Array.isArray(items) ? items : [], [acc.handle]);
@@ -662,7 +667,12 @@ async function salvaVideo(admin: Admin, piattaforma: Piattaforma, items: Grezzo[
     const errore = errori.has(handle)
       ? "Profilo non trovato o privato"
       : !conVideo.has(handle) && !suoi.length ? "Nessun video trovato nell'ultimo giro" : fuori;
-    const patch: Record<string, unknown> = { ultimo_giro: adesso, ultimo_errore: errore };
+    // Revisione v6 (03/12/2026): ultimo_giro è la data dell'ultima lettura
+    // RIUSCITA. Prima si scriveva anche sui profili in errore e a schermo
+    // «ultima lettura riuscita» poteva essere un giro andato male. «Fuori
+    // nicchia» è una lettura riuscita (il profilo si legge, parla d'altro).
+    const riuscita = !errori.has(handle) && (conVideo.has(handle) || suoi.length > 0);
+    const patch: Record<string, unknown> = riuscita ? { ultimo_giro: adesso, ultimo_errore: errore } : { ultimo_errore: errore };
     if (medie.has(handle)) patch.media_views = Math.round(medie.get(handle)!);
     if (follower.has(handle)) patch.follower = follower.get(handle);
     await admin.from("virali_account").update(patch).eq("piattaforma", piattaforma).eq("handle", handle);
@@ -728,7 +738,7 @@ async function salvaInserzioni(admin: Admin, items: Grezzo[], parametri: Grezzo)
 /** Gemini mette le inserzioni accese senza categoria fra studi, prodotti e fuori tema. */
 async function classificaInserzioni(admin: Admin) {
   const gemini = Deno.env.get("GEMINI_API_KEY");
-  if (!gemini) return { ok: false, error: "GEMINI_API_KEY non configurata" };
+  if (!gemini) return { ok: false, error: "La classificazione non è ancora attiva: manca la chiave del servizio di scrittura." };
   const { data, error } = await admin
     .from("virali_inserzioni")
     .select("id, pagina, testo, titolo, link, professione")
