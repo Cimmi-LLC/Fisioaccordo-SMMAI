@@ -8,7 +8,7 @@
 // pausa dopo un errore, e il motivo detto in italiano.
 
 import { contrasto } from './brand/layouts';
-import { messaggioErrore } from './errors';
+import { extractErrorMessage, messaggioErrore } from './errors';
 
 export type MotivoFoto = 'tempo' | 'errore' | 'nessuna';
 
@@ -155,15 +155,55 @@ export function creaCercaFoto(opzioni: OpzioniCercaFoto) {
   return { cerca };
 }
 
+/** Il servizio che scrive le storie è pieno di richieste (503 dal modello). */
+export const SERVIZIO_CARICO = 'Il servizio di scrittura è molto carico in questo momento. Riprova tra 30 secondi.';
+/** Il servizio che scrive le storie ha finito la sua quota (429 dal modello). */
+export const SERVIZIO_QUOTA = 'Il servizio di scrittura ha ricevuto troppe richieste. Riprova tra qualche minuto.';
+
+// Nomi di modelli e fornitori: non si mostrano mai a chi usa la piattaforma.
+const NOME_TECNICO = /\b(?:gemini|gpt|openai|claude|anthropic|llm|ai api|api error)\b/i;
+
 /**
  * Messaggio per chi ha premuto «Genera le Storie» e non le ha avute: la
  * traduzione comune degli errori (src/lib/errors.ts). Le frasi del server già
- * in italiano («Gemini è temporaneamente sovraccarico…») passano così come
- * sono. Revisione v4: niente più «di solito al secondo tentativo passa», che
- * a 18 e a 30 storie non era vero.
+ * in italiano passano così come sono. Revisione v4: niente più «di solito al
+ * secondo tentativo passa», che a 18 e a 30 storie non era vero. Revisione
+ * v6: «Gemini è temporaneamente sovraccarico…» si leggeva a vista; il nome del
+ * modello non si mostra, anche finché la funzione pubblicata è quella vecchia.
  */
 export function messaggioErroreStorie(err: unknown): string {
+  const m = extractErrorMessage(err, '');
+  if (NOME_TECNICO.test(m)) {
+    if (/sovraccaric|overload|\b503\b|unavailable/i.test(m)) return SERVIZIO_CARICO;
+    if (/quota|\b429\b|rate.?limit|resource.?exhausted/i.test(m)) return SERVIZIO_QUOTA;
+    return 'Le storie non sono arrivate. Riprova fra un minuto; se succede ancora, scrivici.';
+  }
   return messaggioErrore(err, 'Le storie non sono arrivate. Riprova fra un minuto.');
+}
+
+/**
+ * Il numero con la parola giusta: 1 → «1 storia», 3 → «3 storie».
+ * Revisione v6: «Scrivo 1 storie», «1 storie scaricate!».
+ */
+export function conNumero(n: number, singolare: string, plurale: string): string {
+  return `${n} ${n === 1 ? singolare : plurale}`;
+}
+
+/** «1 storia», «6 storie». */
+export const nStorie = (n: number): string => conNumero(n, 'storia', 'storie');
+/** «1 recensione», «3 recensioni». */
+export const nRecensioni = (n: number): string => conNumero(n, 'recensione', 'recensioni');
+
+/**
+ * Quando un lotto arriva a metà: «Sono arrivate 5 storie su 6. 1 non è
+ * arrivata: <motivo> Quelle arrivate restano qui sotto.» (v6: «Sono arrivate 1
+ * storie su 6»).
+ */
+export function fraseStorieArrivate(arrivate: number, chieste: number, mancanti: number, motivo: string): string {
+  const su = arrivate === 1 ? `È arrivata 1 storia su ${chieste}.` : `Sono arrivate ${arrivate} storie su ${chieste}.`;
+  const non = mancanti === 1 ? '1 non è arrivata' : `${mancanti} non sono arrivate`;
+  const resto = arrivate === 1 ? 'Quella arrivata resta qui sotto.' : 'Quelle arrivate restano qui sotto.';
+  return `${su} ${non}: ${String(motivo || '').trim()} ${resto}`.replace(/\s{2,}/g, ' ');
 }
 
 /** true quando conviene ritentare da soli una volta (risposta non leggibile). */
@@ -261,8 +301,12 @@ export const STORIE_MASSIMO = 30;
  * STORIE_MASSIMO solo dopo la prova con lo sviluppatore e i log aperti.
  */
 export const STORIE_CURSORE_MASSIMO = 18;
-/** La riga sotto il cursore che spiega perché si ferma a 18. */
-export const RIGA_CURSORE = `Per ora al massimo ${STORIE_CURSORE_MASSIMO}: oltre, la prova con ${STORIE_MASSIMO} storie non è ancora stata fatta.`;
+/**
+ * La riga sotto il cursore, scritta per il terapista. Revisione v6: diceva
+ * «oltre, la prova con 30 storie non è ancora stata fatta», cioè lo stato dei
+ * nostri test; il limite a 18 resta, la frase dice cosa ci guadagna chi genera.
+ */
+export const RIGA_CURSORE = `Al massimo ${STORIE_CURSORE_MASSIMO} storie per volta: così arrivano tutte in tempi brevi.`;
 /** Oltre questo tempo un blocco si chiude (il server si ferma prima, a 100 s). */
 export const BLOCCO_TEMPO_MASSIMO_MS = 120_000;
 

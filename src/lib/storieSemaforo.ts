@@ -6,7 +6,8 @@
 // ripetizione). Qui ci sono le regole che valgono solo per le storie, messe
 // sulle cinque righe del semaforo comune:
 // - Promesse: titolo con promessa («Sollievo rapido per il collo»);
-// - Fatti: tema fuori nicchia, etichetta che non combacia, «nei commenti»;
+// - Fatti: tema fuori nicchia, etichetta che non combacia, «nei commenti»,
+//   commento di un sondaggio che dà ragione a un'opzione (v6);
 // - Cautele: diagnosi dentro un quiz, gesto senza la frase di cautela;
 // - Foto: fuori tema, piccola per il riquadro, volto tagliato, stessa foto
 //   della storia vicina;
@@ -19,8 +20,8 @@ import {
 import { giudicaFoto } from './brand/fotoStorie';
 import { etichettaTipo, titoloConPromessa } from './storie';
 import {
-  avvisiDoppioni, conCautelaStoria, diagnosiNelQuiz, eSanitario, fuoriNicchia, senzaCommenti, testoDelKit, tipoCheCombacia,
-  type ClienteStorie,
+  avvisiDoppioni, conCautelaStoria, diagnosiNelQuiz, eSanitario, frasiCheScelgono, fuoriNicchia, opzioniDelQuiz, senzaCommenti,
+  testoDelKit, tipoCheCombacia, type ClienteStorie,
 } from './storiePrompt';
 import { smentisceUltimi } from './storieUltimi';
 import { riquadroFotoStoria, voltoTagliato, type Fuoco } from './storieDisegno';
@@ -205,6 +206,20 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
       proposta: '«Rispondi a questa storia» oppure «Usa l\'adesivo domande qui sotto».',
       ...(nuova !== f ? { sostituzione: nuova } : {}),
     });
+  }
+
+  // Revisione v6: il commento dopo un sondaggio non dà ragione a nessuna
+  // opzione («Girare il busto protegge il collo.» dopo «A. Giro tutto il busto»).
+  if (storia?.cardType === 'quiz_risposta' && storia.sondaggio && extra.coppia?.cardType === 'quiz_domanda') {
+    for (const f of frasiCheScelgono(String(storia.text || ''), opzioniDelQuiz(String(extra.coppia.text || '')))) {
+      aggiungi(righe, 'fatti', {
+        tipo: 'fatto',
+        frase: f,
+        perche: 'Un sondaggio non ha una risposta giusta: questa frase dà ragione (o torto) a una delle opzioni.',
+        proposta: 'Togli la frase, oppure scrivi un commento che non scelga fra le opzioni.',
+        sostituzione: '',
+      });
+    }
   }
 
   // Cautele: diagnosi nel quiz, gesto senza la frase di cautela.

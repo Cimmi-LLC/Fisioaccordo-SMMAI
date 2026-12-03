@@ -69,12 +69,11 @@ describe('v5 Storie, «Quiz che non sono domande»', () => {
     expect(riga(righe[1], 'cautele').verde).toBe(false);
   });
 
-  it('il titolo del quiz è sempre una domanda', () => {
+  it('il titolo del quiz è sempre una domanda (v6: una domanda naturale)', () => {
     const out = rifinisciStorie(lotto, studio);
-    expect(out[0].headline).toMatch(/\?$/);
-    expect(out[0].headline.startsWith('Capita al risveglio')).toBe(true);
-    expect(out[0].corretto!.join(' ')).toMatch(/non era una domanda/);
+    expect(out[0].headline).toBe('Ti capita al risveglio?');
     expect(out[2].headline).toBe('La paura in macchina: tu cosa fai?');
+    expect(out[2].corretto!.join(' ')).toMatch(/non era una domanda/);
   });
 
   it('«La paura in macchina» con «A. Giro tutto il busto · B. Guido solo di giorno · C. Evito i parcheggi» e «Risposta: A»: diventa un sondaggio senza risposta corretta', () => {
@@ -86,9 +85,10 @@ describe('v5 Storie, «Quiz che non sono domande»', () => {
     expect(etichettaTipo(out[2])).toBe('Sondaggio');
     expect(etichettaTipo(out[3])).toBe('Dopo il sondaggio');
     expect(out[2].corretto!.join(' ')).toMatch(/sondaggio/);
-    // Il primo quiz ha fatti, non abitudini: resta un quiz con la risposta.
-    expect(out[0].sondaggio).toBeUndefined();
-    expect(out[1].headline).toBe('Risposta: A');
+    // v6: il primo quiz aveva una diagnosi come risposta giusta: è diventato
+    // anche lui un sondaggio (storieRevisione6.test.ts).
+    expect(out[0].sondaggio).toBe(true);
+    expect(out[1].headline).toBe('Cosa ne penso');
   });
 
   it('il modello può già dirlo: "sondaggio": true su tutte e due le card', () => {
@@ -279,7 +279,8 @@ describe('v5 sez. 8: cursore fermo a 18', () => {
     expect(STORIE_CURSORE_MASSIMO).toBe(18);
     expect(STORIE_MASSIMO).toBe(30);
     expect(RIGA_CURSORE).toMatch(/18/);
-    expect(RIGA_CURSORE).toMatch(/30 storie non è ancora stata fatta/);
+    // v6: la riga è per il terapista, non racconta i nostri test.
+    expect(RIGA_CURSORE).toBe('Al massimo 18 storie per volta: così arrivano tutte in tempi brevi.');
   });
 });
 

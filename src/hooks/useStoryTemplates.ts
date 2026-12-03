@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import { signedUrls as mintUrls } from '@/lib/storage';
+import { messaggioTemplate } from '@/lib/storieMessaggi';
 
 const BUCKET = 'story-templates';
 
@@ -82,11 +83,8 @@ export const useStoryTemplates = () => {
       toast({ title: 'Template salvato' });
       return path;
     } catch (err) {
-      toast({
-        title: 'Errore upload template',
-        description: err instanceof Error ? err.message : 'Errore',
-        variant: 'destructive',
-      });
+      console.error('[template storie] caricamento:', err);
+      toast({ ...messaggioTemplate(err, 'carica'), variant: 'destructive' });
       return null;
     } finally {
       setBusy(false);
@@ -112,11 +110,8 @@ export const useStoryTemplates = () => {
       await persist(stored.filter(u => u !== pathOrUrl));
       toast({ title: 'Template rimosso' });
     } catch (err) {
-      toast({
-        title: 'Errore rimozione',
-        description: err instanceof Error ? err.message : 'Errore',
-        variant: 'destructive',
-      });
+      console.error('[template storie] rimozione:', err);
+      toast({ ...messaggioTemplate(err, 'togli'), variant: 'destructive' });
     } finally {
       setBusy(false);
     }
