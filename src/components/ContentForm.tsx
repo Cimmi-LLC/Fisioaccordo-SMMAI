@@ -4,6 +4,8 @@ import { stimaTempi } from "@/lib/brand/postCaroselli";
 import { invioAvviaGenerazione, numSlideCarosello } from "@/lib/carouselText";
 import { costoStimato, fraseCostoPost, immaginiAPagamento, immaginiDeiPost } from "@/lib/costiImmagini";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
+import { useSaldoCrediti } from "@/hooks/useSaldoCrediti";
+import { avvisoSaldo, fraseSaldoDopoCosto } from "@/lib/crediti";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2, Sparkles, ChevronDown, ChevronUp, Coins } from "lucide-react";
@@ -57,12 +59,17 @@ const ContentForm: React.FC<ContentFormProps> = ({
   const nSlide = formData.postType === 'carosello' ? parseInt(formData.numSlides || '5', 10) || 5 : 1;
   const tempi = stimaTempi(nPost, nSlide);
   // Revisione v4: il costo in crediti prima di generare (un'immagine per
-  // slide). Il saldo non c'è ancora nei dati: la riga lo dice.
+  // slide). Revisione v7: accanto al costo il saldo del mese, e un avviso se
+  // il costo lo supera (non blocca). Senza il registro dei crediti nel
+  // database la riga dice, come prima, che il saldo non è disponibile.
   const { activeBrand } = useActiveBrand();
+  const saldo = useSaldoCrediti();
   // Si contano solo le immagini generate: le slide disegnate dal server sono gratis.
   const brandCosto = activeBrand as { image_model?: string; genome?: unknown } | null;
   const immagini = immaginiAPagamento(brandCosto, immaginiDeiPost(nPost, nSlide));
-  const fraseCosto = fraseCostoPost(costoStimato(brandCosto?.image_model, immagini));
+  const costo = costoStimato(brandCosto?.image_model, immagini);
+  const fraseCosto = fraseCostoPost(costo, fraseSaldoDopoCosto(saldo));
+  const avviso = avvisoSaldo(costo.crediti, saldo);
 
   // Invio mentre il post si scrive non avvia un secondo giro (revisione dei
   // revisori, 03/12/2026); lo blocca anche useContentGeneration.
@@ -167,6 +174,16 @@ const ContentForm: React.FC<ContentFormProps> = ({
               {fraseCosto}
             </span>
           </p>
+          {avviso && (
+            <p
+              role="status"
+              data-testid="avviso-saldo"
+              className="text-[12px] font-semibold rounded-[10px]"
+              style={{ color: '#92400e', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.55)', padding: '10px 14px', lineHeight: 1.45 }}
+            >
+              {avviso}
+            </p>
+          )}
 
           {/* Advanced options toggle */}
           <button

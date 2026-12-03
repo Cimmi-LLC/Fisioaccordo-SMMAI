@@ -643,7 +643,8 @@ serve(async (req) => {
         userId, brandId, type: "carousel",
         status: result.path ? "success" : "failed",
         title: "Rigenerazione slide " + (slides[0].index + 1),
-        metadata: { phase: "regenerate-slide", carouselId: rowId, layout: aLayout, template: !templateCompleto ? "base" : templateVecchio && aLayout ? "vecchio_non_usato" : "scelto", estimated_cost_usd: result.path && !aLayout ? COST_NB2_IMAGE_1K : 0 },
+        // immagini e image_model: li legge il registro dei crediti (revisione v7).
+        metadata: { phase: "regenerate-slide", carouselId: rowId, layout: aLayout, template: !templateCompleto ? "base" : templateVecchio && aLayout ? "vecchio_non_usato" : "scelto", immagini: result.path && !aLayout ? 1 : 0, image_model: modelKey, estimated_cost_usd: result.path && !aLayout ? COST_NB2_IMAGE_1K : 0 },
       });
       // Tempo scaduto: 200 con la frase in italiano, che il sito mostra così
       // com'è (con un 5xx il sito vedrebbe solo «non-2xx»).
@@ -691,7 +692,7 @@ serve(async (req) => {
           userId, brandId, type: "carousel",
           status: finalStatus === "ready" ? "success" : finalStatus === "partial" ? "partial" : "failed",
           title: "Produzione carosello (" + okCount + "/" + chiuse.length + " slide)",
-          metadata: { phase: daFare.length < chiuse.length ? "resume-slides" : "produce-slides", carouselId: rowId, format, layout: aLayout, template: !templateCompleto ? "base" : templateVecchio && aLayout ? "vecchio_non_usato" : "scelto", estimated_cost_usd: aLayout ? 0 : okCount * COST_NB2_IMAGE_1K },
+          metadata: { phase: daFare.length < chiuse.length ? "resume-slides" : "produce-slides", carouselId: rowId, format, layout: aLayout, template: !templateCompleto ? "base" : templateVecchio && aLayout ? "vecchio_non_usato" : "scelto", immagini: aLayout ? 0 : okCount, image_model: modelKey, estimated_cost_usd: aLayout ? 0 : okCount * COST_NB2_IMAGE_1K },
         });
       } catch (e) {
         console.error("Produzione background fallita:", e);

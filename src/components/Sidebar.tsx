@@ -5,6 +5,7 @@ import { LayoutGrid, BookImage, TrendingUp, Users, BarChart3, Settings, LogOut, 
 import logo from '@/assets/logo-full.png';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
 import BrandSwitcher from './BrandSwitcher';
+import SaldoInAlto from './SaldoInAlto';
 
 const MOBILE_BREAKPOINT = 768;
 
@@ -92,6 +93,26 @@ const Sidebar: React.FC = () => {
         </button>
       )}
 
+      {/* Saldo dei crediti accanto al menu, sul telefono (revisione v7):
+          sta nei 60 px liberi in cima alla pagina, come il menu. */}
+      {isMobile && !mobileOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 'calc(env(safe-area-inset-top, 0px) + 12px)',
+            left: 'calc(env(safe-area-inset-left, 0px) + 60px)',
+            right: 'calc(env(safe-area-inset-right, 0px) + 12px)',
+            zIndex: 49,
+            display: 'flex',
+            pointerEvents: 'none',
+          }}
+        >
+          <div style={{ pointerEvents: 'auto', minWidth: 0 }}>
+            <SaldoInAlto compatto />
+          </div>
+        </div>
+      )}
+
       {/* Backdrop overlay (mobile only) */}
       {isMobile && mobileOpen && (
         <div
@@ -149,6 +170,11 @@ const Sidebar: React.FC = () => {
             <X style={{ width: 18, height: 18, color: 'var(--ink3)' }} />
           </button>
         )}
+      </div>
+
+      {/* Saldo dei crediti, in alto su ogni pagina (revisione v7) */}
+      <div style={{ padding: '12px 8px 0' }} className="empty:hidden">
+        <SaldoInAlto />
       </div>
 
       {/* Brand switcher (admin only) */}
