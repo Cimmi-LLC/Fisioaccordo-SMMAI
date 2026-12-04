@@ -5,6 +5,7 @@ import { nuovoGruppo } from '@/lib/codaGenerazioni';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { messaggioErrore } from '@/lib/errors';
+import { fraseScriptInArchivio, fraseScriptNonUsciti, fraseScriptNonUscitiBreve } from '@/lib/frasiScript';
 import { archiveContent } from '@/services/archiveService';
 import {
   doppioneDi, doppioniNelLotto, pezziDelloScript, testoReelPerArchivio, titoliDiversi, type AngoloReel, type PezziScript,
@@ -161,7 +162,7 @@ export const useReelScript = () => {
       setAvvisi([...new Set([
         ...avvisiLotto,
         ...finiti.flatMap((s) => s.avvisi || []),
-        ...(falliti > 0 ? [`${falliti} script su ${count} non sono usciti: genera di nuovo per averne altri.`] : []),
+        ...(falliti > 0 ? [fraseScriptNonUsciti(falliti, count)] : []),
       ])]);
 
       // 4. Si salvano in Archivio (scheda «Non pubblicato», etichetta Reel):
@@ -179,8 +180,8 @@ export const useReelScript = () => {
       toast({
         title: finiti.length === 1 ? 'Script pronto' : `${finiti.length} script pronti`,
         description: [
-          nonSalvati === 0 ? 'Li ritrovi anche in Archivio.' : 'Non sono riuscito a salvarli in Archivio: copiali prima di cambiare pagina.',
-          falliti > 0 ? `${falliti} non sono usciti: riprova per averne altri.` : '',
+          fraseScriptInArchivio(finiti.length, nonSalvati),
+          fraseScriptNonUscitiBreve(falliti),
         ].filter(Boolean).join(' '),
       });
     } catch (err: unknown) {

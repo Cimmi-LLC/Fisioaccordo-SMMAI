@@ -113,6 +113,10 @@ export type OpzioniStoria = {
    * libero.
    */
   adesivoQuiz?: 'guida' | 'vuoto';
+  /** Colore dell'etichetta della tipologia (di serie `primary`). Sfondo «Come i post». */
+  accento?: string;
+  /** Carattere dei titoli (di serie `font`), es. «'Fraunces', serif» col suo peso. */
+  fontTitolo?: { famiglia: string; peso: number } | null;
 };
 
 /** Altezza dello spazio lasciato all'adesivo quiz di Instagram. */
@@ -139,6 +143,7 @@ export function ricuciFrasi(testo: string): string {
 /** Impagina una storia (quiz, curiosità, consiglio, mito, domanda...): badge, foto o emoji, titolo, testo. */
 export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Impaginato {
   const { W, H, font: fn, primary, secondary, misura } = o;
+  const accento = o.accento || primary;
   const alto = o.conTemplate ? Math.round(H * 0.25) : Math.round(H * 0.12);
   const basso = o.conTemplate ? Math.round(H * 0.88) : Math.round(H * 0.92);
   const PAD = 90, cW = W - PAD * 2, cx = W / 2;
@@ -154,8 +159,8 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
   if (bTxt) {
     const bFont = '700 30px ' + fn;
     const bw = misura(bTxt, bFont) + 56, bh = 52;
-    el.push({ tipo: 'pillola', x: (W - bw) / 2, y: cy, w: bw, h: bh, riempi: primary, alfaRiempi: 0.14, bordo: primary, alfaBordo: 0.35 });
-    el.push({ tipo: 'testo', testo: bTxt, x: cx, y: cy + 35, font: bFont, colore: primary });
+    el.push({ tipo: 'pillola', x: (W - bw) / 2, y: cy, w: bw, h: bh, riempi: accento, alfaRiempi: 0.14, bordo: accento, alfaBordo: 0.35 });
+    el.push({ tipo: 'testo', testo: bTxt, x: cx, y: cy + 35, font: bFont, colore: accento });
     fondo = cy + bh;
     cy += bh + 28;
   }
@@ -174,7 +179,9 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
 
   // Titolo
   const hlFs = isAnswer ? 62 : 72, hlLh = hlFs * 1.25;
-  const hlFont = '900 ' + hlFs + 'px ' + fn;
+  const hlFont = o.fontTitolo
+    ? o.fontTitolo.peso + ' ' + hlFs + "px '" + o.fontTitolo.famiglia + "', serif"
+    : '900 ' + hlFs + 'px ' + fn;
   const titolo = aCapo(storia.headline || '', cW, hlFont, misura);
   titolo.forEach((r, k) => {
     const y = cy + hlFs + k * hlLh;

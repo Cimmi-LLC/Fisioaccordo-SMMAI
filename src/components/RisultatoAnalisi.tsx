@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Eye, Zap, Image as ImageIcon, Volume2, Lightbulb, Film, TrendingUp } from 'lucide-react';
 import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
-import { COSA_MISURA, ETICHETTE, cosaMigliorare, inItaliano, spiegazionePunteggio } from '@/lib/analisiPost';
+import { COSA_MISURA, ETICHETTE, cosaMigliorare, inItaliano, punteggioDelRisultato, spiegazionePunteggio, titoloAnalisi } from '@/lib/analisiPost';
 
 /**
  * Il risultato dell'Analisi post: punteggio spiegato voce per voce, cosa
@@ -105,7 +105,7 @@ const RisultatoAnalisi: React.FC<{ result: any; onNuovoScript: () => void }> = (
         <div className="p-5 rounded-xl border" style={{ borderColor: 'var(--line)' }}>
           <div className="flex items-center gap-2 mb-3">
             <Eye className="h-5 w-5" style={{ color: 'var(--viola)' }} />
-            <span className="text-base font-bold" style={{ color: 'var(--ink)' }}>{ETICHETTE.perche}</span>
+            <span className="text-base font-bold" style={{ color: 'var(--ink)' }}>{titoloAnalisi(punteggioDelRisultato(result))}</span>
           </div>
           {/* Il modello scrive in markdown («**Titolo:** testo», elenchi): si rende, niente asterischi a schermo. */}
           <TestoMarkdown testo={inItaliano(result.analysis)} className="text-base leading-relaxed" style={{ color: 'var(--ink2)' }} />

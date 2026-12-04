@@ -56,6 +56,29 @@ export async function caricaFotoDelBrand(brandId: string | null | undefined): Pr
   }
 }
 
+/**
+ * Quante foto ci sono nella Galleria del brand (note revisione v6: con la
+ * Galleria vuota le storie «Con foto» uscivano con immagini inventate).
+ * Conta soltanto, senza firmare i link. null se non si riesce a leggere:
+ * allora la pagina non dice niente e lascia la scelta com'è.
+ */
+export async function contaFotoDelBrand(brandId: string | null | undefined): Promise<number | null> {
+  if (!brandId) return null;
+  try {
+    const conteggio = supabase as unknown as {
+      from: (t: string) => {
+        select: (c: string, o: { count: 'exact'; head: true }) => {
+          eq: (k: string, v: string) => PromiseLike<{ count: number | null; error: unknown }>;
+        };
+      };
+    };
+    const { count, error } = await conteggio.from('brand_photos').select('id', { count: 'exact', head: true }).eq('brand_id', brandId);
+    return error || typeof count !== 'number' ? null : count;
+  } catch {
+    return null;
+  }
+}
+
 /** Salva il punto focale scelto a mano (vince su quello calcolato). Torna i tag nuovi, o null se non è riuscito. */
 export async function salvaFuocoFoto(id: string, tags: string[] | null | undefined, punto: { x: number; y: number }): Promise<string[] | null> {
   const nuovi = tagConFuocoAMano(tags, punto);

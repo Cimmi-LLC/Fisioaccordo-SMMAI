@@ -8,6 +8,7 @@ import AvatarTypeCard from './AvatarTypeCard';
 import ProfessionCard from './ProfessionCard';
 import ImageModelCard from './ImageModelCard';
 import SlideStyleCard from './SlideStyleCard';
+import RicominciaDaCapo from './RicominciaDaCapo';
 
 interface AccountPreferencesProps {
   user: any;
@@ -100,6 +101,9 @@ const AccountPreferences: React.FC<AccountPreferencesProps> = ({ user }) => {
           </button>
         </CardContent>
       </Card>
+
+      {/* Revisione v6: svuota contenuti, storico e ricerche dello studio attivo (il Brand Kit resta). */}
+      <RicominciaDaCapo />
     </div>
   );
 };
