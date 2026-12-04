@@ -2,7 +2,10 @@ import React, { useState, useEffect, useRef, useId } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { normalizeWebsiteUrl, cleanWebsiteUrl } from '@/utils/url';
+import { brandDaRiga, payloadDaSalvare, haDatiDelSito, senzaDatiDelSito, stessoSito } from '@/lib/brandKit';
+import { testiScelteDaRiscrivere, type ChiaveVoce } from '@/lib/analisiSito';
+import { EVENTO_BRAND_ATTIVO } from '@/hooks/useActiveBrand';
+import { azzeraUltimaRicercaTrend } from '@/services/trendUltima';
 import { analyzeWebsite, type SiteAnalysis } from '@/services/siteAnalysis';
 import { markAnalyzed, type BrandSite } from '@/services/brandSites';
 import { snapshotFromDatabase } from '@/services/brandVersions';
@@ -166,7 +169,7 @@ const BrandPage = () => {
   const [analyzingSiteId, setAnalyzingSiteId] = useState<string | null>(null);
   const [siteResult, setSiteResult] = useState<SiteAnalysis | null>(null);
   const [analyzedSite, setAnalyzedSite] = useState<BrandSite | null>(null);
-  const [preApply, setPreApply] = useState<{ brand: BrandProfile; label: string } | null>(null);
+  const [preApply, setPreApply] = useState<{ brand: BrandProfile; label: string; messaggio?: string } | null>(null);
   // Motivo da scrivere nello storico al prossimo salvataggio.
   const [pendingReason, setPendingReason] = useState<string>('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -177,7 +180,19 @@ const BrandPage = () => {
   const [ignorate, setIgnorate] = useState<Set<string>>(new Set());
   // Persona «Io» con CTA al plurale: la proposta resta finché non si risponde.
   const [ctaSingolareChiusa, setCtaSingolareChiusa] = useState(false);
+  // Revisione v6: sito principale cambiato con logo e testi dello studio di
+  // prima ancora nel Kit. La domanda resta finché non si risponde, e la
+  // finestra dell'analisi aspetta la risposta.
+  const [domandaSito, setDomandaSito] = useState<{ url: string; prima: string; site: BrandSite | null } | null>(null);
+  // Brand cambiato dal menu con modifiche non salvate: si chiede cosa fare.
+  const [cambioBrand, setCambioBrand] = useState<string | null>(null);
   const idCampo = useId();
+  const userId = user?.id ?? null;
+  // Valori di adesso per chi li legge da fuori (eventi del browser, schede figlie).
+  const brandRef = useRef(brand);
+  brandRef.current = brand;
+  const hasChangesRef = useRef(hasChanges);
+  hasChangesRef.current = hasChanges;
 
   const analyzeSite = async (site: BrandSite) => {
     setAnalyzingSiteId(site.id);
@@ -194,14 +209,19 @@ const BrandPage = () => {
     }
   };
 
-  const applyAnalysis = (patch: Partial<BrandProfile>, labels: string[]) => {
+  const applyAnalysis = (patch: Partial<BrandProfile>, labels: string[], chiavi: ChiaveVoce[] = []) => {
     const label = `i dati di ${analyzedSite?.label || analyzedSite?.url?.replace(/^https?:\/\//, '') || 'sito'} (${labels.join(', ')})`;
+    // Testi con frasi da riscrivere: dopo l'importazione le riscrive il riquadro giallo (revisione v6).
+    const daRiscrivere = siteResult ? testiScelteDaRiscrivere(siteResult, chiavi) : [];
     setPreApply({ brand, label });
     setBrand((prev) => ({ ...prev, ...patch }));
     setHasChanges(true);
     setPendingReason(`Prima di applicare ${label}`);
     setSiteResult(null);
-    toast({ title: 'Dati portati nel modulo', description: 'Controllali e premi "Salva modifiche". Puoi ancora annullare.' });
+    if (chiavi.includes('persona')) setCtaSingolareChiusa(false);
+    toast(daRiscrivere.length
+      ? { title: 'Dati portati nel modulo', description: `${daRiscrivere.join(' e ')}: ci sono frasi da riscrivere, le trovi nel riquadro giallo in cima. Poi premi "Salva modifiche".` }
+      : { title: 'Dati portati nel modulo', description: 'Controllali e premi "Salva modifiche". Puoi ancora annullare.' });
   };
 
   const undoApply = () => {
@@ -232,25 +252,53 @@ const BrandPage = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  /** Il sito principale e cambiato dalla scheda Siti (gia salvato nel database). */
-  const handlePrimaryChange = (url: string | null) => {
+  /**
+   * Il sito principale è cambiato dalla scheda Siti (già salvato nel
+   * database). Revisione v6: se è un altro sito, la ricerca dei Trend dello
+   * studio di prima si azzera e, se nel Kit ci sono logo e testi, si chiede se
+   * tenerli (col secondo e il terzo brand restavano quelli dello studio di prima).
+   */
+  const handlePrimaryChange = (url: string | null, site: BrandSite | null = null) => {
+    const attuale = brandRef.current;
+    const prima = attuale.website_url || '';
     setBrand((prev) => ({ ...prev, website_url: url || '' }));
     setSavedBrand((prev) => (prev ? { ...prev, website_url: url || '' } : prev));
+    if (stessoSito(prima, url)) return;
+    if (attuale.id && user) void azzeraUltimaRicercaTrend(attuale.id, user.id, url);
+    if (url && haDatiDelSito(attuale)) setDomandaSito({ url, prima, site });
   };
 
-  useEffect(() => {
+  const togliDatiDelSito = () => {
+    const d = domandaSito;
+    setDomandaSito(null);
+    const daDove = d?.prima ? `di ${d.prima.replace(/^https?:\/\//, '').replace(/\/$/, '')}` : 'del sito di prima';
+    setPreApply({ brand, label: '', messaggio: `Hai tolto dal modulo logo e testi ${daDove}. Non è ancora salvato.` });
+    setBrand((prev) => senzaDatiDelSito(prev));
+    setHasChanges(true);
+    setPendingReason(`Prima di togliere logo e testi ${daDove}`);
+    // «Rendi principale»: il Kit ora è vuoto, si legge il sito nuovo (con «Collega» parte già da sola).
+    if (d?.site && !analyzingSiteId && !siteResult) void analyzeSite(d.site);
+    toast({ title: 'Logo e testi tolti dal modulo', description: 'Premi "Salva modifiche" per confermare. Puoi ancora tornare a com\'era.' });
+  };
+
+  /**
+   * Legge il brand: quello chiesto, altrimenti quello attivo dell'utente.
+   * Revisione v6: la pagina segue anche il brand scelto dal menu (prima
+   * restava sul brand di prima, e logo e testi si cambiavano a quello).
+   */
+  const caricaBrand = async (idVoluto: string | null) => {
     if (!user) return;
-    // Load user_settings to find active_brand_id, then load that brand.
-    // Fallback to first brand of user if no active set.
     setLoading(true);
-    (async () => {
-      try {
-      const { data: settings } = await supabase
-        .from('user_settings')
-        .select('active_brand_id')
-        .eq('user_id', user.id)
-        .maybeSingle();
-      const activeId = (settings as any)?.active_brand_id;
+    try {
+      let activeId = idVoluto;
+      if (!activeId) {
+        const { data: settings } = await supabase
+          .from('user_settings')
+          .select('active_brand_id')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        activeId = (settings as any)?.active_brand_id ?? null;
+      }
 
       let query = supabase.from('brands').select('*').eq('user_id', user.id);
       if (activeId) query = query.eq('id', activeId);
@@ -258,17 +306,49 @@ const BrandPage = () => {
       if (error) throw error;
 
       if (data) {
-        const loaded = { ...EMPTY_BRAND, ...Object.fromEntries(Object.entries(data).filter(([_, v]) => v != null)) } as BrandProfile;
+        const loaded = brandDaRiga(data as Record<string, unknown>);
         setBrand(loaded);
         setSavedBrand(loaded);
       }
+      // Niente della visita al brand di prima resta in pagina.
+      setHasChanges(false);
+      setPreApply(null);
+      setPendingReason('');
+      setSiteResult(null);
+      setAnalyzedSite(null);
+      setIgnorate(new Set());
+      setCtaSingolareChiusa(false);
+      setDomandaSito(null);
+      setCambioBrand(null);
+      setRefreshKey((k) => k + 1);
       setLoading(false);
-      } catch (e) {
-        // Resta in caricamento: dopo 10 secondi compare «Riprova».
-        console.warn('[brand kit] lettura non riuscita:', e);
-      }
-    })();
-  }, [user, loadAttempt]);
+    } catch (e) {
+      // Resta in caricamento: dopo 10 secondi compare «Riprova».
+      console.warn('[brand kit] lettura non riuscita:', e);
+    }
+  };
+
+  // Conta solo l'id dell'utente: a ogni rinnovo del login l'oggetto `user`
+  // cambia, e prima il Kit si ricaricava perdendo le modifiche non salvate.
+  useEffect(() => {
+    if (!userId) return;
+    void caricaBrand(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, loadAttempt]);
+
+  // Brand cambiato dal menu: si passa a quello; con modifiche non salvate si chiede prima.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !userId) return;
+    const sente = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (typeof id !== 'string' || !id || id === brandRef.current.id) return;
+      if (hasChangesRef.current) setCambioBrand(id);
+      else void caricaBrand(id);
+    };
+    window.addEventListener(EVENTO_BRAND_ATTIVO, sente);
+    return () => window.removeEventListener(EVENTO_BRAND_ATTIVO, sente);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   // Modifiche non salvate: il browser chiede conferma prima di chiudere o
   // ricaricare (il 18/11 Persona e Cose da non dire si perdevano così).
@@ -284,8 +364,9 @@ const BrandPage = () => {
     setHasChanges(true);
   };
 
-  const handleSave = async () => {
-    if (!user || !brand.id) return;
+  /** Salva il Kit; vero se è salvato e verificato. */
+  const handleSave = async (): Promise<boolean> => {
+    if (!user || !brand.id) return false;
     setSaving(true);
     try {
       // 1. La versione attuale del database va nello storico, prima di sovrascriverla.
@@ -294,15 +375,8 @@ const BrandPage = () => {
       } catch (e) {
         console.warn('versione non salvata nello storico:', e);
       }
-      // 2. Salvataggio.
-      const { raw_analysis, id, user_id, ...saveData } = brand;
-      const payload = {
-        ...saveData,
-        website_url: cleanWebsiteUrl(brand.website_url) || null,
-        professione: isProfessionId(brand.professione) ? brand.professione : null,
-        professione_custom: brand.professione === 'altro' ? (brand.professione_custom || '') : '',
-        updated_at: new Date().toISOString(),
-      };
+      // 2. Salvataggio: un campo vuoto si salva vuoto (revisione v6).
+      const payload = payloadDaSalvare(brand);
       // Update by brand id (not user_id) to avoid touching other brands of the same user
       let { error } = await supabase.from('brands').update(payload as any).eq('id', brand.id);
       // «Fatti dello studio» è una colonna nuova (migrazione 20261201120000):
@@ -319,7 +393,7 @@ const BrandPage = () => {
       if (readErr || !check) throw new Error(readErr?.message || 'Non riesco a rileggere il brand');
       const diff = diffSnapshot(pickSnapshot(check as any), pickSnapshot(payload as any));
       if (diff.length > 0) throw new Error('Alcuni campi non risultano salvati: ' + diff.map((f) => FIELD_LABELS[f]).join(', ') + '. Riprova.');
-      const fresh = { ...EMPTY_BRAND, ...Object.fromEntries(Object.entries(check).filter(([_, v]) => v != null)) } as BrandProfile;
+      const fresh = brandDaRiga(check as Record<string, unknown>);
       // Il testo dei fatti resta nel modulo, così non si perde.
       if (fattiInAttesa) fresh.fatti_studio = brand.fatti_studio;
       setBrand(fresh);
@@ -331,8 +405,10 @@ const BrandPage = () => {
       toast(fattiInAttesa
         ? { title: 'Salvato, tranne i «Fatti dello studio»', description: 'Questo campo sarà attivo a breve: il testo resta nel modulo finché non chiudi la pagina, salvalo di nuovo più avanti. Il resto è salvato e verificato.' }
         : { title: 'Salvato e verificato', description: 'La versione precedente è nello storico in fondo alla pagina.' });
+      return true;
     } catch (err: any) {
       toast({ title: 'Errore nel salvataggio', description: messaggioErrore(err), variant: 'destructive' });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -392,7 +468,27 @@ const BrandPage = () => {
   ];
 
   return (
-    <div className="max-w-4xl mx-auto p-4 sm:p-6">
+    <div className="max-w-4xl mx-auto p-4 sm:p-6" key={brand.id || 'brand'}>
+      {cambioBrand && (
+        <div className="rounded-xl p-3 mb-4 space-y-2" role="alert" data-testid="cambio-brand"
+          style={{ backgroundColor: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.45)' }}>
+          <p className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
+            Hai scelto un altro brand dal menu, ma qui ci sono modifiche non salvate di «{brand.nome_business || 'questo brand'}».
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={saving}
+              onClick={async () => { const id = cambioBrand; if (await handleSave()) void caricaBrand(id); }}
+              className="text-[11px] font-bold px-3 py-1.5 rounded-lg text-white disabled:opacity-50" style={{ backgroundColor: 'var(--viola)', border: 'none', cursor: 'pointer' }}>
+              Salva e passa all'altro brand
+            </button>
+            <button type="button" disabled={saving}
+              onClick={() => { void caricaBrand(cambioBrand); }}
+              className="text-[11px] font-semibold px-3 py-1.5 rounded-lg" style={{ backgroundColor: 'transparent', color: 'var(--ink2)', border: '1px solid var(--line)', cursor: 'pointer' }}>
+              Passa senza salvare
+            </button>
+          </div>
+        </div>
+      )}
       {/* Tab bar */}
       <div className="flex gap-0 mb-8" role="tablist" aria-label="Sezioni del brand" style={{ borderBottom: '1.5px solid var(--line)' }}>
         {tabs.map(t => (
@@ -423,7 +519,7 @@ const BrandPage = () => {
             <div className="rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2" data-testid="undo-banner"
               style={{ backgroundColor: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.4)' }}>
               <p className="text-[12px] flex-1" style={{ color: 'var(--ink)' }}>
-                Hai portato nel modulo {preApply.label}. Non è ancora salvato.
+                {preApply.messaggio || `Hai portato nel modulo ${preApply.label}. Non è ancora salvato.`}
               </p>
               <button type="button" onClick={undoApply}
                 className="text-[11px] font-bold px-3 py-1.5 rounded-lg flex-shrink-0"
@@ -442,7 +538,7 @@ const BrandPage = () => {
             </p>
           </div>
 
-          <FrasiDaRiscrivere voci={gialleDi('descrizione', 'mission', 'identita_core', 'vantaggi_competitivi')} onApplica={applicaVoce} onIgnora={ignoraVoce} brandId={brand.id} testi={testiDelKit} />
+          <FrasiDaRiscrivere voci={gialleDi('descrizione', 'mission', 'identita_core', 'servizi', 'vantaggi_competitivi')} onApplica={applicaVoce} onIgnora={ignoraVoce} brandId={brand.id} testi={testiDelKit} />
 
           {/* Panoramica */}
           <div className="rounded-2xl p-4 sm:p-6 space-y-5" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)' }}>
@@ -451,8 +547,8 @@ const BrandPage = () => {
             {/* A 390 px il logo va sopra e il nome ha tutta la larghezza (revisione v5). */}
             <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
               <div className="flex-shrink-0 self-start">
-                <SinglePhotoUpload url={brand.logo_url} onChange={v => update('logo_url', v)} autoCleanBackground />
-                <p className="text-[10px] text-center mt-1" style={{ color: 'var(--ink3)' }}>Logo</p>
+                <p className="text-[10px] text-center mb-1" style={{ color: 'var(--ink3)' }}>Logo</p>
+                <SinglePhotoUpload url={brand.logo_url} onChange={v => update('logo_url', v)} autoCleanBackground removeLabel="Togli il logo" />
               </div>
               <div className="flex-1 min-w-0 space-y-4">
                 <EditableField label="Nome Business" htmlFor={`${idCampo}-nome`}>
@@ -478,6 +574,27 @@ const BrandPage = () => {
                     analyzingId={analyzingSiteId}
                     refreshKey={refreshKey}
                   />
+                )}
+                {domandaSito && (
+                  <div className="rounded-xl p-3 space-y-2" role="alert" data-testid="domanda-sito"
+                    style={{ backgroundColor: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.45)' }}>
+                    <p className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
+                      Il sito principale ora è {domandaSito.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}. Nel Brand Kit ci sono ancora il logo e i testi {domandaSito.prima ? `di ${domandaSito.prima.replace(/^https?:\/\//, '').replace(/\/$/, '')}` : 'di prima'}. Li tieni?
+                    </p>
+                    <p className="text-[11px]" style={{ color: 'var(--ink2)' }}>
+                      Se li togli si svuotano logo, nome, descrizione, mission, identità, servizi, target, vantaggi, temi, call to action, categorie, città e fatti dello studio. Colori, caratteri, foto e preferenze restano. Niente è salvato finché non premi «Salva modifiche».
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={togliDatiDelSito}
+                        className="text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ backgroundColor: 'transparent', color: '#b45309', border: '1px solid #b45309', cursor: 'pointer' }}>
+                        Togli logo e testi
+                      </button>
+                      <button type="button" onClick={() => setDomandaSito(null)}
+                        className="text-[11px] font-bold px-3 py-1.5 rounded-lg" style={{ backgroundColor: 'transparent', color: 'var(--ink2)', border: '1px solid var(--line)', cursor: 'pointer' }}>
+                        Tieni logo e testi
+                      </button>
+                    </div>
+                  </div>
                 )}
 
                 <EditableField label="Descrizione" htmlFor={`${idCampo}-descrizione`} avviso={gialleDi('descrizione').length > 0}>
@@ -651,11 +768,16 @@ const BrandPage = () => {
               <h2 className="text-lg font-black" style={{ color: 'var(--ink)' }}>Posizionamento e Identità</h2>
               <Pencil className="h-3.5 w-3.5" style={{ color: 'var(--ink3)' }} aria-hidden="true" />
             </div>
-            <EditableField label="Identità Core" htmlFor={`${idCampo}-identita`} avviso={gialleDi(brand.identita_core ? 'identita_core' : 'mission').length > 0}>
-              <Textarea id={`${idCampo}-identita`} value={brand.identita_core || brand.mission} onChange={e => update('identita_core', e.target.value)} rows={4} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} placeholder="Descrivi cosa rende unico il tuo studio..." />
+            {/* Revisione v6: la Mission ha il suo campo. Prima «Identità Core» mostrava
+                la Mission quando era vuoto, e svuotarlo non la toglieva mai. */}
+            <EditableField label="Mission" htmlFor={`${idCampo}-mission`} avviso={gialleDi('mission').length > 0}>
+              <Textarea id={`${idCampo}-mission`} value={brand.mission} onChange={e => update('mission', e.target.value)} rows={3} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} placeholder="Perché lo studio fa questo lavoro, in una o due frasi." />
             </EditableField>
-            <EditableField label="Servizi offerti" htmlFor={`${idCampo}-servizi`}>
-              <TagInput id={`${idCampo}-servizi`} nome="Servizi offerti" tags={brand.servizi} onChange={v => update('servizi', v)} placeholder="Aggiungi servizio" />
+            <EditableField label="Identità Core" htmlFor={`${idCampo}-identita`} avviso={gialleDi('identita_core').length > 0}>
+              <Textarea id={`${idCampo}-identita`} value={brand.identita_core} onChange={e => update('identita_core', e.target.value)} rows={4} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} placeholder="Descrivi cosa rende unico il tuo studio..." />
+            </EditableField>
+            <EditableField label="Servizi offerti" htmlFor={`${idCampo}-servizi`} avviso={gialleDi('servizi').length > 0}>
+              <TagInput id={`${idCampo}-servizi`} nome="Servizi offerti" gialle={frasiGialle('servizi')} tags={brand.servizi} onChange={v => update('servizi', v)} placeholder="Aggiungi servizio" />
             </EditableField>
             <EditableField label="Target (pazienti / clienti)" htmlFor={`${idCampo}-target`}>
               <Input id={`${idCampo}-target`} value={brand.target_pazienti} onChange={e => update('target_pazienti', e.target.value)} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
@@ -875,7 +997,7 @@ const BrandPage = () => {
 
       {/* Risultato della rianalisi di un sito: confronto campo per campo */}
       <SiteAnalysisDialog
-        result={siteResult}
+        result={domandaSito ? null : siteResult}
         current={brand}
         onCancel={() => { setSiteResult(null); setAnalyzedSite(null); }}
         onApply={applyAnalysis}

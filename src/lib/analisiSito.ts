@@ -1,0 +1,208 @@
+// Cosa porta nel Brand Kit l'analisi di un sito (note revisione v6, 03/12/2026).
+//
+// «Lascia fuori cose che sul sito ci sono: la città, indirizzo, telefono,
+// WhatsApp e orari», «la persona resta "Io"», «l'anteprima della finestra
+// tronca con i puntini», e dal sito passavano promesse e vanti senza essere
+// segnati. Qui, senza rete:
+// - il risultato dell'analisi con contatti, fatti dello studio e persona letti
+//   dal sito, e le regole del Kit passate su ogni voce prima di mostrarla;
+// - le voci della finestra di confronto (valore di adesso e valore del sito,
+//   interi) con le note gialle;
+// - le modifiche da portare nel modulo per le voci spuntate.
+import { kitSenzaPromesse, frasiDaRiscrivere, CAMPI_TESTO, CAMPI_LISTA, ETICHETTE_CAMPI, type CampoKit, type FraseRiscritta } from '@/lib/brand/kitPulito';
+import { contattiDalSito, fattiDalSito, unisciFatti, personaDalTesto, alPlurale, testoDelSito, type ContattiSito, type DatiGrezziSito } from '@/lib/brand/datiDelSito';
+import { siteGroundedColors } from '@/lib/siteColors';
+import type { BrandProfile } from '@/types/brand';
+
+export interface PersonaProposta {
+  valore: 'io' | 'noi';
+  /** Perché: le parole del sito, o «dall'analisi del sito». */
+  motivo: string;
+}
+
+export interface SiteAnalysis {
+  url: string;
+  /** Il profilo letto dal sito: liste già senza promesse, testi come li scrive il sito. */
+  profile: Record<string, any>;
+  /** Colori trovati nel sito, dal più caratterizzante. */
+  siteColors: string[];
+  contatti: ContattiSito;
+  /** «Fatti dello studio» scritti con quello che il sito dichiara. */
+  fatti: string;
+  persona: PersonaProposta | null;
+  /** Note gialle per voce: frasi riscritte (liste) o da riscrivere nel Kit (testi). */
+  note: Partial<Record<ChiaveVoce, string[]>>;
+  /** Testi con frasi da riscrivere: se si portano nel Kit compare il riquadro giallo. */
+  testiDaRiscrivere: CampoKit[];
+}
+
+export type ChiaveVoce = 'logo' | 'colori' | 'nome_business' | 'persona' | 'citta' | 'fatti_studio' | 'descrizione'
+  | 'servizi' | 'target_pazienti' | 'vantaggi_competitivi' | 'mission' | 'temi_chiave' | 'cta_suggerite' | 'categorie';
+
+export const VOCI: Array<{ chiave: ChiaveVoce; etichetta: string }> = [
+  { chiave: 'logo', etichetta: 'Logo' },
+  { chiave: 'colori', etichetta: 'Colori' },
+  { chiave: 'nome_business', etichetta: 'Nome' },
+  { chiave: 'persona', etichetta: 'Persona di scrittura' },
+  { chiave: 'citta', etichetta: 'Città' },
+  { chiave: 'fatti_studio', etichetta: 'Fatti dello studio' },
+  { chiave: 'descrizione', etichetta: 'Descrizione' },
+  { chiave: 'servizi', etichetta: 'Servizi' },
+  { chiave: 'target_pazienti', etichetta: 'Target' },
+  { chiave: 'vantaggi_competitivi', etichetta: 'Vantaggi competitivi' },
+  { chiave: 'mission', etichetta: 'Mission' },
+  { chiave: 'temi_chiave', etichetta: 'Temi chiave' },
+  { chiave: 'cta_suggerite', etichetta: 'Call to action' },
+  { chiave: 'categorie', etichetta: 'Categorie' },
+];
+
+export const ETICHETTA_PERSONA: Record<'io' | 'noi', string> = { io: 'Io (singolare)', noi: 'Noi (plurale)' };
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const vuoto = (v: unknown) => v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === '');
+const lista = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x ?? '').trim()).filter(Boolean) : []);
+
+/**
+ * Il risultato dell'analisi pronto per la finestra e per l'onboarding.
+ * `testiDalSito`: i testi originali del sito, se la funzione di analisi li
+ * manda (dalla revisione v6); con quella vecchia valgono quelli del profilo.
+ */
+export function risultatoAnalisi(a: {
+  url: string;
+  scrape: DatiGrezziSito & { logoUrl?: unknown; cssColors?: unknown };
+  brandProfile: Record<string, any>;
+  testiDalSito?: Partial<Record<string, unknown>> | null;
+  /** Le frasi che la funzione di analisi ha già riscritto (dalla revisione v6). */
+  riscritte?: FraseRiscritta[] | null;
+}): SiteAnalysis {
+  const grezzo: Record<string, any> = { ...a.brandProfile };
+  for (const campo of CAMPI_TESTO) {
+    const originale = a.testiDalSito?.[campo];
+    if (typeof originale === 'string' && originale.trim()) grezzo[campo] = originale;
+  }
+
+  // Persona: prima come parla il sito, poi la proposta del modello.
+  const daTesto = personaDalTesto(testoDelSito(a.scrape));
+  const delModello = grezzo.persona_scrittura === 'io' || grezzo.persona_scrittura === 'noi' ? grezzo.persona_scrittura : null;
+  const valore = daTesto.persona ?? delModello;
+  const persona: PersonaProposta | null = valore
+    ? {
+      valore,
+      motivo: daTesto.persona
+        ? `Il sito scrive ${daTesto.indizi.map((i) => (/professionisti con nome$/.test(i) ? i : `«${i}»`)).join(', ')}.`
+        : 'Proposta dall\'analisi del sito.',
+    }
+    : null;
+  if (persona) grezzo.persona_scrittura = persona.valore;
+
+  const sanitario = String(grezzo.professione || '') !== 'altro';
+  const note: Partial<Record<ChiaveVoce, string[]>> = {};
+  const aggiungi = (k: ChiaveVoce, n: string) => { (note[k] ||= []).push(n); };
+
+  // Liste: riscritte qui (servizi, vantaggi, temi, CTA), con la nota di cosa è cambiato.
+  const soloListe = Object.fromEntries(CAMPI_LISTA.map((c) => [c, lista(grezzo[c])]));
+  const pulite = kitSenzaPromesse({ ...soloListe, persona_scrittura: grezzo.persona_scrittura }, { sanitario, persona: grezzo.persona_scrittura });
+  for (const c of CAMPI_LISTA) grezzo[c] = (pulite.profilo as Record<string, unknown>)[c];
+  const giaRiscritte = (Array.isArray(a.riscritte) ? a.riscritte : []).filter((r) => CAMPI_LISTA.includes(r?.campo));
+  for (const r of [...giaRiscritte, ...pulite.riscritte]) {
+    aggiungi(r.campo as ChiaveVoce, r.proposta
+      ? `Sul sito: «${r.frase}». Riscritta: «${r.proposta}», perché ${r.motivi[0] || 'prometteva un risultato'}.`
+      : `Sul sito: «${r.frase}». Tolta, perché ${r.motivi[0] || 'prometteva un risultato'}.`);
+  }
+  // CTA con la persona proposta: «Chiamaci» per «Noi», «Chiamami» per «Io» (al singolare ci pensa già kitSenzaPromesse).
+  if (grezzo.persona_scrittura === 'noi') grezzo.cta_suggerite = lista(grezzo.cta_suggerite).map((c) => alPlurale(c));
+
+  // Testi: la frase resta quella del sito e si segna; nel Kit la riscrive il modello, intera.
+  const testiDaRiscrivere: CampoKit[] = [];
+  for (const v of frasiDaRiscrivere(Object.fromEntries(CAMPI_TESTO.map((c) => [c, grezzo[c]])), { sanitario })) {
+    if (!testiDaRiscrivere.includes(v.campo)) testiDaRiscrivere.push(v.campo);
+    aggiungi(v.campo as ChiaveVoce, `Da riscrivere: «${v.frase}» (${v.motivi[0]}). Se la porti nel Brand Kit, te la riscrivo nel riquadro giallo.`);
+  }
+
+  // Contatti e fatti dello studio.
+  const contatti = contattiDalSito(a.scrape, {
+    citta: grezzo.citta, indirizzo: grezzo.indirizzo, telefono: grezzo.telefono, whatsapp: grezzo.whatsapp, orari: grezzo.orari,
+  });
+  grezzo.citta = contatti.citta;
+  const fatti = fattiDalSito(contatti);
+
+  // Colori ancorati al sito; logo dal profilo o, se manca, dalla lettura del sito.
+  const siteColors = lista(a.scrape?.cssColors);
+  Object.assign(grezzo, siteGroundedColors(grezzo, siteColors, { primario: '', secondario: '', terziario: '' }));
+  if (!grezzo.logo_url && typeof a.scrape?.logoUrl === 'string') grezzo.logo_url = a.scrape.logoUrl;
+
+  return { url: a.url, profile: grezzo, siteColors, contatti, fatti, persona, note, testiDaRiscrivere };
+}
+
+export interface VoceConfronto {
+  chiave: ChiaveVoce;
+  etichetta: string;
+  /** Valore nel Kit adesso (colori: tre hex; logo: url; persona: etichetta). */
+  ora: string | string[];
+  /** Valore che arriva dal sito, intero. */
+  dalSito: string | string[];
+  note: string[];
+}
+
+function valoreDalSito(r: SiteAnalysis, current: BrandProfile, k: ChiaveVoce): string | string[] {
+  const p = r.profile;
+  switch (k) {
+    case 'logo': return String(p.logo_url || '');
+    case 'colori': return [p.colore_primario, p.colore_secondario, p.colore_terziario].map((c) => String(c || ''));
+    case 'persona': return r.persona ? r.persona.valore : '';
+    case 'fatti_studio': return r.fatti ? unisciFatti(current.fatti_studio, r.fatti) : '';
+    default: return Array.isArray(p[k]) ? lista(p[k]) : String(p[k] ?? '').trim();
+  }
+}
+
+function valoreOra(current: BrandProfile, k: ChiaveVoce): string | string[] {
+  switch (k) {
+    case 'logo': return current.logo_url || '';
+    case 'colori': return [current.colore_primario, current.colore_secondario, current.colore_terziario];
+    case 'persona': return current.persona_scrittura || '';
+    default: {
+      const v = (current as unknown as Record<string, unknown>)[k];
+      return Array.isArray(v) ? lista(v) : String(v ?? '').trim();
+    }
+  }
+}
+
+/** Le voci da proporre: c'è un valore dal sito ed è diverso da quello di adesso. */
+export function vociDelConfronto(r: SiteAnalysis | null, current: BrandProfile): VoceConfronto[] {
+  if (!r) return [];
+  const out: VoceConfronto[] = [];
+  for (const { chiave, etichetta } of VOCI) {
+    const dalSito = valoreDalSito(r, current, chiave);
+    const ora = valoreOra(current, chiave);
+    if (chiave === 'colori') {
+      if (!(dalSito as string[]).some((c) => HEX.test(c))) continue;
+    } else if (vuoto(dalSito)) continue;
+    if (JSON.stringify(dalSito) === JSON.stringify(ora)) continue;
+    const note = [...(r.note[chiave] || [])];
+    if (chiave === 'persona' && r.persona) note.unshift(r.persona.motivo);
+    if (chiave === 'fatti_studio' && !vuoto(current.fatti_studio)) note.unshift('Quello che hai già scritto resta: aggiungo solo le righe nuove.');
+    out.push({ chiave, etichetta, ora, dalSito, note });
+  }
+  return out;
+}
+
+/** Le modifiche da portare nel modulo per le voci spuntate. */
+export function modificheDalleVoci(r: SiteAnalysis, current: BrandProfile, scelte: ChiaveVoce[]): Partial<BrandProfile> {
+  const p = r.profile;
+  const patch: Record<string, unknown> = {};
+  for (const k of scelte) {
+    if (k === 'colori') {
+      if (HEX.test(p.colore_primario || '')) patch.colore_primario = p.colore_primario;
+      if (HEX.test(p.colore_secondario || '')) patch.colore_secondario = p.colore_secondario;
+      if (HEX.test(p.colore_terziario || '')) patch.colore_terziario = p.colore_terziario;
+    } else if (k === 'logo') patch.logo_url = String(p.logo_url || '');
+    else if (k === 'persona') { if (r.persona) patch.persona_scrittura = r.persona.valore; }
+    else patch[k] = valoreDalSito(r, current, k);
+  }
+  return patch as Partial<BrandProfile>;
+}
+
+/** Le voci di testo scelte che hanno frasi da riscrivere (per l'avviso dopo l'importazione). */
+export function testiScelteDaRiscrivere(r: SiteAnalysis, scelte: ChiaveVoce[]): string[] {
+  return r.testiDaRiscrivere.filter((c) => scelte.includes(c as ChiaveVoce)).map((c) => ETICHETTE_CAMPI[c]);
+}

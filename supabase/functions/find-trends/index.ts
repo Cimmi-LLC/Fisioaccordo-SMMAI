@@ -178,7 +178,7 @@ Rispondi SOLO con JSON valido:
         suggested_format: String(t.suggested_format ?? ""),
         // Niente numeri senza fonte (revisione 03/11): 0 tiene compatibile la colonna trend_score.
         trend_score: 0,
-        esempi: esempiPerTema(topic, video, 2),
+        esempi: esempiPerTema(topic, video, 2, typeof niche === "string" ? niche : ""),
       };
     });
 

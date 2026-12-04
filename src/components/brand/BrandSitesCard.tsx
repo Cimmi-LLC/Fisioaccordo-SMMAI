@@ -1,6 +1,10 @@
 // Siti collegati al brand: aggiungi, rendi principale, apri, rianalizza, rinomina, rimuovi.
 // Sono collegamenti: ogni azione e salvata subito. I dati che la rianalisi
 // propone invece passano dal modulo e si salvano solo con "Salva modifiche".
+// Revisione v6 (03/12/2026): «Collega» non analizzava, bisognava premere
+// «Rianalizza» su un sito mai analizzato. Ora l'analisi parte da sola appena
+// il sito è collegato; il pulsante dice «Analizza» finché non è mai stato
+// analizzato e «Rianalizza» dopo.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Globe, Plus, Star, RefreshCw, Trash2, ExternalLink, Loader2, Pencil, Check, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -13,7 +17,7 @@ interface Props {
   brandId: string;
   userId: string;
   /** Avvisa la pagina quando cambia il sito principale (per tenere allineato il modulo). */
-  onPrimaryChange: (url: string | null) => void;
+  onPrimaryChange: (url: string | null, site: BrandSite | null) => void;
   /** Avvia la rianalisi di un sito. */
   onAnalyze: (site: BrandSite) => void;
   /** Id del sito in analisi, se c'e. */
@@ -62,8 +66,10 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
       const site = await addSite(brandId, userId, newUrl, newLabel);
       setNewUrl(''); setNewLabel('');
       await load();
-      if (site.is_primary) onPrimaryChange(site.url);
-      toast({ title: 'Sito collegato', description: site.is_primary ? 'È il sito principale del brand.' : 'Puoi analizzarlo o renderlo principale.' });
+      if (site.is_primary) onPrimaryChange(site.url, site);
+      toast({ title: 'Sito collegato', description: `${site.is_primary ? 'È il sito principale del brand. ' : ''}Lo sto leggendo: tra poco ti mostro cosa ho trovato.` });
+      // L'analisi parte da sola: «Collega» non deve chiedere un secondo clic.
+      if (!analyzingId) onAnalyze(site);
     } catch (e: any) {
       toast({ title: 'Sito non aggiunto', description: messaggioErrore(e), variant: 'destructive' });
     } finally { setAdding(false); }
@@ -115,7 +121,7 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
                     {s.url} <ExternalLink className="h-3 w-3 flex-shrink-0" />
                   </a>
                   <div className="text-[10px] mt-1 flex items-center gap-2 flex-wrap" style={{ color: 'var(--ink3)' }}>
-                    {s.last_analyzed_at ? <>Analizzato il {fmtDate(s.last_analyzed_at)}</> : <>Mai analizzato da qui</>}
+                    {s.last_analyzed_at ? <>Analizzato il {fmtDate(s.last_analyzed_at)}</> : <>Non ancora analizzato</>}
                     {s.last_colors?.length > 0 && (
                       <span className="inline-flex gap-1">
                         {s.last_colors.slice(0, 5).map((c) => <span key={c} title={c} style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: c, border: '1px solid var(--line)', display: 'inline-block' }} />)}
@@ -129,11 +135,11 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
                   className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg disabled:opacity-50"
                   style={{ backgroundColor: 'var(--viola)', color: '#fff', border: 'none', cursor: 'pointer' }}>
                   {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                  {analyzing ? 'Leggo il sito… (fino a un minuto)' : 'Rianalizza'}
+                  {analyzing ? 'Leggo il sito… (fino a un minuto)' : s.last_analyzed_at ? 'Rianalizza' : 'Analizza'}
                 </button>
                 {!s.is_primary && (
                   <button type="button" disabled={busy}
-                    onClick={() => run(s.id, async () => { const url = await setPrimary(brandId, s.id); await load(); onPrimaryChange(url); toast({ title: 'Sito principale cambiato', description: url }); })}
+                    onClick={() => run(s.id, async () => { const url = await setPrimary(brandId, s.id); await load(); onPrimaryChange(url, s); toast({ title: 'Sito principale cambiato', description: url }); })}
                     className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg disabled:opacity-50"
                     style={{ backgroundColor: 'transparent', color: 'var(--viola)', border: '1px solid var(--viola)', cursor: 'pointer' }}>
                     {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Star className="h-3.5 w-3.5" />} Rendi principale
@@ -145,7 +151,7 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
                       ? `Scollegare ${s.url}? Il prossimo sito della lista diventerà il principale. I dati del Brand Kit non vengono toccati.`
                       : `Scollegare ${s.url}? I dati del Brand Kit non vengono toccati.`;
                     if (!window.confirm(msg)) return;
-                    run(s.id, async () => { const next = await removeSite(brandId, s.id); await load(); onPrimaryChange(next); toast({ title: 'Sito scollegato' }); });
+                    run(s.id, async () => { const next = await removeSite(brandId, s.id); await load(); onPrimaryChange(next, sites.find((x) => x.id !== s.id && x.url === next) ?? null); toast({ title: 'Sito scollegato' }); });
                   }}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg disabled:opacity-50"
                   style={{ backgroundColor: 'transparent', color: '#dc2626', border: '1px solid rgba(220,38,38,0.3)', cursor: 'pointer' }}>

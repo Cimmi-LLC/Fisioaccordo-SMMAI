@@ -17,6 +17,7 @@ import { Loader2, Globe, Instagram, X, Plus, CheckCircle2 } from 'lucide-react';
 import { BrandProfile, EMPTY_BRAND, TONO_OPTIONS, PERSONA_OPTIONS, categorieOptionsFor } from '@/types/brand';
 import { detectProfession, isProfessionId } from '@/lib/brand/profession';
 import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
+import { risultatoAnalisi, ETICHETTA_PERSONA } from '@/lib/analisiSito';
 import logo from '@/assets/logo-fisioaccordo.png';
 import SinglePhotoUpload from '@/components/brand/SinglePhotoUpload';
 import ProfessionSelect from '@/components/brand/ProfessionSelect';
@@ -132,10 +133,31 @@ const Onboarding = () => {
   const [loadingMsgIndex, setLoadingMsgIndex] = useState(0);
   const [brand, setBrand] = useState<BrandProfile>({ ...EMPTY_BRAND });
   const [saving, setSaving] = useState(false);
+  // Revisione v6: cosa ho cambiato dal sito (frasi riscritte) e perché la persona è quella.
+  const [noteAnalisi, setNoteAnalisi] = useState<string[]>([]);
+  const [motivoPersona, setMotivoPersona] = useState('');
 
   // ?new=1 → adding a secondary brand (skip "already has brand" redirect)
   const isNewBrandMode = typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).get('new') === '1';
+
+  // Revisione v6 (03/12/2026): la bozza del «nuovo brand» era una sola per
+  // tutti i brand nuovi. Un secondo brand lasciato a metà tornava fuori col
+  // terzo, con logo e testi dell'altro studio. Ora ogni brand nuovo ha la sua
+  // bozza, legata a questa pagina (?bozza=… nell'indirizzo, così si ritrova
+  // anche ricaricando).
+  const [bozzaId] = useState(() => {
+    if (!isNewBrandMode || typeof window === 'undefined') return '';
+    const b = new URLSearchParams(window.location.search).get('bozza') || '';
+    return /^[a-z0-9]{6,24}$/i.test(b) ? b : Math.random().toString(36).slice(2, 12);
+  });
+  useEffect(() => {
+    if (!bozzaId || typeof window === 'undefined') return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('bozza') === bozzaId) return;
+    p.set('bozza', bozzaId);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${p.toString()}`);
+  }, [bozzaId]);
 
   // Auth guard
   useEffect(() => {
@@ -165,13 +187,27 @@ const Onboarding = () => {
   // Bozza dell'onboarding: il profilo analizzato (un minuto di attesa) viveva
   // solo in memoria. Con Indietro, ricarica o scheda chiusa si perdeva tutto e
   // bisognava rifare l'analisi. Ora resta salvato sul dispositivo per 7 giorni.
-  const draftKey = user ? `fisioaccordo:onboarding_draft:${user.id}${isNewBrandMode ? ':new' : ''}` : null;
+  const draftKey = user ? `fisioaccordo:onboarding_draft:${user.id}${isNewBrandMode ? `:new:${bozzaId}` : ''}` : null;
   const clearDraft = () => { try { if (draftKey) localStorage.removeItem(draftKey); } catch { /* ignore */ } };
   const [draftChecked, setDraftChecked] = useState(false);
   useEffect(() => {
     if (!draftKey || draftChecked) return;
     setDraftChecked(true);
     try {
+      // La bozza condivisa di prima (…:new) è quella che passava logo e testi
+      // da un brand all'altro: si toglie. Via anche le bozze scadute.
+      if (user && isNewBrandMode) {
+        const base = `fisioaccordo:onboarding_draft:${user.id}:new`;
+        localStorage.removeItem(base);
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (!k || !k.startsWith(`${base}:`) || k === draftKey) continue;
+          try {
+            const vecchia = JSON.parse(localStorage.getItem(k) || '{}') as { savedAt?: number };
+            if (Date.now() - (vecchia.savedAt || 0) > 7 * 86400000) localStorage.removeItem(k);
+          } catch { localStorage.removeItem(k); }
+        }
+      }
       const raw = localStorage.getItem(draftKey);
       if (!raw) return;
       const d = JSON.parse(raw) as { brand: BrandProfile; url: string; savedAt: number };
@@ -296,16 +332,37 @@ const Onboarding = () => {
         description: 'Abbiamo trovato poche informazioni. Completa i campi manualmente.',
       });
       setBrand({ ...EMPTY_BRAND, website_url: websiteUrl, logo_url: (daInstagram && logoDataUrl) || '' });
+      setNoteAnalisi([]);
+      setMotivoPersona('');
       setStep(2);
       return;
     }
 
     // Success — populate brand (preserve EMPTY_BRAND defaults for unset fields)
+    // Revisione v6: città, indirizzo, telefono, WhatsApp e orari letti dal
+    // sito (anche nelle pagine dei servizi), «Fatti dello studio» già scritti,
+    // persona presa da come parla il sito.
+    const analisi = risultatoAnalisi({
+      url: websiteUrl,
+      scrape: scrapedForAi,
+      brandProfile: analyzeData.brandProfile,
+      testiDalSito: analyzeData.testiDalSito,
+      riscritte: analyzeData.riscritte,
+    });
     // Promesse e promozioni del sito riscritte o tolte anche qui, nel caso la
-    // funzione di analisi non sia ancora quella aggiornata (kitPulito.ts).
-    const profile = kitSenzaPromesse(analyzeData.brandProfile, {
+    // funzione di analisi non sia ancora quella aggiornata (kitPulito.ts). Qui
+    // non c'è il riquadro giallo del Kit: anche i testi si riscrivono subito,
+    // e si dice quali frasi.
+    const pulito = kitSenzaPromesse(analisi.profile, {
       sanitario: String(analyzeData.brandProfile?.professione || '') !== 'altro',
-    }).profilo as Record<string, any>;
+      persona: analisi.profile.persona_scrittura,
+    });
+    const profile = pulito.profilo as Record<string, any>;
+    setNoteAnalisi([
+      ...Object.values(analisi.note).flat().filter((n): n is string => !!n && !n.startsWith('Da riscrivere')),
+      ...pulito.riscritte.map((r) => (r.proposta ? `Sul sito: «${r.frase}». Riscritta: «${r.proposta}».` : `Sul sito: «${r.frase}». Tolta, perché prometteva un risultato.`)),
+    ]);
+    setMotivoPersona(analisi.persona ? `${ETICHETTA_PERSONA[analisi.persona.valore]}: ${analisi.persona.motivo}` : '');
     // Process logo: if it has a white background, strip it and re-upload as PNG
     // Da Instagram il logo e la foto profilo (data URL: i link del CDN scadono).
     let processedLogo = daInstagram ? (logoDataUrl || '') : (profile.logo_url || '');
@@ -329,8 +386,10 @@ const Onboarding = () => {
           temi_chiave: profile.temi_chiave,
           website_url: websiteUrl,
         })?.id ?? null);
-    setBrand(prev => ({
-      ...prev,
+    // Si parte sempre dal modulo vuoto: un brand nuovo non eredita niente da
+    // un'analisi di prima (revisione v6: città, identità e fatti restavano).
+    setBrand({
+      ...EMPTY_BRAND,
       nome_business: profile.nome_business || '',
       professione: analyzedProfession,
       professione_custom: analyzedProfession === 'altro' ? (profile.professione_label || '') : '',
@@ -343,7 +402,9 @@ const Onboarding = () => {
       mission: profile.mission || '',
       temi_chiave: profile.temi_chiave || [],
       cta_suggerite: profile.cta_suggerite || [],
-      persona_scrittura: profile.persona_scrittura || 'noi',
+      persona_scrittura: profile.persona_scrittura === 'io' ? 'io' : 'noi',
+      citta: analisi.contatti.citta || '',
+      fatti_studio: analisi.fatti || '',
       // Solo colori realmente presenti sul sito (niente colori inventati o di WordPress).
       // Da Instagram: i colori ricorrenti nelle immagini del profilo.
       ...siteGroundedColors(profile, (scrapeData.cssColors || []) as string[], {
@@ -354,7 +415,7 @@ const Onboarding = () => {
       logo_url: processedLogo,
       website_url: websiteUrl,
       raw_analysis: profile,
-    }));
+    });
     setStep(2);
   };
 
@@ -370,7 +431,7 @@ const Onboarding = () => {
     setStep(3);
 
     try {
-      const { data: inserted, error } = await supabase.from('brands').insert({
+      const riga: Record<string, unknown> = {
         user_id: user.id,
         website_url: brand.website_url || null,
         nome_business: brand.nome_business,
@@ -394,8 +455,17 @@ const Onboarding = () => {
         font_intestazioni: brand.font_intestazioni,
         font_body: brand.font_body,
         logo_url: brand.logo_url || '',
+        fatti_studio: brand.fatti_studio || '',
         raw_analysis: brand.raw_analysis || {},
-      } as any).select().single();
+      };
+      // «Fatti dello studio» è una colonna nuova (migrazione 20261201120000):
+      // finché non c'è nel database si salva il resto, come nel Brand Kit.
+      const inserisci = () => (supabase as any).from('brands').insert(riga).select().single() as Promise<{ data: { id?: string } | null; error: { message?: string } | null }>;
+      let { data: inserted, error } = await inserisci();
+      if (error && /fatti_studio/.test(String(error.message || ''))) {
+        delete riga.fatti_studio;
+        ({ data: inserted, error } = await inserisci());
+      }
 
       if (error) throw error;
 
@@ -694,12 +764,23 @@ const Onboarding = () => {
                   Abbiamo analizzato il tuo sito e trovato queste informazioni. Puoi modificare qualsiasi campo.
                 </p>
                 <button
-                  onClick={() => { clearDraft(); setBrand(EMPTY_BRAND); setStep(0); }}
+                  onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setStep(0); }}
                   className="text-[11px] font-bold flex-shrink-0"
                   style={{ color: 'var(--viola)', background: 'transparent', border: '1px solid var(--viola)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer' }}
                 >
                   Rianalizza un altro sito
                 </button>
+              </div>
+            )}
+
+            {noteAnalisi.length > 0 && (
+              <div className="rounded-xl p-3 mb-6 space-y-1" data-testid="note-analisi" style={{ backgroundColor: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.4)' }}>
+                <p className="text-[12px] font-semibold" style={{ color: 'var(--ink)' }}>
+                  Ho riscritto alcune frasi del sito: promettevano un risultato o un vanto che il paziente non può controllare.
+                </p>
+                <ul className="text-[11px] list-disc pl-4 space-y-0.5" style={{ color: '#92400e' }}>
+                  {noteAnalisi.map((n, i) => <li key={i}>{n}</li>)}
+                </ul>
               </div>
             )}
 
@@ -715,8 +796,9 @@ const Onboarding = () => {
                 <div className="flex items-center gap-3">
                   <SinglePhotoUpload
                     url={brand.logo_url}
-                    onChange={v => setBrand({ ...brand, logo_url: v })}
+                    onChange={v => setBrand(prev => ({ ...prev, logo_url: v }))}
                     autoCleanBackground
+                    removeLabel="Togli il logo"
                   />
                   <p className="text-[11px] flex-1" style={{ color: 'var(--ink3)' }}>
                     {brand.logo_url
@@ -861,7 +943,40 @@ const Onboarding = () => {
                       {PERSONA_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
                     </SelectContent>
                   </Select>
+                  {motivoPersona && <p className="text-[10px] mt-1" style={{ color: 'var(--ink3)' }} data-testid="motivo-persona">Proposta: {motivoPersona}</p>}
                 </div>
+              </div>
+
+              {/* Città e fatti dello studio, letti dal sito (revisione v6) */}
+              <div>
+                <label htmlFor="onb-citta" className="block text-[10px] font-black uppercase mb-1.5" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
+                  Città / Località
+                </label>
+                <Input
+                  id="onb-citta"
+                  value={brand.citta || ''}
+                  onChange={e => setBrand({ ...brand, citta: e.target.value })}
+                  placeholder="Es. la città dello studio"
+                  className="text-sm"
+                  style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}
+                />
+              </div>
+              <div>
+                <label htmlFor="onb-fatti" className="block text-[10px] font-black uppercase mb-1.5" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
+                  Fatti dello studio
+                </label>
+                <p className="text-[11px] mb-1.5" style={{ color: 'var(--ink3)' }}>
+                  Le cose vere dello studio: dove si trova, come si prenota, orari. Sono gli unici dati sullo studio che i post possono citare.
+                </p>
+                <Textarea
+                  id="onb-fatti"
+                  value={brand.fatti_studio || ''}
+                  onChange={e => setBrand({ ...brand, fatti_studio: e.target.value })}
+                  placeholder="Es. Si prenota al telefono o su WhatsApp. Aperti dal lunedì al venerdì, 8-20."
+                  rows={3}
+                  className="text-sm"
+                  style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}
+                />
               </div>
 
               {/* Vantaggi */}
@@ -907,7 +1022,7 @@ const Onboarding = () => {
             {/* Actions */}
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() => { clearDraft(); setStep(0); }}
+                onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setStep(0); }}
                 className="flex-shrink-0 text-[12px] font-semibold py-3 px-5 rounded-xl"
                 style={{ border: '1px solid var(--line)', color: 'var(--ink3)', background: 'transparent', cursor: 'pointer' }}
               >

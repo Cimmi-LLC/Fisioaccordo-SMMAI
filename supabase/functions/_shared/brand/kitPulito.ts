@@ -19,15 +19,21 @@
 // (mai il resto di un elenco dopo il pezzo tolto); nel Kit la frase intera la
 // riscrive il modello e si rilegge qui prima di mostrarla (kitRiscrittura.ts).
 //
+// Revisione v6 (03/12/2026): dall'importazione del sito passavano il vantaggio
+// «recensioni verificate» (sul sito "verificate" non c'era) e la descrizione
+// con «senza dolore». Ora sono gialli anche questi; le regole valgono per ogni
+// voce che arriva dal sito, servizi compresi, e l'analisi dice quali frasi ha
+// riscritto (campo, frase, proposta), così la finestra le mostra voce per voce.
+//
 // File PURO, specchiato in supabase/functions/_shared/brand/kitPulito.ts.
 
 import { claimSanitari } from './metodoCopy.ts';
 import { promozioniSanitarie, alSingolare } from './semaforo.ts';
 
-export type CampoKit = 'descrizione' | 'mission' | 'identita_core' | 'vantaggi_competitivi' | 'cta_suggerite' | 'temi_chiave';
+export type CampoKit = 'descrizione' | 'mission' | 'identita_core' | 'vantaggi_competitivi' | 'cta_suggerite' | 'temi_chiave' | 'servizi';
 
 export const CAMPI_TESTO: CampoKit[] = ['descrizione', 'mission', 'identita_core'];
-export const CAMPI_LISTA: CampoKit[] = ['vantaggi_competitivi', 'cta_suggerite', 'temi_chiave'];
+export const CAMPI_LISTA: CampoKit[] = ['vantaggi_competitivi', 'cta_suggerite', 'temi_chiave', 'servizi'];
 
 export const ETICHETTE_CAMPI: Record<CampoKit, string> = {
   descrizione: 'Descrizione',
@@ -36,6 +42,7 @@ export const ETICHETTE_CAMPI: Record<CampoKit, string> = {
   vantaggi_competitivi: 'Vantaggi competitivi',
   cta_suggerite: 'Call to action',
   temi_chiave: 'Temi chiave',
+  servizi: 'Servizi',
 };
 
 /** CTA di riserva quando tutte quelle del sito erano promesse. */
@@ -49,10 +56,14 @@ const TEMI_ESITI = /\bstori[ae]\s+di\s+successo\b|\bcas[oi]\s+di\s+successo\b|\b
 
 // Vanti che il paziente non può verificare: recensioni «positive» senza un
 // numero e una fonte, pazienti soddisfatti, «il migliore», «leader».
-const VANTI = /\belevat\p{L}*\s+numero\s+di\s+(?:recensioni|pazienti|clienti)(?:\s+(?:positiv|eccellent|ottim|soddisfatt)\p{L}*)?|\b(?:tantissim\p{L}*|moltissim\p{L}*|numeros\p{L}*|centinaia\s+di|migliaia\s+di)\s+(?:recensioni|pazienti|clienti)|\brecensioni\s+(?:tutte\s+|molto\s+)?(?:positiv\p{L}*|eccellent\p{L}*|ottim\p{L}*|entusiast\p{L}*|a\s+(?:5|cinque)\s+stelle)|\b(?:pazienti|clienti)\s+(?:sempre\s+|tutti\s+)?(?:soddisfatt|felic|content|entusiast)\p{L}*|\b(?:il|lo|la|i|gli|le)\s+miglior[ei]?(?![\p{L}])|\bnumero\s+(?:uno|1)(?![\p{L}\p{N}])|\bleader(?![\p{L}])|\beccellenza(?![\p{L}])/iu;
+const VANTI = /\brecensioni\s+(?:tutte\s+)?(?:verificat|certificat|garantit)\p{L}*|\belevat\p{L}*\s+numero\s+di\s+(?:recensioni|pazienti|clienti)(?:\s+(?:positiv|eccellent|ottim|soddisfatt)\p{L}*)?|\b(?:tantissim\p{L}*|moltissim\p{L}*|numeros\p{L}*|centinaia\s+di|migliaia\s+di)\s+(?:recensioni|pazienti|clienti)|\brecensioni\s+(?:tutte\s+|molto\s+)?(?:positiv\p{L}*|eccellent\p{L}*|ottim\p{L}*|entusiast\p{L}*|a\s+(?:5|cinque)\s+stelle)|\b(?:pazienti|clienti)\s+(?:sempre\s+|tutti\s+)?(?:soddisfatt|felic|content|entusiast)\p{L}*|\b(?:il|lo|la|i|gli|le)\s+miglior[ei]?(?![\p{L}])|\bnumero\s+(?:uno|1)(?![\p{L}\p{N}])|\bleader(?![\p{L}])|\beccellenza(?![\p{L}])/iu;
 
 // Efficacia promessa: «perché è efficace», «un trattamento efficace».
 const EFFICACIA = /\befficac\p{L}*|\bfunzion(?:a|ano)\s+davvero(?![\p{L}])/iu;
+
+// Promessa che non farà male (revisione v6): «tornare a muoversi senza dolore»,
+// «trattamenti indolori». Chi legge capisce che il dolore passa.
+const SENZA_DOLORE = /\bsenza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:dolor\p{L}*|male(?![\p{L}])|fastidi\p{L}*|sofferenz\p{L}*)|\bindolor\p{L}*/iu;
 
 // Riscritture fisse che salvano la frase intera invece di tagliarla:
 // «come funziona e perché è efficace per il tuo benessere» → «come funziona e
@@ -65,6 +76,10 @@ const EFFICACIA = /\befficac\p{L}*|\bfunzion(?:a|ano)\s+davvero(?![\p{L}])/iu;
 const SENZA_ARTICOLI = (elenco: string) =>
   elenco.replace(/(^|,\s*|\s+e\s+)(?:il|lo|la|i|gli|le|l['’])\s*/giu, '$1');
 const RICUCITURE: [RegExp, string | ((...m: string[]) => string)][] = [
+  // «Recensioni verificate su Google» → «Recensioni su Google».
+  [/\b(recensioni)\s+(?:tutte\s+)?(?:verificat|certificat|garantit)\p{L}*/giu, '$1'],
+  // «… per tornare a muoverti senza dolore» → «… per tornare a muoverti».
+  [/\s*,?\s+(?:e\s+)?senza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:dolor\p{L}*|male(?![\p{L}])|fastidi\p{L}*|sofferenz\p{L}*)/giu, ''],
   [/\bperch[ée]\s+(?:è|e'|sono)\s+(?:così\s+|davvero\s+|molto\s+|tanto\s+)?efficac\p{L}*(?:\s+(?:per|nel|nella|nei|nelle|contro|sul|sulla|sui)\s+[^,.;:!?]*)?/iu, 'quando si usa'],
   [/\b(?:mirat|finalizzat|orientat|dedicat|volt)[oaie]\s+(?:alla|al|a)\s+(?:(?:risoluzion|guarigion|eliminazion|soluzion|scomparsa|cura)\p{L}*)\s+(?:(?:definitiv|complet|duratur|total|rapid|veloc)\p{L}*\s+)?(?:della|del|dello|dei|degli|delle|di|dall['’]|della?)\s*([^.;:!?]*?)(?=,\s+(?:migliorand|garantend|assicurand|restituend|ridonand)\p{L}*|[.;:!?]|$)/iu,
     (_t: string, elenco: string) => `per chi soffre di ${SENZA_ARTICOLI(elenco.trim())}`],
@@ -88,6 +103,8 @@ export function motiviPromessa(frase: string, campo?: CampoKit): string[] {
   if (vanto) motivi.push(`vanto che il paziente non può verificare («${vanto[0].trim()}»): se è vero, scrivi il numero e dove si legge`);
   const efficacia = t.match(EFFICACIA);
   if (efficacia) motivi.push(`efficacia promessa («${efficacia[0].trim()}»)`);
+  const dolore = t.match(SENZA_DOLORE);
+  if (dolore) motivi.push(`promette che non farà male o che il dolore passa («${dolore[0].trim()}»)`);
   if (campo === 'temi_chiave') {
     const m = t.match(TEMI_ESITI);
     if (m) motivi.push(`porta a raccontare esiti dei pazienti («${m[0].trim()}»)`);
@@ -219,21 +236,32 @@ export function applicaRiscrittura(valore: unknown, voce: FraseDaRiscrivere, nuo
  * con la proposta o si toglie. Le CTA seguono la persona di scrittura.
  * Ritorna anche le frasi cambiate, per il registro.
  */
-export function kitSenzaPromesse<T extends Record<string, unknown>>(profilo: T, opz: { sanitario: boolean; persona?: string }): { profilo: T; cambiate: string[] } {
+export interface FraseRiscritta {
+  campo: CampoKit;
+  /** Le parole del sito. */
+  frase: string;
+  /** Come è entrata nel Kit; vuota = tolta. */
+  proposta: string;
+  motivi: string[];
+}
+
+export function kitSenzaPromesse<T extends Record<string, unknown>>(profilo: T, opz: { sanitario: boolean; persona?: string }): { profilo: T; cambiate: string[]; riscritte: FraseRiscritta[] } {
   const p: Record<string, unknown> = { ...profilo };
   const persona = opz.persona ?? (typeof p.persona_scrittura === 'string' ? p.persona_scrittura : undefined);
   const cambiate: string[] = [];
+  const riscritte: FraseRiscritta[] = [];
   if (opz.sanitario) {
     // Dall'ultima alla prima: gli indici delle liste restano validi.
     const voci = frasiDaRiscrivere(p as Partial<Record<CampoKit, unknown>>, { sanitario: true, persona }).reverse();
     for (const v of voci) {
       p[v.campo] = applicaRiscrittura(p[v.campo], v);
       cambiate.push(`${ETICHETTE_CAMPI[v.campo]}: «${v.frase}»${v.proposta ? ` → «${v.proposta}»` : ' (tolta)'}`);
+      riscritte.push({ campo: v.campo, frase: v.frase, proposta: v.proposta, motivi: v.motivi });
     }
     if (Array.isArray(p.cta_suggerite) && p.cta_suggerite.length === 0) p.cta_suggerite = [...CTA_DI_RISERVA];
   }
   if (persona === 'io' && Array.isArray(p.cta_suggerite)) {
     p.cta_suggerite = (p.cta_suggerite as unknown[]).map((c) => alSingolare(String(c ?? '')));
   }
-  return { profilo: p as T, cambiate: cambiate.reverse() };
+  return { profilo: p as T, cambiate: cambiate.reverse(), riscritte: riscritte.reverse() };
 }

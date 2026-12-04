@@ -8,6 +8,12 @@ interface Props {
   /** When true, attempts to strip white background and re-encode as transparent PNG */
   autoCleanBackground?: boolean;
   size?: number;
+  /**
+   * Testo del pulsante che toglie l'immagine (es. «Togli il logo»). Senza,
+   * l'immagine si può solo sostituire. Revisione v6: col secondo e il terzo
+   * brand il logo dello studio di prima non si poteva togliere.
+   */
+  removeLabel?: string;
 }
 
 /**
@@ -21,6 +27,7 @@ const SinglePhotoUpload: React.FC<Props> = ({
   shape = 'square',
   autoCleanBackground,
   size = 100,
+  removeLabel,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [processing, setProcessing] = useState(false);
@@ -49,7 +56,7 @@ const SinglePhotoUpload: React.FC<Props> = ({
 
   const borderRadius = shape === 'circle' ? '50%' : 12;
 
-  return (
+  const riquadro = (
     <div
       className="relative group cursor-pointer"
       style={{ width: size, height: size }}
@@ -92,6 +99,24 @@ const SinglePhotoUpload: React.FC<Props> = ({
         </div>
       )}
       <input ref={inputRef} type="file" accept="image/*" onChange={handleUpload} className="hidden" aria-label="Carica un'immagine" />
+    </div>
+  );
+
+  if (!removeLabel) return riquadro;
+  return (
+    <div className="flex flex-col items-center gap-1" style={{ width: Math.max(size, 100) }}>
+      {riquadro}
+      {url && !processing && (
+        <button
+          type="button"
+          onClick={() => { if (inputRef.current) inputRef.current.value = ''; onChange(''); }}
+          className="text-[11px] font-semibold px-2 py-1 rounded-lg"
+          style={{ backgroundColor: 'transparent', color: '#b91c1c', border: '1px solid rgba(185,28,28,0.35)', cursor: 'pointer' }}
+          data-testid="togli-immagine"
+        >
+          {removeLabel}
+        </button>
+      )}
     </div>
   );
 };
