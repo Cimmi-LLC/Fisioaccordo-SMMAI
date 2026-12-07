@@ -20,6 +20,8 @@ interface Props {
   onCancel: () => void;
   /** Applica al modulo le voci scelte. */
   onApply: (patch: Partial<BrandProfile>, chosen: string[], chiavi: ChiaveVoce[]) => void;
+  /** Riga in cima, sotto il titolo (es. l'avviso degli studi con più professioni). */
+  avviso?: React.ReactNode;
 }
 
 const Swatches: React.FC<{ colors: string[] }> = ({ colors }) => (
@@ -63,7 +65,7 @@ const ConfrontoVoce: React.FC<{ voce: VoceConfronto }> = ({ voce }) => {
   );
 };
 
-const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onApply }) => {
+const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onApply, avviso }) => {
   const available = useMemo(() => vociDelConfronto(result, current), [result, current]);
 
   const [checked, setChecked] = useState<Partial<Record<ChiaveVoce, boolean>>>({});
@@ -92,6 +94,8 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
             Le promesse e i vanti del sito sono segnati in giallo sotto ogni voce: nelle liste li ho già riscritti, nei testi la frase intera te la riscrivo nel Brand Kit.
           </DialogDescription>
         </DialogHeader>
+
+        {avviso}
 
         {result.siteColors.length === 0 && (
           <p className="text-[11px] p-2 rounded-lg" style={{ backgroundColor: 'rgba(245,158,11,0.1)', color: '#b45309' }}>

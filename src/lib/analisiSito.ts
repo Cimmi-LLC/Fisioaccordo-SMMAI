@@ -30,6 +30,8 @@ export interface SiteAnalysis {
   /** «Fatti dello studio» scritti con quello che il sito dichiara. */
   fatti: string;
   persona: PersonaProposta | null;
+  /** Professionisti con nome trovati sul sito («Dott. …»): serve all'avviso degli studi con più professioni. */
+  professionisti?: number;
   /** Note gialle per voce: frasi riscritte (liste) o da riscrivere nel Kit (testi). */
   note: Partial<Record<ChiaveVoce, string[]>>;
   /** Testi con frasi da riscrivere: se si portano nel Kit compare il riquadro giallo. */
@@ -131,7 +133,7 @@ export function risultatoAnalisi(a: {
   Object.assign(grezzo, siteGroundedColors(grezzo, siteColors, { primario: '', secondario: '', terziario: '' }));
   if (!grezzo.logo_url && typeof a.scrape?.logoUrl === 'string') grezzo.logo_url = a.scrape.logoUrl;
 
-  return { url: a.url, profile: grezzo, siteColors, contatti, fatti, persona, note, testiDaRiscrivere };
+  return { url: a.url, profile: grezzo, siteColors, contatti, fatti, persona, professionisti: daTesto.professionisti, note, testiDaRiscrivere };
 }
 
 export interface VoceConfronto {

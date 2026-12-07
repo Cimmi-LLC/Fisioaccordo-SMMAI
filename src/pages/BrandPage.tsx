@@ -12,6 +12,8 @@ import { snapshotFromDatabase } from '@/services/brandVersions';
 import { pickSnapshot, diffSnapshot, FIELD_LABELS, type BrandSnapshot } from '@/lib/brandSnapshot';
 import BrandSitesCard from '@/components/brand/BrandSitesCard';
 import SiteAnalysisDialog from '@/components/brand/SiteAnalysisDialog';
+import AvvisoPiuProfessioni from '@/components/brand/AvvisoPiuProfessioni';
+import { piuProfessioni } from '@/lib/piuProfessioni';
 import BrandVersionsCard from '@/components/brand/BrandVersionsCard';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -1001,6 +1003,16 @@ const BrandPage = () => {
         current={brand}
         onCancel={() => { setSiteResult(null); setAnalyzedSite(null); }}
         onApply={applyAnalysis}
+        avviso={siteResult && (
+          // Studi con più professioni (note v6, priorità 3): non sono nella
+          // prima consegna, lo si dice qui, una volta.
+          <AvvisoPiuProfessioni
+            esito={piuProfessioni([siteResult.profile, brand], { professionisti: siteResult.professionisti, professione: effectiveProfession })}
+            professione={effectiveProfession}
+            professioneCustom={brand.professione_custom}
+            chiave={brand.id || 'kit'}
+          />
+        )}
       />
 
       {/* Barra di salvataggio fissa in basso, visibile appena c'è una modifica

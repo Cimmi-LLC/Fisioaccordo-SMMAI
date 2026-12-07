@@ -21,6 +21,8 @@ import { risultatoAnalisi, ETICHETTA_PERSONA } from '@/lib/analisiSito';
 import logo from '@/assets/logo-fisioaccordo.png';
 import SinglePhotoUpload from '@/components/brand/SinglePhotoUpload';
 import ProfessionSelect from '@/components/brand/ProfessionSelect';
+import AvvisoPiuProfessioni from '@/components/brand/AvvisoPiuProfessioni';
+import { piuProfessioni, spostaAvvisoChiuso } from '@/lib/piuProfessioni';
 import { messaggioErrore } from '@/lib/errors';
 
 const LOADING_MESSAGES = [
@@ -136,6 +138,9 @@ const Onboarding = () => {
   // Revisione v6: cosa ho cambiato dal sito (frasi riscritte) e perché la persona è quella.
   const [noteAnalisi, setNoteAnalisi] = useState<string[]>([]);
   const [motivoPersona, setMotivoPersona] = useState('');
+  // Professionisti con nome sul sito: con più professioni vicine (fisioterapia e
+  // osteopatia) dicono che lo studio ne ha più d'una (avviso, note v6 priorità 3).
+  const [professionistiSito, setProfessionistiSito] = useState(0);
 
   // ?new=1 → adding a secondary brand (skip "already has brand" redirect)
   const isNewBrandMode = typeof window !== 'undefined'
@@ -188,6 +193,8 @@ const Onboarding = () => {
   // solo in memoria. Con Indietro, ricarica o scheda chiusa si perdeva tutto e
   // bisognava rifare l'analisi. Ora resta salvato sul dispositivo per 7 giorni.
   const draftKey = user ? `fisioaccordo:onboarding_draft:${user.id}${isNewBrandMode ? `:new:${bozzaId}` : ''}` : null;
+  // L'avviso sulle più professioni si chiude per questa bozza (poi passa al brand salvato).
+  const chiaveAvviso = bozzaId ? `bozza:${bozzaId}` : 'primo-brand';
   const clearDraft = () => { try { if (draftKey) localStorage.removeItem(draftKey); } catch { /* ignore */ } };
   const [draftChecked, setDraftChecked] = useState(false);
   useEffect(() => {
@@ -334,6 +341,7 @@ const Onboarding = () => {
       setBrand({ ...EMPTY_BRAND, website_url: websiteUrl, logo_url: (daInstagram && logoDataUrl) || '' });
       setNoteAnalisi([]);
       setMotivoPersona('');
+      setProfessionistiSito(0);
       setStep(2);
       return;
     }
@@ -363,6 +371,7 @@ const Onboarding = () => {
       ...pulito.riscritte.map((r) => (r.proposta ? `Sul sito: «${r.frase}». Riscritta: «${r.proposta}».` : `Sul sito: «${r.frase}». Tolta, perché prometteva un risultato.`)),
     ]);
     setMotivoPersona(analisi.persona ? `${ETICHETTA_PERSONA[analisi.persona.valore]}: ${analisi.persona.motivo}` : '');
+    setProfessionistiSito(analisi.professionisti || 0);
     // Process logo: if it has a white background, strip it and re-upload as PNG
     // Da Instagram il logo e la foto profilo (data URL: i link del CDN scadono).
     let processedLogo = daInstagram ? (logoDataUrl || '') : (profile.logo_url || '');
@@ -468,6 +477,8 @@ const Onboarding = () => {
       }
 
       if (error) throw error;
+      // L'avviso sulle più professioni chiuso nella bozza resta chiuso nel brand.
+      if (inserted?.id) spostaAvvisoChiuso(chiaveAvviso, inserted.id);
 
       // Set this brand as active (so generation/preview pick it up immediately)
       if (inserted?.id) {
@@ -764,7 +775,7 @@ const Onboarding = () => {
                   Abbiamo analizzato il tuo sito e trovato queste informazioni. Puoi modificare qualsiasi campo.
                 </p>
                 <button
-                  onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setStep(0); }}
+                  onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setProfessionistiSito(0); setStep(0); }}
                   className="text-[11px] font-bold flex-shrink-0"
                   style={{ color: 'var(--viola)', background: 'transparent', border: '1px solid var(--viola)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer' }}
                 >
@@ -783,6 +794,15 @@ const Onboarding = () => {
                 </ul>
               </div>
             )}
+
+            {/* Studi con più professioni: per ora non sono nella prima consegna (note v6, priorità 3). */}
+            <AvvisoPiuProfessioni
+              className="mb-6"
+              esito={piuProfessioni([brand], { professionisti: professionistiSito, professione: effectiveProfession })}
+              professione={effectiveProfession}
+              professioneCustom={brand.professione_custom}
+              chiave={chiaveAvviso}
+            />
 
             <div
               className="rounded-2xl p-6 space-y-5"
@@ -1022,7 +1042,7 @@ const Onboarding = () => {
             {/* Actions */}
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setStep(0); }}
+                onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setProfessionistiSito(0); setStep(0); }}
                 className="flex-shrink-0 text-[12px] font-semibold py-3 px-5 rounded-xl"
                 style={{ border: '1px solid var(--line)', color: 'var(--ink3)', background: 'transparent', cursor: 'pointer' }}
               >
