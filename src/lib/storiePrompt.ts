@@ -393,8 +393,29 @@ export function rifinisciLotto<T extends { headline?: string | null }>(storie: T
 export function fuoriNicchia(testoStoria: string, kit: string): string[] {
   const dKit = distrettiIn(kit);
   if (dKit.size === 0) return [];
-  return [...distrettiIn(senzaPuntiDiRiferimento(testoStoria))].filter((d) => !dKit.has(d));
+  // Rev8 (note revisione v6): le zone si guardano per significato. «Parla di
+  // braccio, che nel Brand Kit non compare» usciva su una storia sulla spalla,
+  // «Parla di gamba» su una storia sul ginocchio: una zona vicina a una del
+  // Kit è della stessa nicchia.
+  const vicineAlKit = new Set([...dKit].flatMap((d) => [d, ...(ZONE_VICINE[d] || [])]));
+  return [...distrettiIn(senzaPuntiDiRiferimento(testoStoria))].filter((d) => !vicineAlKit.has(d));
 }
+
+/** Zone che stanno insieme: chi tratta la spalla parla anche del braccio,
+ * chi tratta il ginocchio parla anche della gamba (rev8, note v6). Il collo
+ * non porta con sé la spalla: uno studio per la cervicale che parla di spalla
+ * è fuori dal suo tema (prova del 01/12/2026). */
+const ZONE_VICINE: Record<string, string[]> = {
+  spalla: ['braccio'],
+  braccio: ['spalla'],
+  ginocchio: ['gamba'],
+  gamba: ['ginocchio', 'anca', 'piede'],
+  anca: ['gamba', 'schiena'],
+  piede: ['gamba'],
+  collo: ['testa'],
+  testa: ['collo'],
+  schiena: ['anca'],
+};
 
 // Parti del corpo nominate come punto di riferimento di un gesto, non come
 // tema. Prova dal vivo del 01/12/2026: «Siedi dritto, spalle rilassate.

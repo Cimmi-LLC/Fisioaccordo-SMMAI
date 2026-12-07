@@ -84,12 +84,19 @@ describe('anteprima dello script', () => {
     expect(html).toContain('Non ho parlato di costo e parcheggio');
   });
 
-  it('«Da rivedere» mostra solo quello che il semaforo non mostra già', () => {
+  it('rev8, un solo controllo: niente riquadro «Da rivedere», la durata è una voce del semaforo', () => {
     const html = renderToStaticMarkup(
       <ReelScriptPreview script={SCRIPT} generating={false} onRegenerate={() => {}} onCopyScript={() => {}} onCopyCaption={() => {}} />,
     );
-    expect(html).toContain('Forse ci dici');
-    expect(html).not.toContain('Ogni settimana in studio vedo persone');
+    expect(html).not.toContain('Da rivedere prima di registrare');
+    expect(html).not.toContain('Forse ci dici');
+    // Lo script dice circa 20 secondi: con 30 scelti la riga «Durata e forma» è gialla.
+    const conDurata = righeDelloScript({ ...SCRIPT, durata_scelta: 30 }, BRAND, { tema: 'La prima visita', ultimi: [] });
+    const forma = conDurata.find((r) => r.id === 'forma')!;
+    expect(forma.verde).toBe(false);
+    expect(forma.voci[0].perche).toMatch(/meno dei 30 scelti/);
+    // Senza durata nota la riga c'è ma non inventa niente.
+    expect(righeDelloScript(SCRIPT, BRAND, { tema: 'La prima visita', ultimi: [] }).find((r) => r.id === 'forma')!.verde).toBe(true);
   });
 
   it('caption o hashtag mancanti non fanno sparire la pagina', () => {

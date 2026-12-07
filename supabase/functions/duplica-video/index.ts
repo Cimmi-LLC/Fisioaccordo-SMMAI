@@ -15,8 +15,12 @@ import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, TempoScaduto, eTempoScaduto, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
 import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
-import { REGOLA_CLAIM } from "../_shared/brand/metodoCopy.ts";
-import { REGOLA_SEMAFORO, quantiGialli, regolaData, regolaFattiStudio, regolaTono, semaforo, type OpzioniSemaforo, type RigaSemaforo } from "../_shared/brand/semaforo.ts";
+import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
+import {
+  REGOLA_SEMAFORO, quantiGialli, regolaAltraProfessione, regolaData, regolaFattiStudio, regolaTono, regolaUltimiContenuti, semaforo,
+  type ContenutoPrecedente, type OpzioniSemaforo, type RigaSemaforo,
+} from "../_shared/brand/semaforo.ts";
+import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import {
   SISTEMA_ANALISI,
@@ -36,6 +40,7 @@ import {
   testoPerSemaforo,
   urlInserzione,
   vociDelCopione,
+  vociFormaDelCopione,
   type AnalisiVideo,
   type BrandPerCopione,
   type Copione,
@@ -105,7 +110,10 @@ serve(async (req) => {
       const { data: brand } = await admin.from("brands").select("*").eq("id", brandId).maybeSingle();
       if (!brand) return jsonResponse(req, { error: "Brand non trovato" }, 404);
 
-      const copione = await scriviCopione(gemini, analisi, tipo, brand as BrandPerCopione & Grezzo, origine, argomento, scadenza);
+      // Rev8 (note v6): «Già detto» del copione guarda tutto l'archivio del
+      // brand (post, storie, reel, copioni), come gli altri moduli.
+      const ultimi = await leggiArchivioDiConfronto(admin, { userId: auth.userId, brandId, primo: "copione" });
+      const copione = await scriviCopione(gemini, analisi, tipo, brand as BrandPerCopione & Grezzo, origine, argomento, scadenza, ultimi);
       const { data: salvato, error } = await admin.from("virali_copioni").insert({
         user_id: auth.userId,
         brand_id: brandId,
@@ -288,18 +296,24 @@ async function linkFresco(o: Origine, scadenza?: number): Promise<string | null>
 
 // ── Copione ─────────────────────────────────────────────────────────────
 
-async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "", scadenza?: number) {
+async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCopia, brand: BrandPerCopione & Grezzo, o: Origine, argomento = "", scadenza?: number, ultimi: ContenutoPrecedente[] = []) {
   const prof = resolveProfession(brand as ProfessionBrandLike);
   const sanitario = prof.id !== "altro";
   const g = brand as Grezzo;
   // fatti_studio sta in una migrazione non ancora applicata: si legge se c'è.
   const fattiStudio = typeof g.fatti_studio === "string" ? g.fatti_studio : "";
+  const fonti = testoDelKit(g);
+  // Rev8 (note v6): il copione segue le regole dei post: cose da non dire,
+  // tema di un'altra professione (coi servizi del Kit), ultimi contenuti.
   const regole = [
     professionPromptBlock(prof),
     sanitario ? REGOLA_CLAIM : "",
     sanitario ? REGOLA_SEMAFORO : "",
+    sanitario && argomento ? regolaAltraProfessione(argomento, fonti, g.servizi) : "",
+    regolaCoseDelBrand(brand.parole_da_evitare || []),
     regolaFattiStudio(fattiStudio),
     regolaTono(brand.tono_voce),
+    regolaUltimiContenuti(ultimi),
     regolaData(),
   ].filter(Boolean).join("\n\n");
   const prompt = promptCopione({
@@ -336,13 +350,13 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
   // corpo, «segui e starai meglio», materiale che il Kit non ha) + parole
   // vietate. Se c'è qualcosa, UNA riscrittura con l'elenco delle frasi; si
   // tiene solo se ha meno problemi della prima.
-  const fonti = testoDelKit(g);
   const opz: OpzioniSemaforo = {
     sanitario,
     coseDaNonDire: brand.parole_da_evitare || [],
     fonti,
     oggi: new Date(),
     fattiStudio,
+    ultimi,
     ...(argomento ? { richiesta: argomento } : {}),
   };
   // Il tema dell'originale: topic e seed (revisione v6: «mal di schiena»
@@ -358,7 +372,12 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
   // azionePerIlPaziente; prima valeva solo per autotest ed esercizi a chi ha
   // vertigini, formicolii, dolore che scende).
   const conFraseDiCautela = (c: Copione): Copione => copioneConCautela(c, sanitario);
-  const righeDi = (c: Copione): RigaSemaforo[] => conVociInPiu(semaforo(testoPerSemaforo(c), opz), vociDelCopione(c, { kit: fonti, sanitario }));
+  // Rev8: una sola CTA (riga «Durata e forma») e «Già detto» col formato.
+  const righeDi = (c: Copione): RigaSemaforo[] => conVociInPiu(semaforo(testoPerSemaforo(c), {
+    ...opz,
+    nuovo: { titolo: c.argomento || c.titolo, gancio: c.hook_parlato || c.frasi[0] || null, cta: c.cta || null, formato: "copione" },
+    forma: vociFormaDelCopione(c),
+  }), vociDelCopione(c, { kit: fonti, sanitario }));
   const vietateDi = (c: Copione) => paroleVietateIn(testoDelCopione(c), brand.parole_da_evitare || []);
   const problemiDi = (c: Copione) => quantiGialli(righeDi(c)) + vietateDi(c).length;
 

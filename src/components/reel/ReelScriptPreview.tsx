@@ -1,9 +1,7 @@
 import React from 'react';
-import DaRivedere from '@/components/DaRivedere';
 import { SemaforoPannello } from '@/components/semaforo/Semaforo';
 import { Card, CardContent } from '@/components/ui/card';
 import { Copy, RefreshCw, Loader2, Hash, Clock, Film } from 'lucide-react';
-import { fuoriDalSemaforo } from '@/lib/brand/copioneReel';
 import type { RigaSemaforo } from '@/lib/brand/semaforo';
 import type { ReelScript } from '@/types/reel';
 import { SECTION_COLORS } from '@/types/reel';
@@ -86,8 +84,9 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
         </CardContent>
       </Card>
 
-      {/* Le voci del semaforo stanno nel pannello sotto: qui solo le altre (frasi insicure, durata). */}
-      <DaRivedere voci={fuoriDalSemaforo(script.da_rivedere)} quando="registrare" />
+      {/* Rev8 (note v6, «un solo controllo»): il riquadro «Da rivedere prima di
+          registrare» non c'è più. Durata, frasi insicure e CTA su un campo
+          altrui stanno nella riga «Durata e forma» del semaforo qui sotto. */}
 
       {/* Sezioni dello script */}
       {(script.sezioni || []).map((sezione, i) => {

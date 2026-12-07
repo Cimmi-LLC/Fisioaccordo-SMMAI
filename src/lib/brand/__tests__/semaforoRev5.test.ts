@@ -189,7 +189,7 @@ describe('sez. 4 · hashtag di nicchia', () => {
 describe('semaforo · le cinque righe e la foto', () => {
   it('cinque righe, verdi su un testo pulito', () => {
     const righe = semaforo('Le vertigini al risveglio possono avere più cause: in visita capiamo se c\'entra il collo.', { sanitario: true, fonti: KIT, oggi: OGGI });
-    expect(righe.map((r) => r.id)).toEqual(['promesse', 'fatti', 'cautele', 'foto', 'gia_detto']);
+    expect(righe.map((r) => r.id)).toEqual(['promesse', 'fatti', 'cautele', 'allarme', 'foto', 'gia_detto']);
     expect(tuttoVerde(righe)).toBe(true);
     expect(quantiGialli(righe)).toBe(0);
   });

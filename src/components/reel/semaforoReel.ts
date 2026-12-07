@@ -4,7 +4,7 @@
 // e parcheggio perché non sono nei Fatti dello studio: aggiungili»), cautele,
 // già detto negli ultimi script in Archivio.
 
-import { pezziDelloScript, testoDelloScript } from '@/lib/brand/copioneReel';
+import { pezziDelloScript, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
 import type { ContenutoPrecedente, RigaSemaforo } from '@/lib/brand/semaforo';
 import { semaforoDelBrand } from '@/lib/semaforoBrand';
@@ -27,7 +27,7 @@ function ripeteIlParlato(frase: string, sezioni: ReelScript['sezioni']): boolean
 }
 
 /**
- * Le cinque righe del semaforo per uno script. I numeri del gesto proposto
+ * Le righe del semaforo per uno script (rev8: anche «Durata e forma»). I numeri del gesto proposto
  * (AZIONE: «per cinque secondi», «due minuti») sono dosi, non fatti sullo
  * studio, e quelli della richiesta li ha scritti chi chiede: stanno fra le
  * fonti come fa il server.
@@ -35,14 +35,16 @@ function ripeteIlParlato(frase: string, sezioni: ReelScript['sezioni']): boolean
 export function righeDelloScript(
   s: ReelScript,
   brand: Partial<BrandProfile> | null,
-  opz: { tema: string; ultimi: ContenutoPrecedente[] },
+  opz: { tema: string; ultimi: ContenutoPrecedente[]; durata?: number },
 ): RigaSemaforo[] {
   const pezzi = pezziDelloScript(s.sezioni || []);
   const righe = semaforoDelBrand(testoDelloScript(s), brand, {
     fonti: [testoDelKit(brand as never), pezzi.azione].filter(Boolean).join('\n'),
     richiesta: opz.tema,
     ultimi: opz.ultimi,
-    nuovo: { titolo: s.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta },
+    nuovo: { titolo: s.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta, formato: 'reel' },
+    // Rev8: la durata è una voce del semaforo (riga «Durata e forma»).
+    forma: vociDurataEForma(s, { durata: s.durata_scelta ?? opz.durata, campoAltrui: s.campo_altrui }),
   });
   return righe.map((r) => {
     if (r.id !== 'fatti') return r;

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  linguaggioCheAllarma,
   alSingolare, anniSbagliati, autotestSenzaCautela, avvisiSemaforo, causeEscluse, consigliAssoluti, conCautela, eAlPlurale,
   esitiInRecensione, fattiNonNelKit, giaDetto, hashtagSicuri, promozioniSanitarie, regolaFattiStudio, regolaTono,
   semaforo, soloIniziali, tagliaEsito, temaFuoriMestiere,
@@ -53,10 +54,12 @@ describe('recensioni con esiti', () => {
 });
 
 describe('consigli assoluti e cautele', () => {
-  it('trova «butta il collare» e i toni allarmistici', () => {
-    const v = consigliAssoluti('Quindi: butta il collare. Non immobilizzare il collo ai primi dolori. Stare così è un disastro.');
+  it('trova «butta il collare»; i toni allarmistici hanno la loro riga (rev8)', () => {
+    const t = 'Quindi: butta il collare. Non immobilizzare il collo ai primi dolori. Stare così è un disastro.';
+    const v = consigliAssoluti(t);
     expect(v.some((x) => /collare/.test(x.frase))).toBe(true);
-    expect(v.some((x) => /allarmistico/.test(x.perche))).toBe(true);
+    expect(v.some((x) => /disastro/.test(x.frase))).toBe(false);
+    expect(linguaggioCheAllarma(t).some((x) => /disastro/.test(x.perche))).toBe(true);
     expect(v[0].proposta).toMatch(/medico/);
   });
 
@@ -182,7 +185,7 @@ describe('tono di voce', () => {
 describe('semaforo', () => {
   it('cinque righe, verdi su un testo pulito', () => {
     const r = semaforo('In visita guardiamo come muovi il collo.', { sanitario: true, fonti: '', oggi: new Date(2026, 10, 27) });
-    expect(r.map((x) => x.id)).toEqual(['promesse', 'fatti', 'cautele', 'foto', 'gia_detto']);
+    expect(r.map((x) => x.id)).toEqual(['promesse', 'fatti', 'cautele', 'allarme', 'foto', 'gia_detto']);
     expect(r.every((x) => x.verde)).toBe(true);
   });
 

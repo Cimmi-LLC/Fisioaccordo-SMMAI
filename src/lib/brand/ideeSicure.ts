@@ -16,7 +16,7 @@
 // (vedi mirrorSync.test): importa solo file specchiati, con l'estensione .ts.
 
 import { claimSanitari, coseDelBrandTrovate } from './metodoCopy.ts';
-import { consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
+import { campoDiAltraProfessione, consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
 import { argomentoVideo, senzaDoppioni, type AnalisiVideo } from './virali.ts';
 
 /** I campi del Brand Kit che servono qui (riga di `brands` letta con select('*')). */
@@ -231,6 +231,18 @@ export function temaFuoriDaiServizi(tema: string, b: KitPerIdee | null | undefin
   return !T.some((r) => K.has(r));
 }
 
+/**
+ * Rev8 (note revisione v6): «Tema di un'altra professione» anche nei Trend,
+ * come in Post, Reel e Storie, confrontato coi servizi del Kit (uno studio che
+ * offre la nutrizione tratta la nutrizione). Null se il tema è del proprio campo.
+ */
+export function avvisoAltraProfessioneTema(tema: string, b: KitPerIdee | null | undefined, mestiere = ''): string | null {
+  const t = String(tema || '').trim();
+  if (!t || !b) return null;
+  const campo = campoDiAltraProfessione(t, `${mestiere}\n${testoDelKit(b)}`, lista(b.servizi));
+  return campo ? `«${t}» tocca ${campo}, che è il lavoro di un'altra professione sanitaria: le idee restano sul tuo campo e rimandano al professionista giusto.` : null;
+}
+
 /** La riga di avviso sopra i risultati, o null se il tema va bene. */
 export function avvisoTema(tema: string, b: KitPerIdee | null | undefined, mestiere = ''): string | null {
   const t = String(tema || '').trim();
@@ -238,6 +250,8 @@ export function avvisoTema(tema: string, b: KitPerIdee | null | undefined, mesti
   if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`)) {
     return `«${t}» non c'entra con il tuo lavoro: qui sotto trovi temi presi dal tuo Brand Kit.`;
   }
+  const altrui = avvisoAltraProfessioneTema(t, b, mestiere);
+  if (altrui) return altrui;
   if (temaFuoriDaiServizi(t, b)) {
     return `«${t}» non è fra i servizi del tuo Brand Kit: le idee sono in tema, ma pubblicale solo se lo tratti davvero (oppure aggiungilo al Kit).`;
   }
@@ -272,6 +286,8 @@ export function avvisoDopoRisultati(tema: string, b: KitPerIdee | null | undefin
   if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`)) {
     return `«${t}» non c'entra con il tuo lavoro: qui sotto trovi temi presi dal tuo Brand Kit.`;
   }
+  const altrui = avvisoAltraProfessioneTema(t, b, mestiere);
+  if (altrui) return altrui;
   if (temaFuoriDaiServizi(t, b) && idee.length > 0) {
     const sul = ideeSulTema(t, idee);
     if (sul === 0) return `«${t}» non è fra i servizi del tuo Brand Kit: le idee qui sotto sono prese dal tuo Brand Kit, non da «${t}».`;

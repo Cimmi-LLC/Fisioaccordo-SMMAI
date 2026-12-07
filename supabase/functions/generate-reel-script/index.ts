@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
-import { creaConBrand, filtroDelBrand } from "../_shared/brand/archivioBrand.ts";
+import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
 import { resolveProfession, professionPromptBlock, type ResolvedProfession } from "../_shared/brand/profession.ts";
@@ -16,7 +16,7 @@ import {
   captionConRimandoMedico, cautelaNellAzione, citazioniNelParlato, contaParole, ctaSulCampoAltrui, doppioneDi, eSezione,
   elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, hashtagDiNicchia, istruzioneRichiesta, parolePerDurata,
   paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli, tempiDaParole, temaChiedeFattiStudio,
-  ultimiDaArchivio, type AngoloReel, type PezziScript,
+  type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
 
 // Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
@@ -34,7 +34,7 @@ const REGOLE_CLINICHE = `=== SPIEGAZIONI E AUTOTEST (profilo sanitario) ===
 - Niente metafore anatomiche sbagliate: la colonna non è una pila di «cuscinetti», l'ernia non «si sposta» né «scivola», le vertebre non «escono» e non «vanno fuori posto». Se l'immagine non è corretta, spiega senza immagine.
 - L'autotest serve a notare un segnale, non a fare una diagnosi: mai «se senti X allora è Y», «allora non è l'orecchio», «allora è la cervicale». Di' che è un segnale da far guardare a un professionista. Le letture del test non si contraddicono fra loro.
 - A chi ha vertigini, formicolii o dolore che scende nel braccio o nella gamba proponi solo gesti lenti e da seduto.
-- Ogni sezione AZIONE, con qualunque tono e su qualunque tema, finisce con: «${FRASE_CAUTELA}» La stessa frase va nella caption, dopo il gesto.
+- Quando l'AZIONE propone un gesto col corpo, un esercizio o un autotest, o parla di un sintomo, con qualunque tono e su qualunque tema, finisce con: «${FRASE_CAUTELA}» La stessa frase va nella caption, dopo il gesto. Non va dopo un'azione che non tocca il corpo: annotare i pasti, guardarsi allo specchio, scrivere qualcosa, prenotare.
 - Niente esperienza dello studio raccontata come fatto («ogni settimana in studio vedo…», «centinaia di pazienti», «in vent'anni di lavoro»): se non è nei Fatti dello studio non si scrive.`;
 
 function str(v: unknown, max = 300): string {
@@ -57,7 +57,6 @@ function pezziDalBody(v: unknown): PezziScript[] {
 }
 
 // Archivio per brand: la colonna brand_id si prova una volta per istanza.
-const conBrand = creaConBrand();
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -109,6 +108,7 @@ serve(async (req) => {
     let fattiStudio = "";
     let testoKit = "";
     let kitHashtag: string[] = [];
+    let serviziKit: string[] = [];
     let ultimi: ContenutoPrecedente[] = [];
     let prof: ResolvedProfession = resolveProfession(null, topic);
     let resolvedUserId: string | null = null;
@@ -151,7 +151,8 @@ serve(async (req) => {
             // applicata: si legge da select("*") e manca = vuoto.
             fattiStudio = typeof brand.fatti_studio === "string" ? brand.fatti_studio.trim() : "";
             const lista = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && x.trim().length > 0);
-            kitHashtag = [prof.label, prof.profile.settore, ...lista(brand.servizi), ...lista(brand.categorie), ...lista(brand.temi_chiave)];
+            serviziKit = lista(brand.servizi);
+            kitHashtag = [prof.label, prof.profile.settore, ...serviziKit, ...lista(brand.categorie), ...lista(brand.temi_chiave)];
             testoKit = [brand.nome_business, ...kitHashtag, brand.target_pazienti, brand.descrizione, brand.mission, brand.identita_core, fattiStudio]
               .filter((x) => typeof x === "string" && x.trim()).join("\n");
             const frasiPazienti = (Array.isArray(brand.frasi_pazienti) ? brand.frasi_pazienti : []).filter(Boolean);
@@ -172,20 +173,11 @@ REGOLA: Usa SEMPRE la persona ${isPlural ? "plurale" : "singolare"} in tutto lo 
 La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video resta sul tema chiesto e non devia verso la nicchia dello studio.`;
           }
 
-          // Gli ultimi script salvati in Archivio dello stesso brand (più i
-          // vecchi senza brand): non si ripetono ganci e chiusure.
-          try {
-            const { data: righe } = await conBrand(resolvedBrandId, (perBrand) => {
-              let q = supabase
-                .from("generated_contents")
-                .select("title, content_text, created_at")
-                .eq("user_id", user.id)
-                .eq("post_type", "reel");
-              if (perBrand) q = q.or(filtroDelBrand(perBrand));
-              return q.order("created_at", { ascending: false }).limit(12);
-            });
-            ultimi = ultimiDaArchivio((righe || []) as any[]);
-          } catch (e) { console.error("Ultimi reel non letti:", e); }
+          // Rev8 (note v6): «Già detto» guarda tutto l'archivio del brand,
+          // post, storie, reel e copioni dei Video virali, non solo i reel.
+          // I reel vengono prima: titoli e ganci simili contano nello stesso
+          // formato, le contraddizioni fra tutti.
+          ultimi = await leggiArchivioDiConfronto(supabase, { userId: user.id, brandId: resolvedBrandId, primo: "reel" });
         }
       } catch (e) { console.error("Brand load error:", e); }
     }
@@ -199,19 +191,19 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // un'altra professione sanitaria («la dieta giusta per dimagrire dopo le
     // feste», farmaci, psicologia) si genera solo dopo la conferma. Il codice
     // resta TEMA_FUORI_MESTIERE per le pagine già aperte; `motivo` dice quale.
-    const domanda = temaDaConfermare(topic, testoKit);
+    const domanda = temaDaConfermare(topic, testoKit, serviziKit);
     if (!confermaTema && !angolo && domanda) {
       return json({ codice: "TEMA_FUORI_MESTIERE", motivo: domanda.motivo, messaggio: domanda.messaggio });
     }
     // Tema di un'altra professione confermato: si resta sul proprio campo.
-    const regolaAltra = regolaAltraProfessione(topic, testoKit);
+    const regolaAltra = regolaAltraProfessione(topic, testoKit, serviziKit);
     const altraProfessione = regolaAltra.length > 0;
 
     // Avvisi in testa: richiesta riscritta (promozione, regalo, promessa di
     // guarigione o di sedute), tema di un'altra professione, Kit senza fatti
     // dello studio quando il tema li chiede.
     const avvisi: string[] = [...avvisiDellaRichiesta(topic, sanitario)];
-    if (altraProfessione) avvisi.push(avvisoAltraProfessione(topic, testoKit));
+    if (altraProfessione) avvisi.push(avvisoAltraProfessione(topic, testoKit, serviziKit));
     // Costo, parcheggio, orari… chiesti e non nei Fatti li dice la riga Fatti
     // del semaforo sotto lo script; qui solo quello che quella riga non copre.
     if (temaChiedeFattiStudio(topic) && !fattiStudio && datiChiestiNonNelKit(topic, fattiStudio).length === 0) avvisi.push(AVVISO_FATTI);
@@ -298,7 +290,7 @@ STRUTTURA (5 sezioni, in quest'ordine):
 1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (cosa succede nel corpo e perché), con un'immagine che resta in testa ed è corretta (es. «è un falso allarme: la testa fa male, ma il problema è sotto»). È il meccanismo che convince.
-4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «Prova questo domattina: prima di alzarti, gira piano la testa a destra e a sinistra…»). Deve essere sicura per chiunque: un test di movimento, un'abitudine, un segnale da notare, mai un esercizio rischioso o una cura. Non vale «senti la rigidità del collo»: serve un gesto da fare.${sanitario ? ` Chiudila SEMPRE, con qualunque tono, con: «${FRASE_CAUTELA}»` : ""}
+4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «Prova questo domattina: prima di alzarti, gira piano la testa a destra e a sinistra…»). Deve essere sicura per chiunque: un test di movimento, un'abitudine, un segnale da notare, mai un esercizio rischioso o una cura. Non vale «senti la rigidità del collo»: serve un gesto da fare.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}
 5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} COLLO nei commenti e ti dico cosa guardare»). Niente link, niente «contattaci ora», niente servizi dello studio che c'entrano con un altro tema.${altraProfessione ? " Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (movimento, postura, abitudini), mai DIETA, FARMACI o simili, e niente invito a iniziare un percorso in studio per quella parte." : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
@@ -403,8 +395,11 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     const testoScript = (p: any) => [parlato(p), p?.caption_instagram, p?.titolo_reel]
       .filter((x) => typeof x === "string").join("\n");
     // I numeri dell'AZIONE (es. «per un minuto») sono dosi del gesto, non fatti
-    // sullo studio: stanno fra le fonti come il Kit e il tema.
-    const fontiDi = (p: any) => [testoKit, topic, pezziDelloScript(sezioniDi(p)).azione].join("\n");
+    // sullo studio: stanno fra le fonti come il Kit. Rev8 (note v6): la
+    // richiesta non sta più fra le fonti, ma a parte, così parcheggio,
+    // indirizzo e frasi «in studio…» si confrontano col Kit sul testo finito
+    // (un parcheggio inventato passava perché il tema lo nominava).
+    const fontiDi = (p: any) => [testoKit, pezziDelloScript(sezioniDi(p)).azione].join("\n");
     // `completo` aggiunge i dati chiesti che i Fatti dello studio non hanno
     // (costo, parcheggio): vanno detti a chi registra, non fatti correggere al
     // modello, che li inventerebbe.
@@ -416,8 +411,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
         fonti: fontiDi(p),
         oggi,
         ultimi,
-        nuovo: { titolo: p?.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta },
-        ...(completo ? { richiesta: topic, fattiStudio } : {}),
+        nuovo: { titolo: p?.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta, formato: "reel" as const },
+        richiesta: topic,
+        ...(completo ? { fattiStudio } : {}),
       });
     };
     const ctaAltrui = (p: any) => (altraProfessione ? ctaSulCampoAltrui(pezziDelloScript(sezioniDi(p)).cta) : "");
@@ -509,8 +505,12 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       ...(secondi < durata * 0.9 ? [`dura circa ${secondi} secondi detti, meno dei ${durata} scelti: aggiungi una frase alla spiegazione`] : []),
       ...(parolaAltrui ? [`la CTA invita su «${parolaAltrui}», che è il lavoro di un'altra professione: cambiala con una parola sul tuo lavoro`] : []),
     ];
-    // Gli ultimi script per la riga «Già detto» del semaforo sotto lo script.
+    // Gli ultimi contenuti per la riga «Già detto» del semaforo sotto lo script.
     parsed.ultimi = ultimi;
+    // Rev8: durata e CTA su un altro campo diventano una riga del semaforo
+    // («Durata e forma»), non più un riquadro a parte.
+    parsed.durata_scelta = durata;
+    parsed.campo_altrui = altraProfessione;
     parsed.hashtag_suggeriti = hashtagDiNicchia(parsed.hashtag_suggeriti, {
       kit: kitHashtag,
       tema: topic,

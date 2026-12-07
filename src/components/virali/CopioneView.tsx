@@ -4,13 +4,16 @@ import { Button } from '@/components/ui/button';
 import { Copy, Smartphone, Clapperboard } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import {
-  applicaAlCopione, conVociInPiu, copioneDaLeggere, ripulisciCopione, senzaNomiDiCampo, testoPerSemaforo, vociDelCopione,
+  applicaAlCopione, conVociInPiu, copioneDaLeggere, ripulisciCopione, senzaNomiDiCampo, testoPerSemaforo, vociDelCopione, vociFormaDelCopione,
   type Copione,
 } from '@/lib/brand/virali';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
 import { brandSanitario, semaforoDelBrand } from '@/lib/semaforoBrand';
 import { SemaforoPannello, useControlloSemaforo } from '@/components/semaforo/Semaforo';
 import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
+import { caricaArchivioBrand } from '@/lib/storieCarica';
+import { unisciUltimi } from '@/lib/storieUltimi';
+import type { ContenutoPrecedente } from '@/lib/brand/semaforo';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
 import type { BrandProfile } from '@/types/brand';
 
@@ -60,13 +63,40 @@ const CopioneView: React.FC<{ copione: Copione; brand?: Partial<BrandProfile> | 
   useEffect(() => { setCopione(pulito); }, [pulito]);
   const corretto = copione !== pulito;
 
+  // Rev8 (note v6): «Già detto» guarda tutto l'archivio del brand (post,
+  // storie, reel, copioni). Il copione stesso è già salvato: non si confronta
+  // con sé.
+  const [archivio, setArchivio] = useState<Awaited<ReturnType<typeof caricaArchivioBrand>> | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setArchivio(null);
+    if (!brandId) return undefined;
+    caricaArchivioBrand(brandId, { conStorie: true }).then((a) => { if (vivo) setArchivio(a); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [brandId]);
+  const ultimi = useMemo<ContenutoPrecedente[]>(() => {
+    if (!archivio) return [];
+    const altri = (archivio.copioni || []).filter((r) => {
+      const c = (r as { copione?: Partial<Copione> } | null)?.copione;
+      return !(c && [originale, pulito].some((x) => c.hook_parlato === x.hook_parlato && c.titolo === x.titolo));
+    });
+    return unisciUltimi(archivio.storico as never, (archivio.storie || []) as never, archivio.reel as never, { copioni: altri as never });
+  }, [archivio, originale, pulito]);
+
   const testo = useMemo(() => testoPerSemaforo(copione), [copione]);
   const righe = useMemo(() => conVociInPiu(
-    semaforoDelBrand(testo, brand, { oggi: new Date(), ...(copione.argomento ? { richiesta: copione.argomento } : { senzaRichiesta: true }) }),
+    semaforoDelBrand(testo, brand, {
+      oggi: new Date(),
+      ...(copione.argomento ? { richiesta: copione.argomento } : { senzaRichiesta: true }),
+      ultimi,
+      nuovo: { titolo: copione.argomento || copione.titolo, gancio: copione.hook_parlato || copione.frasi[0] || null, cta: copione.cta || null, formato: 'copione' },
+      // Rev8: una sola CTA, nella riga «Durata e forma».
+      forma: vociFormaDelCopione(copione),
+    }),
     // Revisione v6: anche qui la cautela segue la regola dei reel (ogni gesto
     // chiesto al paziente), solo per i profili sanitari come il semaforo.
     vociDelCopione(copione, { kit: brand ? testoDelKit(brand as never) : undefined, sanitario: brandSanitario(brand) }),
-  ), [testo, brand, copione]);
+  ), [testo, brand, copione, ultimi]);
 
   const copia = async (testoDaCopiare: string, cosa: string) => {
     try {
