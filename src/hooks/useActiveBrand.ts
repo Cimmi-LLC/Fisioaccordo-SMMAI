@@ -8,7 +8,7 @@ import { messaggioErrore } from '@/lib/errors';
 const LS_KEY = 'fisioaccordo:active_brand_id';
 
 /** Evento del browser: il brand attivo è cambiato (detail = id del brand). */
-const EVENTO_BRAND_ATTIVO = 'smm:brand-attivo';
+export const EVENTO_BRAND_ATTIVO = 'smm:brand-attivo';
 
 export const useActiveBrand = () => {
   const { user } = useAuth();

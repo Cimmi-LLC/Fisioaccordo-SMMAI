@@ -1,39 +1,27 @@
-// Risultato della rianalisi di un sito: per ogni sezione mostra il valore
-// attuale e quello trovato, e l'utente spunta cosa portare nel Brand Kit.
+// Risultato dell'analisi di un sito: per ogni voce mostra il valore attuale e
+// quello trovato, e l'utente spunta cosa portare nel Brand Kit.
 // Niente viene salvato qui: i dati scelti vanno nel modulo, e si salvano
 // solo con "Salva modifiche" (che prima conserva una versione).
+//
+// Revisione v6 (03/12/2026): ci sono anche logo, persona, città e fatti dello
+// studio; i valori si leggono interi (prima si troncavano coi puntini); le
+// frasi riscritte o da riscrivere sono segnate in giallo sotto ogni voce.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { ArrowRight } from 'lucide-react';
 import type { BrandProfile } from '@/types/brand';
-import type { SiteAnalysis } from '@/services/siteAnalysis';
-import { preview } from '@/lib/brandSnapshot';
-
-type SectionKey = 'colori' | 'nome_business' | 'descrizione' | 'servizi' | 'target_pazienti' | 'vantaggi_competitivi'
-  | 'mission' | 'temi_chiave' | 'cta_suggerite' | 'categorie';
-
-const SECTIONS: Array<{ key: SectionKey; label: string }> = [
-  { key: 'colori', label: 'Colori' },
-  { key: 'nome_business', label: 'Nome' },
-  { key: 'descrizione', label: 'Descrizione' },
-  { key: 'servizi', label: 'Servizi' },
-  { key: 'target_pazienti', label: 'Target' },
-  { key: 'vantaggi_competitivi', label: 'Vantaggi competitivi' },
-  { key: 'mission', label: 'Mission' },
-  { key: 'temi_chiave', label: 'Temi chiave' },
-  { key: 'cta_suggerite', label: 'Call to action' },
-  { key: 'categorie', label: 'Categorie' },
-];
+import { vociDelConfronto, modificheDalleVoci, ETICHETTA_PERSONA, type SiteAnalysis, type ChiaveVoce, type VoceConfronto } from '@/lib/analisiSito';
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const isEmpty = (v: unknown) => v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === '');
 
 interface Props {
   result: SiteAnalysis | null;
   current: BrandProfile;
   onCancel: () => void;
-  /** Applica al modulo le sezioni scelte. */
-  onApply: (patch: Partial<BrandProfile>, chosen: string[]) => void;
+  /** Applica al modulo le voci scelte. */
+  onApply: (patch: Partial<BrandProfile>, chosen: string[], chiavi: ChiaveVoce[]) => void;
+  /** Riga in cima, sotto il titolo (es. l'avviso degli studi con più professioni). */
+  avviso?: React.ReactNode;
 }
 
 const Swatches: React.FC<{ colors: string[] }> = ({ colors }) => (
@@ -44,56 +32,56 @@ const Swatches: React.FC<{ colors: string[] }> = ({ colors }) => (
   </span>
 );
 
-const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onApply }) => {
-  const proposed = useMemo(() => {
-    if (!result) return {} as Record<SectionKey, unknown>;
-    const p = result.profile;
-    return {
-      colori: [p.colore_primario, p.colore_secondario, p.colore_terziario],
-      nome_business: p.nome_business, descrizione: p.descrizione, servizi: p.servizi,
-      target_pazienti: p.target_pazienti, vantaggi_competitivi: p.vantaggi_competitivi, mission: p.mission,
-      temi_chiave: p.temi_chiave, cta_suggerite: p.cta_suggerite, categorie: p.categorie,
-    } as Record<SectionKey, unknown>;
-  }, [result]);
+const Logo: React.FC<{ url: string; alt: string }> = ({ url, alt }) => (
+  url
+    ? <img src={url} alt={alt} style={{ width: 56, height: 56, objectFit: 'contain', borderRadius: 8, border: '1px solid var(--line)', backgroundColor: 'var(--bg)' }} />
+    : <span className="inline-flex items-center justify-center text-[10px]" style={{ width: 56, height: 56, borderRadius: 8, border: '1px dashed var(--line)', color: 'var(--ink3)' }}>nessuno</span>
+);
 
-  const currentValues = useMemo(() => ({
-    colori: [current.colore_primario, current.colore_secondario, current.colore_terziario],
-    nome_business: current.nome_business, descrizione: current.descrizione, servizi: current.servizi,
-    target_pazienti: current.target_pazienti, vantaggi_competitivi: current.vantaggi_competitivi, mission: current.mission,
-    temi_chiave: current.temi_chiave, cta_suggerite: current.cta_suggerite, categorie: current.categorie,
-  } as Record<SectionKey, unknown>), [current]);
+/** Il valore intero: le liste una voce per riga, i testi con i loro a capo. */
+const Valore: React.FC<{ v: string | string[] }> = ({ v }) => {
+  if (Array.isArray(v)) {
+    if (v.length === 0) return <span>—</span>;
+    return <ul className="list-disc pl-4 space-y-0.5">{v.map((x, i) => <li key={i}>{x}</li>)}</ul>;
+  }
+  return <span style={{ whiteSpace: 'pre-wrap' }}>{v || '—'}</span>;
+};
 
-  // Sezioni proponibili: c'e un valore nuovo ed e diverso dall'attuale.
-  const available = useMemo(() => (result ? SECTIONS : []).filter(({ key }) => {
-    const v = proposed[key];
-    if (key === 'colori') return Array.isArray(v) && v.some((c) => HEX.test(c || '')) && JSON.stringify(v) !== JSON.stringify(currentValues.colori);
-    return !isEmpty(v) && JSON.stringify(v) !== JSON.stringify(currentValues[key]);
-  }), [result, proposed, currentValues]);
+const ConfrontoVoce: React.FC<{ voce: VoceConfronto }> = ({ voce }) => {
+  if (voce.chiave === 'colori') {
+    return <div className="flex items-center gap-2"><Swatches colors={voce.ora as string[]} /><ArrowRight className="h-3.5 w-3.5" style={{ color: 'var(--ink3)' }} /><Swatches colors={voce.dalSito as string[]} /></div>;
+  }
+  if (voce.chiave === 'logo') {
+    return <div className="flex items-center gap-2"><Logo url={voce.ora as string} alt="Logo di adesso" /><ArrowRight className="h-3.5 w-3.5" style={{ color: 'var(--ink3)' }} /><Logo url={voce.dalSito as string} alt="Logo del sito" /></div>;
+  }
+  const persona = (v: string | string[]) => (typeof v === 'string' && (v === 'io' || v === 'noi') ? ETICHETTA_PERSONA[v] : v);
+  const ora = voce.chiave === 'persona' ? persona(voce.ora) : voce.ora;
+  const dalSito = voce.chiave === 'persona' ? persona(voce.dalSito) : voce.dalSito;
+  return (
+    <div className="text-[12px] space-y-1.5" style={{ overflowWrap: 'anywhere' }}>
+      <div style={{ color: 'var(--ink3)' }}><span className="font-semibold">Ora:</span> <Valore v={ora} /></div>
+      <div style={{ color: 'var(--ink)' }}><span className="font-semibold">Dal sito:</span> <Valore v={dalSito} /></div>
+    </div>
+  );
+};
 
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onApply, avviso }) => {
+  const available = useMemo(() => vociDelConfronto(result, current), [result, current]);
+
+  const [checked, setChecked] = useState<Partial<Record<ChiaveVoce, boolean>>>({});
   useEffect(() => {
     // Nessuna spunta già messa (note revisione v4, 27/11/2026): con Colori
     // preselezionato chi confermava senza leggere si ritrovava la palette
-    // cambiata. Si sceglie sezione per sezione, oppure «Seleziona tutto».
+    // cambiata. Si sceglie voce per voce, oppure «Seleziona tutto».
     setChecked({});
-  }, [available]);
+  }, [result]);
 
   if (!result) return null;
-  const chosen = available.filter(({ key }) => checked[key]).map(({ key }) => key);
+  const chosen = available.filter(({ chiave }) => checked[chiave]);
 
   const apply = () => {
-    const p = result.profile;
-    const patch: Partial<BrandProfile> = {};
-    for (const key of chosen) {
-      if (key === 'colori') {
-        if (HEX.test(p.colore_primario || '')) patch.colore_primario = p.colore_primario;
-        if (HEX.test(p.colore_secondario || '')) patch.colore_secondario = p.colore_secondario;
-        if (HEX.test(p.colore_terziario || '')) patch.colore_terziario = p.colore_terziario;
-      } else {
-        (patch as Record<string, unknown>)[key] = p[key];
-      }
-    }
-    onApply(patch, chosen.map((k) => SECTIONS.find((s) => s.key === k)!.label));
+    const chiavi = chosen.map((v) => v.chiave);
+    onApply(modificheDalleVoci(result, current, chiavi), chosen.map((v) => v.etichetta), chiavi);
   };
 
   return (
@@ -103,9 +91,11 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
           <DialogTitle style={{ color: 'var(--ink)', fontWeight: 800 }}>Cosa ho trovato su {result.url.replace(/^https?:\/\//, '')}</DialogTitle>
           <DialogDescription style={{ color: 'var(--ink3)' }}>
             Spunta cosa portare nel Brand Kit: niente è già spuntato. Niente viene salvato finché non premi "Salva modifiche", e la versione attuale resta nello storico.
-            Le promesse, i vanti che il paziente non può verificare e le promozioni del sito sono già stati riscritti o tolti.
+            Le promesse e i vanti del sito sono segnati in giallo sotto ogni voce: nelle liste li ho già riscritti, nei testi la frase intera te la riscrivo nel Brand Kit.
           </DialogDescription>
         </DialogHeader>
+
+        {avviso}
 
         {result.siteColors.length === 0 && (
           <p className="text-[11px] p-2 rounded-lg" style={{ backgroundColor: 'rgba(245,158,11,0.1)', color: '#b45309' }}>
@@ -118,26 +108,28 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
         ) : (
           <div className="space-y-2" data-testid="analysis-sections">
             <div className="flex justify-end gap-3 text-[11px]">
-              <button type="button" onClick={() => setChecked(Object.fromEntries(available.map(({ key }) => [key, true])))} style={{ color: 'var(--viola)', background: 'transparent', border: 'none', cursor: 'pointer' }}>Seleziona tutto</button>
+              <button type="button" onClick={() => setChecked(Object.fromEntries(available.map(({ chiave }) => [chiave, true])))} style={{ color: 'var(--viola)', background: 'transparent', border: 'none', cursor: 'pointer' }}>Seleziona tutto</button>
               <button type="button" onClick={() => setChecked({})} style={{ color: 'var(--ink3)', background: 'transparent', border: 'none', cursor: 'pointer' }}>Nessuno</button>
             </div>
-            {available.map(({ key, label }) => (
-              <label key={key} className="flex gap-3 p-3 rounded-xl cursor-pointer" data-section={key}
-                style={{ border: checked[key] ? '1.5px solid var(--viola)' : '1px solid var(--line)', backgroundColor: checked[key] ? 'var(--viola-dim)' : 'var(--bg)' }}>
-                <input type="checkbox" checked={!!checked[key]} onChange={(e) => setChecked((c) => ({ ...c, [key]: e.target.checked }))} className="mt-1 h-4 w-4 flex-shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[11px] font-black uppercase mb-1" style={{ color: 'var(--ink2)', letterSpacing: '0.5px' }}>{label}</div>
-                  {key === 'colori' ? (
-                    <div className="flex items-center gap-2"><Swatches colors={currentValues.colori as string[]} /><ArrowRight className="h-3.5 w-3.5" style={{ color: 'var(--ink3)' }} /><Swatches colors={proposed.colori as string[]} /></div>
-                  ) : (
-                    <div className="text-[12px] space-y-1">
-                      <div style={{ color: 'var(--ink3)' }}><span className="font-semibold">Ora:</span> {preview(currentValues[key], 120)}</div>
-                      <div style={{ color: 'var(--ink)' }}><span className="font-semibold">Dal sito:</span> {preview(proposed[key], 160)}</div>
-                    </div>
-                  )}
-                </div>
-              </label>
-            ))}
+            {available.map((voce) => {
+              const informativa = voce.chiave === 'persona' || voce.chiave === 'fatti_studio';
+              return (
+                <label key={voce.chiave} className="flex gap-3 p-3 rounded-xl cursor-pointer" data-section={voce.chiave}
+                  style={{ border: checked[voce.chiave] ? '1.5px solid var(--viola)' : '1px solid var(--line)', backgroundColor: checked[voce.chiave] ? 'var(--viola-dim)' : 'var(--bg)' }}>
+                  <input type="checkbox" checked={!!checked[voce.chiave]} onChange={(e) => setChecked((c) => ({ ...c, [voce.chiave]: e.target.checked }))} className="mt-1 h-4 w-4 flex-shrink-0" aria-label={voce.etichetta} />
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="text-[11px] font-black uppercase" style={{ color: 'var(--ink2)', letterSpacing: '0.5px' }}>{voce.etichetta}</div>
+                    <ConfrontoVoce voce={voce} />
+                    {voce.note.length > 0 && (
+                      <ul className="text-[11px] space-y-1 rounded-lg p-2" data-testid={`note-${voce.chiave}`}
+                        style={{ backgroundColor: informativa ? 'var(--surface)' : 'rgba(245,158,11,0.12)', color: informativa ? 'var(--ink2)' : '#92400e' }}>
+                        {voce.note.map((n, i) => <li key={i}>{n}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                </label>
+              );
+            })}
           </div>
         )}
 

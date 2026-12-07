@@ -9,7 +9,8 @@ import { useTrends, type TemaTolto, type TrendingTopic } from '@/hooks/useTrends
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import { resolveProfession } from '@/lib/brand/profession';
-import { avvisoDopoRisultati, avvisoTema, nicchiaDelKit, testoDelKit, type KitPerIdee } from '@/lib/brand/ideeSicure';
+import { avvisoDopoRisultati, avvisoTema, esempiInTema, nicchiaDelKit, testoDelKit, type KitPerIdee } from '@/lib/brand/ideeSicure';
+import { chiaveUltima, ricercaDelSito, sitoDellaRicerca } from '@/services/trendUltima';
 import { numeroBreve } from '@/lib/brand/virali';
 import SviluppaIdea from '@/components/SviluppaIdea';
 
@@ -21,14 +22,12 @@ interface TrendExplorerProps {
  * Ultima ricerca del brand, salvata nel browser (note revisione v4: si perdeva
  * cambiando pagina). Revisione v5: con la data («quando») e i temi tolti.
  */
-type UltimaRicerca = { niche: string; platform: string; avviso: string | null; trends: TrendingTopic[]; quando?: string; tolte?: TemaTolto[] };
+type UltimaRicerca = { niche: string; platform: string; avviso: string | null; trends: TrendingTopic[]; quando?: string; tolte?: TemaTolto[]; sito?: string };
 
 function dataOra(iso: string | null | undefined): string {
   if (!iso || !Number.isFinite(Date.parse(iso))) return '';
   return new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 }
-
-const chiaveUltima = (brandId: string) => `trend:ultima:${brandId}`;
 
 function leggiUltima(brandId: string | null): UltimaRicerca | null {
   if (!brandId) return null;
@@ -55,6 +54,8 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
   const { toast } = useToast();
   const kit = activeBrand as (KitPerIdee & Parameters<typeof resolveProfession>[0]) | null;
   const settore = activeBrand ? resolveProfession(kit).profile.settore : '';
+  // Revisione v6: la ricerca salvata vale solo per il sito principale di adesso.
+  const sitoAdesso = sitoDellaRicerca((activeBrand as { website_url?: string | null } | null)?.website_url);
   const [niche, setNiche] = useState('');
   const [platform, setPlatform] = useState('instagram');
   const [lastNiche, setLastNiche] = useState('');
@@ -75,7 +76,12 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
   useEffect(() => {
     if (!activeBrand || pronto === activeBrandId) return;
     setPronto(activeBrandId);
-    const u = leggiUltima(activeBrandId);
+    const salvata = leggiUltima(activeBrandId);
+    // Ricerca dello studio di prima (il sito principale è cambiato): non si riprende.
+    const u = salvata && ricercaDelSito(salvata, sitoAdesso) ? salvata : null;
+    if (salvata && !u && activeBrandId) {
+      try { window.localStorage.removeItem(chiaveUltima(activeBrandId)); } catch { /* niente */ }
+    }
     if (u) {
       setNiche(u.niche);
       setPlatform(u.platform || 'instagram');
@@ -104,7 +110,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       // 03/12/2026 non hanno il brand: quelle valgono solo con un brand solo.
       const brandAllaRichiesta = activeBrandId;
       void ultimaDalDatabase(activeBrandId, brands.length === 1).then((r) => {
-        if (!r || !r.trends.length || cercatoQui.current || brandAllaRichiesta !== activeBrandId) return;
+        if (!r || !r.trends.length || cercatoQui.current || brandAllaRichiesta !== activeBrandId || !ricercaDelSito(r, sitoAdesso)) return;
         const piattaforma = r.platform || 'instagram';
         if (brandAllaRichiesta) {
           salvataNelDb.current[brandAllaRichiesta] = JSON.stringify({ niche: r.niche, platform: piattaforma, avviso: r.avviso ?? null, quando: r.quando, tolte: r.tolte || [], trends: r.trends });
@@ -119,17 +125,17 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
         ripristina(r.trends);
       });
     }
-  }, [activeBrand, activeBrandId, brands.length, kit, settore, pronto, ripristina, ultimaDalDatabase]);
+  }, [activeBrand, activeBrandId, brands.length, kit, settore, sitoAdesso, pronto, ripristina, ultimaDalDatabase]);
 
   // Ogni cambio della lista (ricerca, «Generane altri», tema tolto) si salva
   // nel browser e, poco dopo, in database (revisione v6: così si ritrova da
   // un altro computer e con più brand).
   useEffect(() => {
     if (!lastNiche || pronto !== activeBrandId) return;
-    const u = { niche: lastNiche, platform: lastPlatform || platform, avviso, trends, quando: quando || undefined, tolte };
+    const u = { niche: lastNiche, platform: lastPlatform || platform, avviso, trends, quando: quando || undefined, tolte, sito: sitoAdesso };
     salvaUltima(activeBrandId, u);
     if (!activeBrandId) return;
-    const perDb = { niche: u.niche, platform: u.platform, avviso: avviso ?? null, quando: quando || '', tolte, trends };
+    const perDb = { niche: u.niche, platform: u.platform, avviso: avviso ?? null, quando: quando || '', tolte, trends, sito: sitoAdesso };
     const json = JSON.stringify(perDb);
     if (salvataNelDb.current[activeBrandId] === json) return;
     const brand = activeBrandId;
@@ -138,7 +144,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       void salvaUltimaRicerca(brand, perDb).then((ok) => { if (!ok) delete salvataNelDb.current[brand]; });
     }, 1200);
     return () => window.clearTimeout(t);
-  }, [trends, lastNiche, lastPlatform, platform, avviso, activeBrandId, pronto, quando, tolte, salvaUltimaRicerca]);
+  }, [trends, lastNiche, lastPlatform, platform, avviso, activeBrandId, pronto, quando, tolte, sitoAdesso, salvaUltimaRicerca]);
 
   const cerca = async (testo: string, piattaforma: string, append: boolean, chiesto = testo) => {
     cercatoQui.current = true;
@@ -217,7 +223,12 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
               {searching ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Search className="h-4 w-4" aria-hidden="true" />}
             </Button>
           </div>
-          <p className="text-[11px]" style={{ color: 'var(--ink3)' }}>Già scritto dal tuo Brand Kit: cambialo se vuoi un altro tema.</p>
+          {/* Revisione v6: «Già scritto dal tuo Brand Kit» solo quando è vero. */}
+          {niche.trim() && activeBrand && niche.trim().toLocaleLowerCase('it') === nicchiaDelKit(kit, settore).trim().toLocaleLowerCase('it') ? (
+            <p className="text-[11px]" style={{ color: 'var(--ink3)' }} data-testid="tema-dal-kit">Già scritto dal tuo Brand Kit: cambialo se vuoi un altro tema.</p>
+          ) : niche.trim() && lastNiche && niche.trim() === lastNiche.trim() ? (
+            <p className="text-[11px]" style={{ color: 'var(--ink3)' }} data-testid="tema-ultima-ricerca">È il tema della tua ultima ricerca: cambialo se vuoi un altro tema.</p>
+          ) : null}
         </div>
         {avviso && (
           <div
@@ -270,10 +281,11 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
                 )}
 
                 {/* 1-2 video della libreria Video virali che parlano di questo tema. */}
-                {trend.esempi && trend.esempi.length > 0 && (
+                {/* Revisione v6: la riga c'è solo se un video parla davvero del tema cercato. */}
+                {esempiInTema(trend.esempi, lastNiche).length > 0 && (
                   <div className="space-y-1">
                     <div className="text-[10px] font-semibold" style={{ color: 'var(--ink3)' }}>Ne parlano nella libreria Video virali:</div>
-                    {trend.esempi.map((e) => (
+                    {esempiInTema(trend.esempi, lastNiche).map((e) => (
                       <a
                         key={e.id}
                         href={e.url}

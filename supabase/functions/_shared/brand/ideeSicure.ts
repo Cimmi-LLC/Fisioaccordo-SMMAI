@@ -396,12 +396,18 @@ function testaDelVideo(v: VideoPerEsempio): string {
  * basta; la prima parola del tema pesa di più, perché di solito è l'argomento
  * («Vertigini posizionali»). Lo stesso video su Instagram e TikTok vale uno.
  */
-export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 2): EsempioTema[] {
+export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 2, nicchia = ''): EsempioTema[] {
   const T = radici(tema);
   if (T.length === 0) return [];
+  // Revisione v6 (03/12/2026): sotto le idee sul pavimento pelvico c'erano
+  // video su capelli, ernie e cervicale, legati per una parola del titolo.
+  // Con la nicchia cercata, un video vale solo se ne dice almeno una parola
+  // in testa; se la libreria non ha il tema, la riga non si mostra.
+  const N = radici(nicchia);
   const trovati = (Array.isArray(video) ? video : [])
     .map((v) => {
       const testa = new Set(radici(testaDelVideo(v)));
+      if (N.length > 0 && !N.some((r) => testa.has(r))) return { v, punti: 0, inTesta: false };
       const resto = new Set(radici([v.didascalia, String(v.trascrizione || '').slice(0, 600)].join(' ')));
       let punti = 0;
       let inTesta = false;
@@ -431,6 +437,21 @@ export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 
     }));
 }
 
+/**
+ * Gli esempi già trovati che parlano davvero della nicchia cercata (stessa
+ * regola di esempiPerTema, sull'argomento del video). Serve per le ricerche
+ * già salvate e finché la funzione dei Trend non è aggiornata.
+ */
+export function esempiInTema<E extends { argomento?: string | null }>(esempi: E[] | null | undefined, nicchia: string): E[] {
+  const N = radici(nicchia);
+  const lista = Array.isArray(esempi) ? esempi : [];
+  if (N.length === 0) return lista;
+  return lista.filter((e) => {
+    const A = new Set(radici(e?.argomento));
+    return N.some((r) => A.has(r));
+  });
+}
+
 // ── Ultima ricerca dei Trend, salvata in database per brand (revisione v6) ──
 //
 // Note v6: rientrando nei Trend il ripiego dal database funzionava solo con
@@ -452,6 +473,11 @@ export type UltimaRicercaSalvata<T = unknown> = {
   quando: string;
   tolte: Array<{ topic: string; motivo: string }>;
   trends: T[];
+  /**
+   * Il sito principale del brand quando la ricerca è stata fatta (revisione
+   * v6): se il sito cambia, la ricerca è dello studio di prima e non si riprende.
+   */
+  sito?: string;
 };
 
 /** Vero se la riga è il riepilogo dell'ultima ricerca, non un tema. */
@@ -497,6 +523,7 @@ export function leggiUltimaRicerca<T = unknown>(
           .map((t) => ({ topic: String(t?.topic ?? ''), motivo: String(t?.motivo ?? '') }))
           .filter((t) => t.topic),
         trends: u.trends,
+        ...(typeof u.sito === 'string' ? { sito: u.sito } : {}),
       };
     } catch { /* riga rovinata: si prova la precedente */ }
   }

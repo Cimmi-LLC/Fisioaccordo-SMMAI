@@ -37,6 +37,8 @@ export interface RicercaDalDatabase {
   platform?: string;
   avviso?: string | null;
   tolte?: TemaTolto[];
+  /** Il sito principale quando è stata fatta (revisione v6). */
+  sito?: string;
 }
 
 export const useTrends = () => {
@@ -203,7 +205,10 @@ export const useTrends = () => {
         .order('created_at', { ascending: false })
         .limit(3);
       const u = leggiUltimaRicerca<TrendingTopic>(data as any[], brandId);
-      if (u && u.trends.length) return { niche: u.niche, quando: u.quando, trends: u.trends, platform: u.platform, avviso: u.avviso, tolte: u.tolte };
+      if (u && u.trends.length) return { niche: u.niche, quando: u.quando, trends: u.trends, platform: u.platform, avviso: u.avviso, tolte: u.tolte, sito: u.sito };
+      // Riepilogo vuoto (ricerca azzerata al cambio del sito, revisione v6):
+      // niente ripiego sui temi vecchi, che sono dello studio di prima.
+      if (u) return null;
     }
     if (!unBrandSolo) return null;
     const { data, error } = await supabase
