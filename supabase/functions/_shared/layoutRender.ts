@@ -264,20 +264,39 @@ export function coloriDelBrand(brand: Record<string, unknown>, paletteAccent?: u
 export const DISEGNI_IN_PARALLELO = 1;
 
 /** Chiama la funzione stessa per disegnare una slide, col token dell'utente. */
+// Prova di carico del 07/12/2026: con 3 post chiesti insieme Supabase ha
+// fermato per troppo calcolo il lavoro che disegna (risposta 546) e 8 slide
+// su 15 sono rimaste da fare. Sugli errori del server e di rete il disegno si
+// riprova due volte, con una pausa: rifare una slide la riscrive uguale.
+const DISEGNO_RIPROVABILE = new Set([502, 503, 504, 546]);
+const DISEGNO_PAUSE_MS = [1500, 4000];
+
 export async function chiamaDisegno(funzione: string, authHeader: string, body: Record<string, unknown>): Promise<{ ok: boolean; errore?: string }> {
   const url = Deno.env.get("SUPABASE_URL");
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
   if (!url || !anon) return { ok: false, errore: "configurazione Supabase mancante" };
-  try {
-    const r = await fetch(`${url}/functions/v1/${funzione}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: authHeader, apikey: anon },
-      body: JSON.stringify(body),
-    });
-    if (r.ok) return { ok: true };
-    const j = await r.json().catch(() => null) as { error?: string } | null;
-    return { ok: false, errore: j?.error || `HTTP ${r.status}` };
-  } catch (e) {
-    return { ok: false, errore: (e as Error).message };
+  for (let tentativo = 0; ; tentativo++) {
+    const pausa = DISEGNO_PAUSE_MS[tentativo];
+    try {
+      const r = await fetch(`${url}/functions/v1/${funzione}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: authHeader, apikey: anon },
+        body: JSON.stringify(body),
+      });
+      if (r.ok) return { ok: true };
+      if (DISEGNO_RIPROVABILE.has(r.status) && pausa !== undefined) {
+        await r.body?.cancel();
+        await new Promise((ok) => setTimeout(ok, pausa));
+        continue;
+      }
+      const j = await r.json().catch(() => null) as { error?: string } | null;
+      return { ok: false, errore: j?.error || `HTTP ${r.status}` };
+    } catch (e) {
+      if (pausa !== undefined) {
+        await new Promise((ok) => setTimeout(ok, pausa));
+        continue;
+      }
+      return { ok: false, errore: (e as Error).message };
+    }
   }
 }
