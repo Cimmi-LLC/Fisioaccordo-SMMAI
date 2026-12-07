@@ -9,9 +9,9 @@
  */
 export async function removeWhiteBackground(
   src: string,
-  options: { threshold?: number; softness?: number } = {}
+  options: { threshold?: number; softness?: number; maxLato?: number } = {}
 ): Promise<string> {
-  const { threshold = 235, softness = 20 } = options;
+  const { threshold = 235, softness = 20, maxLato = 0 } = options;
 
   return new Promise<string>((resolve, reject) => {
     const img = new Image();
@@ -19,11 +19,14 @@ export async function removeWhiteBackground(
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
+        // maxLato: il logo si salva nel Brand Kit come immagine intera, quindi
+        // lo si riduce (un logo non serve più grande di così).
+        const scala = maxLato > 0 ? Math.min(1, maxLato / Math.max(img.naturalWidth, img.naturalHeight)) : 1;
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scala));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scala));
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas non disponibile');
-        ctx.drawImage(img, 0, 0);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const px = data.data;
         for (let i = 0; i < px.length; i += 4) {
