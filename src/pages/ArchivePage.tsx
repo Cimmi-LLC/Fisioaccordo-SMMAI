@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, BookImage, CheckCircle2, Clock, Copy, Download, Eye, Trash2, Loader2, RefreshCw, Undo2, Video } from 'lucide-react';
-import { listArchive, deleteArchived, markPublished, markUnpublished, syncPublishedFromScheduler, listStoryBatches, listCopioni, miniatureCaroselli, slideDelCarosello, caroselloDellaRiga } from '@/services/archiveService';
+import { listArchive, deleteArchived, deleteStoryBatch, deleteCopione, markPublished, markUnpublished, syncPublishedFromScheduler, listStoryBatches, listCopioni, miniatureCaroselli, slideDelCarosello, caroselloDellaRiga } from '@/services/archiveService';
 import { SemaforoPannello, useControlloSemaforo } from '@/components/semaforo/Semaforo';
 import { semaforoDelBrand } from '@/lib/semaforoBrand';
 import type { ArchiveRow, ExtraRow, CaroselloProdotto } from '@/services/archiveService';
@@ -105,10 +105,10 @@ const ArchivePage: React.FC = () => {
     const ultimo = () => mio === giro.current;
     setLoading(true);
     if (s === 'storie') {
-      const r = await listStoryBatches(activeBrandId);
+      const r = (await listStoryBatches(activeBrandId)).filter((x) => !inEliminazione.current.has(x.id));
       if (ultimo()) setExtraRows(r);
     } else if (s === 'copioni') {
-      const r = await listCopioni(activeBrandId);
+      const r = (await listCopioni(activeBrandId)).filter((x) => !inEliminazione.current.has(x.id));
       if (ultimo()) setExtraRows(r);
     } else {
       const lista = (await listArchive(s === 'pubblicato', activeBrandId)).filter((r) => !inEliminazione.current.has(r.id));
@@ -179,6 +179,31 @@ const ArchivePage: React.FC = () => {
         }
       },
       ripristina: () => { inEliminazione.current.delete(row.id); setRows((prev) => {
+        if (prev.some((r) => r.id === row.id)) return prev;
+        const n = [...prev];
+        n.splice(Math.max(0, Math.min(posto, n.length)), 0, row);
+        return n;
+      }); },
+    });
+  };
+
+  // Elimina anche su storie, recensioni e copioni (note revisione v6), con
+  // gli stessi 10 secondi per annullare.
+  const handleDeleteExtra = (row: ExtraRow) => {
+    const posto = extraRows.findIndex((r) => r.id === row.id);
+    setExtraRows((prev) => prev.filter((r) => r.id !== row.id));
+    inEliminazione.current.add(row.id);
+    conAnnulla({
+      titolo: 'Eliminato',
+      esegui: async () => {
+        const ok = row.kind === 'copione' ? await deleteCopione(row.id) : await deleteStoryBatch(row.id);
+        inEliminazione.current.delete(row.id);
+        if (!ok) {
+          toast({ title: 'Eliminazione non riuscita', description: 'È ancora in archivio. Riprova tra poco.', variant: 'destructive' });
+          load(scheda);
+        }
+      },
+      ripristina: () => { inEliminazione.current.delete(row.id); setExtraRows((prev) => {
         if (prev.some((r) => r.id === row.id)) return prev;
         const n = [...prev];
         n.splice(Math.max(0, Math.min(posto, n.length)), 0, row);
@@ -352,6 +377,9 @@ const ArchivePage: React.FC = () => {
                   <button onClick={() => handleCopy(row)} style={smallBtn} disabled={!row.text}>
                     <Copy style={{ width: 13, height: 13 }} />
                     Copia
+                  </button>
+                  <button onClick={() => handleDeleteExtra(row)} style={{ ...smallBtn, marginLeft: 'auto' }} aria-label={`Elimina «${row.title}»`} title="Elimina">
+                    <Trash2 style={{ width: 13, height: 13 }} aria-hidden="true" />
                   </button>
                 </div>
               </div>

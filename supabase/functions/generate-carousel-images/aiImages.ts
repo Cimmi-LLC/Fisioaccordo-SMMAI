@@ -13,6 +13,7 @@
 
 import { getProfession, DEFAULT_PROFESSION_ID, type ProfessionProfile } from "../_shared/brand/profession.ts";
 import { tempoPerChiamata } from "../_shared/durata.ts";
+import { SENZA_PERSONE_IT, soggettoSenzaPersone, paroleSenzaPersone } from "../_shared/brand/fotoSenzaPersone.ts";
 
 const OPENAI_IMAGE_ENDPOINT = "https://api.openai.com/v1/images/generations";
 const AI_IMAGE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -107,6 +108,8 @@ type SlideLike = {
  * Prompt immagine: ramo notturno neon oppure fotografia editoriale ambientata
  * dove lavora chi pubblica (studio di fisioterapia, cucina del nutrizionista,
  * palestra del personal trainer...). Senza professione resta la fisioterapia.
+ * In tutti e due i rami mai persone (note revisione v6, 04/12/2026): le
+ * persone vere entrano solo con le foto vere dello studio.
  */
 export function buildAiPrompt(
   slide: SlideLike | null,
@@ -118,7 +121,7 @@ export function buildAiPrompt(
   const tema = String(slide?.theme || slide?.topic || "").trim();
   const titolo = String(slide?.title || slide?.titolo || slide?.hook || "").trim();
   const corpo = String(slide?.body || slide?.testo || slide?.sottotitolo || "").trim();
-  const keywords = Array.isArray(slide?.keywords_stock) ? slide!.keywords_stock!.join(", ") : "";
+  const keywords = paroleSenzaPersone(Array.isArray(slide?.keywords_stock) ? slide!.keywords_stock!.join(", ") : "");
 
   if (stile === "neon") {
     return [
@@ -136,18 +139,16 @@ export function buildAiPrompt(
 
   return [
     "Fotografia editoriale professionale per " + prof.imageScene + ".",
-    tema
-      ? "SOGGETTO OBBLIGATORIO: la scena deve mostrare in modo riconoscibile " + prof.imageSubject + " legato a: " + tema + ". Questo e il vincolo piu importante di tutti. Resta nel mondo di " + prof.settore + ": niente ambienti o attrezzature di altri mestieri."
-      : "",
+    SENZA_PERSONE_IT,
+    tema ? soggettoSenzaPersone(tema, prof.settore) : "",
     titolo ? "Contesto del messaggio: " + titolo + "." : "",
     corpo ? "Dettaglio: " + corpo.slice(0, 160) + "." : "",
     keywords ? "Elementi utili: " + keywords + "." : "",
     "Stile: fotografia reale scattata con obiettivo 50mm, luce naturale morbida e diffusa, ambiente moderno pulito e accogliente, palette calda e neutra (bianco, beige, legno chiaro, tocchi di verde salvia), profondita di campo cinematografica, altissimo dettaglio, aspetto autentico e non artefatto.",
-    "Persone: adulti europei realistici, corporatura normale, espressione serena e credibile, " + prof.imageOutfit + ". Mani e volti anatomicamente corretti.",
     isCover
       ? "Inquadratura di grande impatto con soggetto centrale e ampio spazio negativo in alto e in basso per inserire del testo."
       : "Inquadratura naturale con spazio negativo laterale per inserire del testo.",
-    "VIETATO nella immagine: qualunque testo, lettera, numero, scritta, logo, filigrana, watermark, interfaccia grafica, collage, bordi o cornici. Niente stile 3D, cartoon, illustrazione o rendering. Niente arti o dita deformate.",
+    "VIETATO nella immagine: qualunque testo, lettera, numero, scritta, logo, filigrana, watermark, interfaccia grafica, collage, bordi o cornici. Niente stile 3D, cartoon, illustrazione o rendering. " + SENZA_PERSONE_IT,
   ].filter(Boolean).join(" ");
 }
 

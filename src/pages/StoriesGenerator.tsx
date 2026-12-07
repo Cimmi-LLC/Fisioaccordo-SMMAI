@@ -4,6 +4,8 @@ import StoriesApp from '@/components/stories/StoriesApp';
 import { fisioaccordoClient } from '@/data/fisioaccordoStoryConfig';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { resolveProfession } from '@/lib/brand/profession';
+import { useLayoutDelBrand, type BrandPerLayout } from '@/hooks/useLayoutDelBrand';
+import { stileStoriaDaPost } from '@/lib/storieComeIPost';
 
 const isLightHex = (hex: string): boolean => {
   const h = hex.replace('#', '');
@@ -17,6 +19,13 @@ const isLightHex = (hex: string): boolean => {
 
 const StoriesGenerator = () => {
   const { activeBrand } = useActiveBrand();
+  // Grafica dei caroselli del brand: lo sfondo «Come i post» delle storie la
+  // riprende (revisione v6, stessa grafica per post e storie).
+  const layoutPost = useLayoutDelBrand(activeBrand as BrandPerLayout);
+  const stilePost = useMemo(
+    () => (activeBrand && !layoutPost.pilota ? stileStoriaDaPost(layoutPost.layout, layoutPost.colori) : null),
+    [activeBrand, layoutPost.pilota, layoutPost.layout, layoutPost.colori],
+  );
 
   const client = useMemo(() => {
     if (!activeBrand) return fisioaccordoClient;
@@ -43,6 +52,8 @@ const StoriesGenerator = () => {
       // del brand; il logo resta il logo.
       templateDataUrl: null,
       logoUrl: activeBrand.logo_url || null,
+      // Sfondo «Come i post»: layout e colori del Kit dei caroselli.
+      stilePost,
       profession: {
         label: prof.label,
         settore: prof.profile.settore,
@@ -87,7 +98,7 @@ const StoriesGenerator = () => {
         mission: activeBrand.mission,
       },
     };
-  }, [activeBrand]);
+  }, [activeBrand, stilePost]);
 
   // Warn the user explicitly when brand colors are missing (fallback Fisioaccordo)
   const usingFallbackColors = !!activeBrand && (

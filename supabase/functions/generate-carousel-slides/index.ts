@@ -34,7 +34,8 @@ import { sanitize } from "../_shared/brand/genesisPrompt.ts";
 import type { SlideRole } from "../_shared/brand/archetypes.ts";
 import { COST_NB2_IMAGE_1K } from "../_shared/brand/costs.ts";
 import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
-import { evidenziaAuto, isLayoutId, layoutDiBase, produceConNb2, vuoleFoto, type LayoutId } from "../_shared/brand/layouts.ts";
+import { evidenziaAuto, isLayoutId, produceConNb2, vuoleFoto, type LayoutId } from "../_shared/brand/layouts.ts";
+import { layoutDelleSlide } from "../_shared/brand/layoutScelto.ts";
 import { messaggioBrand, messaggioLimite, messaggioLogin } from "../_shared/messaggiAccesso.ts";
 import { applicaSlide, chiudiProduzione, contaFatte, scriviSlides, statoFinale, type IoRiga, type RigaSlides } from "../_shared/brand/carouselSlides.ts";
 import {
@@ -353,12 +354,11 @@ async function disegnaSlideLayout(
     const b = (brand || {}) as Record<string, unknown>;
     const tutte = await fotoDelBrand(supabase, brandId, b);
 
-    // Template scelto: il suo layout. Senza template (brand nuovo, wizard
-    // saltato, proposte mai scelte) o con un template del tipo vecchio,
-    // disegnato dal modello: il layout di base, nei colori del kit.
-    const layout: LayoutId = v && isLayoutId(v.genome?.layout)
-      ? v.genome!.layout as LayoutId
-      : layoutDiBase((b.genome as { layout?: unknown } | null)?.layout, tutte.length > 0);
+    // Layout scelto in Impostazioni (genome.layout_scelto, revisione v6),
+    // altrimenti quello del template approvato. Senza template (brand nuovo,
+    // wizard saltato, proposte mai scelte) o con un template del tipo
+    // vecchio, disegnato dal modello: il layout di base, nei colori del kit.
+    const layout: LayoutId = layoutDelleSlide({ genoma: b.genome, variante: v?.genome?.layout, haFoto: tutte.length > 0 });
 
     // Foto: una vera dello studio che c'entra col tema del carosello (le
     // etichette della foto contro titolo e copertina); se nessuna c'entra, la

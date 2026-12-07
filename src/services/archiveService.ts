@@ -139,6 +139,24 @@ export async function deleteArchived(id: string): Promise<boolean> {
   return !error;
 }
 
+/**
+ * Elimina un lotto di storie o un copione dall'Archivio (note revisione v6:
+ * lì non c'era il tasto Elimina). Vero solo se la riga è sparita davvero:
+ * se le regole del database la proteggono, la cancellazione non dà errore
+ * ma non toglie niente.
+ */
+async function eliminaRiga(tabella: 'generated_story_batches' | 'virali_copioni', id: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from(tabella).delete().eq('id', id).select('id');
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export const deleteStoryBatch = (id: string): Promise<boolean> => eliminaRiga('generated_story_batches', id);
+export const deleteCopione = (id: string): Promise<boolean> => eliminaRiga('virali_copioni', id);
+
 /** Riporta un contenuto in «Non pubblicato» (annulla «Segna pubblicato»). */
 export async function markUnpublished(id: string): Promise<boolean> {
   const { error } = await supabase

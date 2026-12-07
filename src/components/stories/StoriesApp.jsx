@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { Crosshair, Pencil, RefreshCw } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { SFONDI_PRONTI, dipingi, disegnaSfondo, impaginaRecensioni, impaginaStoria, titoloRecensioni } from "@/lib/storieDisegno";
@@ -10,7 +11,10 @@ import { messaggioErrore } from "@/lib/errors";
 import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, RIGA_CURSORE, STORIE_CURSORE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, conNumero, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, fraseStorieArrivate, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nRecensioni, nStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi, unaRecensionePerStoria } from "@/lib/storie";
 import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, rifinisciStorie, testoDelKit } from "@/lib/storiePrompt";
 import { invocaConTempo } from "@/lib/storieChiamate";
-import { caricaArchivioBrand, caricaFotoDelBrand, salvaFuocoFoto } from "@/lib/storieCarica";
+import { caricaArchivioBrand, caricaFotoDelBrand, contaFotoDelBrand, salvaFuocoFoto } from "@/lib/storieCarica";
+import { avvisoGalleriaVuota, conFotoDiPartenza, fonteConVolto, vociPersoneInFoto } from "@/lib/storieGalleria";
+import { SFONDO_COME_I_POST, anteprimaComeIPost, disegnaSfondoComeIPost } from "@/lib/storieComeIPost";
+import { nomeLayout } from "@/lib/layoutDelBrand";
 import { unisciUltimi } from "@/lib/storieUltimi";
 import { esitoLettoValido, righeDelLotto, righeRecensione, storiaDaTesto, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
 import { SemaforoPannello, useControlloSemaforo } from "@/components/semaforo/Semaforo";
@@ -401,8 +405,14 @@ async function cercaFotoPer(story, info, forza=false){
 // c'è; null = fuoco di serie (src/lib/storieDisegno.ts). Al massimo 1,5 s,
 // mai errori.
 async function fuocoDellaFoto(img,tags){
-  if(!img)return null;
-  return (await trovaFuoco(img,{tags})).fuoco;
+  return (await fuocoEVoltoDellaFoto(img,tags)).fuoco;
+}
+// Punto focale e, insieme, se il riconoscitore ha trovato un volto: una
+// persona in una foto che non è dello studio va segnata (revisione v6).
+async function fuocoEVoltoDellaFoto(img,tags){
+  if(!img)return {fuoco:null,conVolto:false};
+  const {fuoco,fonte}=await trovaFuoco(img,{tags});
+  return {fuoco,conVolto:fonteConVolto(fonte)};
 }
 
 async function loadImg(src){
@@ -444,6 +454,12 @@ async function ensureFont(family){
 // src/lib/storieDisegno.ts (provati nei test): il blocco si misura prima e
 // si mette al centro della zona libera, ogni riga centrata.
 export const DEFAULT_BGS=SFONDI_PRONTI;
+// Sfondo «Come i post» (revisione v6): la storia nella stessa famiglia del
+// layout dei caroselli, coi colori del Kit (src/lib/storieComeIPost.ts). Vale
+// solo senza template caricato; senza stile del brand si torna a «Morbido».
+function stileComeIPost(client){
+  return !client.templateDataUrl&&client.defaultBg===SFONDO_COME_I_POST&&client.stilePost?client.stilePost:null;
+}
 
 // opz.adesivoQuiz: "guida" nell'anteprima, "vuoto" nei file da scaricare o programmare.
 async function renderJpeg(story, client, photoImg, opz={}){
@@ -452,12 +468,17 @@ async function renderJpeg(story, client, photoImg, opz={}){
   const ctx=cv.getContext("2d");
   const fn="'"+(client.brandFont||"Montserrat")+"', sans-serif";
   const colors=client.brandColors?.length>=2?client.brandColors:["#2d6a2d","#7bc67b"];
-  // Le storie hanno il fondo chiaro: un colore del brand che lì non si legge diventa inchiostro.
-  const primary=coloreLeggibile(colors[0]), secondary=coloreLeggibile(colors[1]||colors[0]);
+  const stile=stileComeIPost(client);
+  // Le storie hanno il fondo chiaro: un colore del brand che lì non si legge
+  // diventa inchiostro. Con «Come i post» i colori vengono dal layout.
+  const primary=stile?stile.testo:coloreLeggibile(colors[0]), secondary=stile?stile.titolo:coloreLeggibile(colors[1]||colors[0]);
 
-  // Background: template caricato, altrimenti sfondo di default coi colori
-  // del brand (mai il logo a tutta pagina).
-  if(client.templateDataUrl){
+  // Background: «Come i post», template caricato, altrimenti sfondo di
+  // default coi colori del brand (mai il logo a tutta pagina).
+  if(stile){
+    if(stile.fontTitolo)await ensureFont(stile.fontTitolo.famiglia);
+    disegnaSfondoComeIPost(ctx,W,H,stile);
+  } else if(client.templateDataUrl){
     const bg=await loadImg(client.templateDataUrl);
     if(bg) ctx.drawImage(bg,0,0,W,H);
     else disegnaSfondo(ctx,W,H,colors,client.defaultBg);
@@ -466,7 +487,7 @@ async function renderJpeg(story, client, photoImg, opz={}){
   }
 
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
-  const { elementi }=impaginaStoria({...story,typeLabel:etichettaTipo(story)},{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura,adesivoQuiz:opz.adesivoQuiz||"guida"});
+  const { elementi }=impaginaStoria({...story,typeLabel:etichettaTipo(story)},{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura,adesivoQuiz:opz.adesivoQuiz||"guida",accento:stile?.accento,fontTitolo:stile?.fontTitolo||null});
   dipingi(ctx,elementi,photoImg,{fuoco:opz.fuoco||null});
   return cv.toDataURL("image/jpeg",0.93);
 }
@@ -487,8 +508,12 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn
   const darkCol = colors.reduce((a,b)=>lum(a)<=lum(b)?a:b, p1);
   const lightCol = colors.reduce((a,b)=>lum(a)>=lum(b)?a:b, p2);
 
-  // 1. Draw background: template caricato o sfondo di default del brand.
-  if(client.templateDataUrl){
+  // 1. Draw background: «Come i post», template caricato o sfondo di
+  // default del brand. Titolo e card restano su fondo bianco: si leggono su tutti.
+  const stile=stileComeIPost(client);
+  if(stile){
+    disegnaSfondoComeIPost(ctx,W,H,stile);
+  } else if(client.templateDataUrl){
     const bg = await loadImg(client.templateDataUrl);
     if(bg) ctx.drawImage(bg,0,0,W,H);
     else disegnaSfondo(ctx,W,H,colors,client.defaultBg);
@@ -744,8 +769,8 @@ function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto,o
       // Punto focale: quello salvato sulla foto del brand (scelto a mano o
       // calcolato al caricamento), altrimenti il volto trovato nella foto.
       const rec=pi&&info?.record&&info.brand===url?info.record:null;
-      const fuoco=await fuocoDellaFoto(pi,rec?.tags);
-      if(pi)foto={id:rec?.id||url,url,tags:rec?.tags||null,caption:rec?.caption||null,larghezza:pi.naturalWidth||pi.width||0,altezza:pi.naturalHeight||pi.height||0,fuoco,delBrand:!!rec};
+      const {fuoco,conVolto}=await fuocoEVoltoDellaFoto(pi,rec?.tags);
+      if(pi)foto={id:rec?.id||url,url,tags:rec?.tags||null,caption:rec?.caption||null,larghezza:pi.naturalWidth||pi.width||0,altezza:pi.naturalHeight||pi.height||0,fuoco,delBrand:!!rec,conVolto:!rec&&conVolto};
       jpgNuovo=await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"guida"});
       finaleNuovo=domandaQuiz?await renderJpeg(story,client,pi,{fuoco,adesivoQuiz:"vuoto"}):null;
     }catch(e){console.error(e);}
@@ -862,6 +887,12 @@ export default function StoriesApp({ client: clientProp }){
   const [temaConfermato,setTemaConfermato]=useState("");
   const [types,setTypes]=useState(()=>{const t=tipiValidi(clientProp?.selectedTypes||["quiz","curiosita","consiglio","sapevi_che"]);return t.length?t:["quiz","curiosita","consiglio","sapevi_che"];});
   const [withPhotos,setWithPhotos]=useState(true);
+  // Foto nella Galleria del brand (null = non si sa). Con la Galleria vuota
+  // si parte da «Solo testo», finché la persona non sceglie da sola
+  // (revisione v6: le foto generate sembravano lo studio e non lo erano).
+  const [fotoGalleria,setFotoGalleria]=useState(null);
+  const sceltaFotoToccata=useRef(false);
+  const scegliFoto=(v)=>{sceltaFotoToccata.current=true;setWithPhotos(v);};
   const [loading,setLoading]=useState(false);
   const [genMsg,setGenMsg]=useState("");
   const [err,setErr]=useState("");
@@ -895,7 +926,8 @@ export default function StoriesApp({ client: clientProp }){
   const [storyTemplate,setStoryTemplate]=useState(genClient?.templateDataUrl||null);
   const [reviewTemplate,setReviewTemplate]=useState(null);
   // Sfondo di default scelto (quando non c'è un template caricato).
-  const [defaultBg,setDefaultBgState]=useState(()=>{try{return localStorage.getItem("smm_default_bg_"+(genClient?.id||""))||"morbido";}catch{return "morbido";}});
+  // Di serie «Come i post» (revisione v6); chi aveva già scelto uno sfondo lo ritrova.
+  const [defaultBg,setDefaultBgState]=useState(()=>{try{return localStorage.getItem("smm_default_bg_"+(genClient?.id||""))||SFONDO_COME_I_POST;}catch{return SFONDO_COME_I_POST;}});
   const setDefaultBg=(v)=>{setDefaultBgState(v);try{localStorage.setItem("smm_default_bg_"+(genClient?.id||""),v);}catch{}};
 
   const sharedTemplate = storyTemplate || reviewTemplate || genClient?.templateDataUrl || null;
@@ -942,6 +974,17 @@ export default function StoriesApp({ client: clientProp }){
     reader.readAsDataURL(file);
   };
   const brandReale=!!genClient?.id&&genClient.id!=="active-brand"&&genClient.id!=="fisioaccordo-default";
+  useEffect(()=>{
+    let vivo=true;
+    setFotoGalleria(null);
+    if(!brandReale)return;
+    contaFotoDelBrand(genClient.id).then(n=>{if(vivo)setFotoGalleria(n);});
+    return ()=>{vivo=false;};
+  },[brandReale,genClient?.id]);
+  useEffect(()=>{
+    setWithPhotos(v=>conFotoDiPartenza(fotoGalleria,sceltaFotoToccata.current,v));
+  },[fotoGalleria]);
+  const avvisoGalleria=avvisoGalleriaVuota(fotoGalleria,withPhotos);
   // Foto del brand per un lotto: lette qui e spartite guardando il testo di
   // ogni storia (prima le pertinenti, poi la generica, mai due di fila).
   // Se non si riescono a leggere, sceglie il server come prima (piano).
@@ -1081,7 +1124,7 @@ export default function StoriesApp({ client: clientProp }){
   const ctxSemaforo=useMemo(()=>({cliente:genClient,tema:lotto.tema,oggi:new Date(),ultimi:lotto.ultimi}),[genClient,lotto]);
   const righeLotto=useMemo(()=>{
     const chiave=m=>m?(m.id||m.url):null;
-    const foto=stories.map((st,i)=>vociFotoStoria(fotoMeta[i]||null,st,{vicine:[chiave(fotoMeta[i-1]),chiave(fotoMeta[i+1])]}));
+    const foto=stories.map((st,i)=>[...vociFotoStoria(fotoMeta[i]||null,st,{vicine:[chiave(fotoMeta[i-1]),chiave(fotoMeta[i+1])]}),...vociPersoneInFoto(fotoMeta[i])]);
     return righeDelLotto(stories,ctxSemaforo,foto,lotto.tipi.length?lotto.tipi:undefined);
   },[stories,fotoMeta,ctxSemaforo,lotto.tipi]);
   const storieGialle=righeLotto.filter(r=>!tuttoVerde(r)).length;
@@ -1343,10 +1386,14 @@ export default function StoriesApp({ client: clientProp }){
             <div style={{gridColumn:"1 / -1"}}>
               <Lbl c="Immagini di sfondo"/>
               <div style={{display:"flex",gap:8,alignItems:"center"}}>
-                <Chip sel={withPhotos} onClick={()=>setWithPhotos(true)}><span aria-hidden="true">📷</span> Con foto</Chip>
-                <Chip sel={!withPhotos} onClick={()=>setWithPhotos(false)}><span aria-hidden="true">✕</span> Solo testo</Chip>
+                <Chip sel={withPhotos} onClick={()=>scegliFoto(true)}><span aria-hidden="true">📷</span> Con foto</Chip>
+                <Chip sel={!withPhotos} onClick={()=>scegliFoto(false)}><span aria-hidden="true">✕</span> Solo testo</Chip>
               </div>
               <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>Le foto appaiono solo nelle storie con testo, mai sui quiz</div>
+              {avvisoGalleria&&<div role="status" style={{fontSize:11,fontWeight:600,color:"#92400e",background:"rgba(245,158,11,0.12)",border:"1px solid rgba(245,158,11,0.55)",borderRadius:10,padding:"8px 12px",marginTop:8,lineHeight:1.45}}>
+                {avvisoGalleria}{" "}
+                <Link to="/brand?tab=galleria" style={{color:"#554697",fontWeight:800,textDecoration:"underline"}}>Carica le tue foto</Link>
+              </div>}
             </div>
           </div>
           {err&&<div role="alert" style={{color:"#c2410c",fontSize:12,marginBottom:14,padding:"10px 14px",background:"#FF6B6B10",borderRadius:10,display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
@@ -1476,9 +1523,17 @@ export default function StoriesApp({ client: clientProp }){
             <Lbl c="Sfondi pronti (coi colori del tuo brand)"/>
             <p style={{fontSize:11,color:"var(--ink3)",marginBottom:14,fontFamily:"Montserrat,sans-serif"}}>
               Non serve caricare niente: scegli uno sfondo pronto, le storie escono già coi tuoi colori.
+              {genClient.stilePost?" «Come i post» usa la stessa grafica dei tuoi caroselli ("+nomeLayout(genClient.stilePost.layout)+"): la cambi in Impostazioni.":""}
               {storyTemplate?" (Ora è attivo il template caricato: rimuovilo qui sotto per usare gli sfondi pronti.)":""}
             </p>
             <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
+              {genClient.stilePost&&(()=>{
+                const sel=!storyTemplate&&defaultBg===SFONDO_COME_I_POST;
+                return <button key={SFONDO_COME_I_POST} aria-pressed={sel} aria-label={"Sfondo pronto: come i post, "+nomeLayout(genClient.stilePost.layout)} onClick={()=>{setStoryTemplate(null);setReviewTemplate(null);setDefaultBg(SFONDO_COME_I_POST);}} style={{width:96,cursor:"pointer",background:"transparent",border:"none",padding:0}}>
+                  <div style={{aspectRatio:"9/16",borderRadius:10,border:sel?"3px solid var(--rosa)":"1px solid var(--line)",boxSizing:"border-box",...anteprimaComeIPost(genClient.stilePost)}}/>
+                  <div style={{fontSize:10,fontWeight:sel?800:500,color:sel?"var(--rosa)":"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>{sel?"✓ ":""}Come i post</div>
+                </button>;
+              })()}
               {DEFAULT_BGS.map(bg=>{
                 const sel=!storyTemplate&&defaultBg===bg.id;
                 const c1=(genClient.brandColors&&genClient.brandColors[0])||"#554697";
