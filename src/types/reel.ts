@@ -18,6 +18,10 @@ export interface ReelScript {
   hashtag_suggeriti: string[];
   /** Promesse sanitarie o cose che il brand non dice, rimaste nello script dopo la riscrittura. */
   da_rivedere?: string[];
+  /** Rev8: la durata scelta (30, 45, 60) per la riga «Durata e forma» del semaforo. */
+  durata_scelta?: number;
+  /** Rev8: il tema è di un'altra professione (confermato): la CTA non invita su quel campo. */
+  campo_altrui?: boolean;
   /** Tipo di gancio usato (Domanda, Lista, Esperienza…): con più script cambia per ognuno. */
   tipo_gancio?: string;
   /** L'angolo scelto per questo script nel lotto (una riga). */

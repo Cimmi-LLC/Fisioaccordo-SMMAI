@@ -19,6 +19,7 @@ MIRRORED.push('kitPulito.ts');
 MIRRORED.push('postCaroselli.ts');
 MIRRORED.push('ideeSicure.ts');
 MIRRORED.push('archivioBrand.ts');
+MIRRORED.push('archivioConfronto.ts');
 
 describe('sincronizzazione mirror Vite <-> Deno', () => {
   it.each(MIRRORED)('%s e byte-identico tra src e _shared', (file) => {

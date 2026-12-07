@@ -12,7 +12,7 @@ import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, pr
 import { invocaConTempo } from "@/lib/storieChiamate";
 import { caricaArchivioBrand, caricaFotoDelBrand, salvaFuocoFoto } from "@/lib/storieCarica";
 import { unisciUltimi } from "@/lib/storieUltimi";
-import { righeDelLotto, righeRecensione, storiaDaTesto, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
+import { esitoLettoValido, righeDelLotto, righeRecensione, storiaDaTesto, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
 import { SemaforoPannello, useControlloSemaforo } from "@/components/semaforo/Semaforo";
 import CostoStimato from "@/components/settings/CostoStimato";
 import PuntoFocale from "@/components/stories/PuntoFocale";
@@ -260,7 +260,7 @@ async function parseFileReviews(file){
     // senza creatività (essenziale per non saltare/inventare recensioni).
     const raw=await callAI([{role:"user",content:[
       {type:"document",source:{type:"base64",media_type:"application/pdf",data:b64}},
-      {type:"text",text:"Estrai TUTTE le recensioni presenti in questo PDF, nessuna esclusa. Non fermarti dopo le prime — devi leggerlo fino all'ultima pagina ed estrarre TUTTI i blocchi di recensione che trovi. Conta mentalmente quante ne hai estratte e verifica di averle prese tutte.\n\nRispondi SOLO con un array JSON grezzo, senza backtick, senza markdown, senza testo prima o dopo. Formato:\n[{\"name\":\"Nome Cognome\",\"text\":\"testo completo della recensione\",\"stars\":5,\"platform\":\"MioDottore\"}]\n\nSe manca il nome usa \"Anonimo\". Se manca il numero di stelle usa 5. Includi OGNI singola recensione del file."}
+      {type:"text",text:"Estrai TUTTE le recensioni presenti in questo PDF, nessuna esclusa. Non fermarti dopo le prime — devi leggerlo fino all'ultima pagina ed estrarre TUTTI i blocchi di recensione che trovi. Conta mentalmente quante ne hai estratte e verifica di averle prese tutte.\n\nRispondi SOLO con un array JSON grezzo, senza backtick, senza markdown, senza testo prima o dopo. Formato:\n[{\"name\":\"Nome Cognome\",\"text\":\"testo completo della recensione\",\"stars\":5,\"platform\":\"MioDottore\",\"esito\":false}]\n\nSe manca il nome usa \"Anonimo\". Se manca il numero di stelle usa 5. Includi OGNI singola recensione del file."+ISTRUZIONE_ESITO}
     ]}],24000,{temperature:0.1});
     // Rimuovi backtick markdown
     const cleaned=raw.replace(/```json\s*/gi,"").replace(/```\s*/g,"").trim();
@@ -288,7 +288,7 @@ async function parseFileReviews(file){
     const wb=XLSX.read(buf,{type:"array"});
     const ws=wb.Sheets[wb.SheetNames[0]];
     const csv=XLSX.utils.sheet_to_csv(ws).slice(0,32000);
-    const raw=await callAI([{role:"user",content:"Estrai TUTTE le recensioni da questo CSV di Google Maps. Non fermarti dopo le prime — leggi tutte le righe. SOLO array JSON senza backtick:\n[{\"name\":\"..\",\"text\":\"testo completo\",\"stars\":5,\"platform\":\"Google Maps\"}]\n\nCSV:\n"+csv}],24000,{temperature:0.1});
+    const raw=await callAI([{role:"user",content:"Estrai TUTTE le recensioni da questo CSV di Google Maps. Non fermarti dopo le prime — leggi tutte le righe. SOLO array JSON senza backtick:\n[{\"name\":\"..\",\"text\":\"testo completo\",\"stars\":5,\"platform\":\"Google Maps\",\"esito\":false}]"+ISTRUZIONE_ESITO+"\n\nCSV:\n"+csv}],24000,{temperature:0.1});
     const s=raw.indexOf("["),e=raw.lastIndexOf("]");
     if(s===-1||e===-1)throw new Error("No JSON");
     return JSON.parse(raw.slice(s,e+1));
@@ -296,7 +296,7 @@ async function parseFileReviews(file){
   
   // TXT/CSV -> text -> AI
   const text=await new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res(e.target.result);r.onerror=rej;r.readAsText(file,"UTF-8");});
-  const raw=await callAI([{role:"user",content:"Estrai TUTTE le recensioni da questo testo, nessuna esclusa. Leggi fino all'ultima riga. SOLO array JSON senza backtick:\n[{\"name\":\"..\",\"text\":\"testo completo\",\"stars\":5,\"platform\":\"..\"}]\n\nTESTO:\n"+text.slice(0,40000)}],24000,{temperature:0.1});
+  const raw=await callAI([{role:"user",content:"Estrai TUTTE le recensioni da questo testo, nessuna esclusa. Leggi fino all'ultima riga. SOLO array JSON senza backtick:\n[{\"name\":\"..\",\"text\":\"testo completo\",\"stars\":5,\"platform\":\"..\",\"esito\":false}]"+ISTRUZIONE_ESITO+"\n\nTESTO:\n"+text.slice(0,40000)}],24000,{temperature:0.1});
   const s=raw.indexOf("["),e=raw.lastIndexOf("]");
   if(s===-1||e===-1)throw new Error("No JSON");
   return JSON.parse(raw.slice(s,e+1));
@@ -304,7 +304,14 @@ async function parseFileReviews(file){
 
 // Recensioni da Google Maps / MioDottore (anche quelle già salvate prima del
 // 18/11): nome vero o vuoto (mai «2 recensioni»), testo senza <br> né entità.
-const pulisciRecensioni=list=>(list||[]).map(r=>({...r,name:nomeAutore(r?.name)||"",text:testoRecensione(r?.text)}));
+// Rev8: «esito_letto» è il testo che il modello ha letto quando ha detto che
+// la recensione racconta un risultato (campo «esito»); resta quello anche
+// dopo una correzione, così il giudizio vecchio non vale sul testo nuovo.
+const pulisciRecensioni=list=>(list||[]).map(r=>{const text=testoRecensione(r?.text);return {...r,name:nomeAutore(r?.name)||"",text,esito_letto:r?.esito_letto??(r?.esito===true?text:null)};});
+// Rev8 (note revisione v6): il risultato del paziente detto con altre parole
+// («ho raggiunto l'obiettivo seguendo tutti i suoi consigli») passava. Conta il
+// senso: chi estrae le recensioni dice anche se raccontano un risultato.
+const ISTRUZIONE_ESITO="\n\nPer ogni recensione aggiungi \"esito\": true se racconta un risultato di salute del paziente, in qualunque modo sia scritto (obiettivo raggiunto, dolore passato o diminuito, tornato a correre, finalmente dorme, chili persi, problema risolto), false se parla solo di come si è trovato (accoglienza, spiegazioni, puntualità, professionalità). Un complimento come «garanzia di professionalità» è false.";
 const nomeMostrato=r=>nomeAutore(r?.name)||"Paziente";
 
 function cleanReviewText(t){
@@ -315,7 +322,7 @@ function cleanReviewText(t){
 }
 
 async function parseManualText(text){
-  const prompt="Estrai TUTTE le recensioni da questo testo e strutturale in array JSON.\nOgni recensione deve avere: name (stringa), text (testo completo recensione), stars (numero 1-5), platform (stringa).\nSe le stelle non sono indicate usa 5.\nRispondi SOLO con l\'array JSON, senza backtick, senza testo prima o dopo.\n\nTESTO:\n"+text;
+  const prompt="Estrai TUTTE le recensioni da questo testo e strutturale in array JSON.\nOgni recensione deve avere: name (stringa), text (testo completo recensione), stars (numero 1-5), platform (stringa), esito (vero o falso).\nSe le stelle non sono indicate usa 5."+ISTRUZIONE_ESITO+"\nRispondi SOLO con l\'array JSON, senza backtick, senza testo prima o dopo.\n\nTESTO:\n"+text;
   const raw=await callAI([{role:"user",content:prompt}],4000);
   // robust parsing: find first [ and last ]
   const start=raw.indexOf("[");
@@ -961,9 +968,9 @@ export default function StoriesApp({ client: clientProp }){
   // storie. `prima`: solo quelli usciti prima (per un lotto riaperto dallo Storico).
   const lottiStorie=useMemo(()=>storyBatches.filter(b=>b.source_type==="topic"),[storyBatches]);
   const ultimiPer=async({escludi=null,prima=null}={})=>{
-    const arch=brandReale?await caricaArchivioBrand(genClient.id):{storico:[],reel:[]};
-    const primaDi=righe=>prima?righe.filter(r=>{const t=Date.parse(r?.created_at||"");return !t||t<prima;}):righe;
-    return unisciUltimi(primaDi(arch.storico),primaDi(lottiStorie),primaDi(arch.reel),{escludiLotto:escludi});
+    const arch=brandReale?await caricaArchivioBrand(genClient.id):{storico:[],reel:[],copioni:[]};
+    const primaDi=righe=>prima?righe.filter(r=>{const t=Date.parse(r?.created_at||r?.creato_il||"");return !t||t<prima;}):righe;
+    return unisciUltimi(primaDi(arch.storico),primaDi(lottiStorie),primaDi(arch.reel),{escludiLotto:escludi,copioni:primaDi(arch.copioni||[])});
   };
   // Le foto del brand appena caricate ricevono le etichette prima di essere
   // scelte (cosa mostrano, se hanno testo sopra). Al massimo 15 secondi.
@@ -973,6 +980,8 @@ export default function StoriesApp({ client: clientProp }){
     catch(e){console.warn("[storie] etichette delle foto saltate:",e);}
   };
   const kitTesto=useMemo(()=>testoDelKit(genClient),[genClient]);
+  // Rev8: «Tema di un'altra professione» guarda ai servizi del Kit.
+  const serviziKit=useMemo(()=>{const k=genClient?.kit?.servizi;return Array.isArray(k)&&k.length?k:(genClient?.clientInfo?.services||[]);},[genClient]);
   // Quante immagini può generare «Genera le Storie» (le storie con foto, mai i
   // quiz): per il costo stimato vicino al pulsante. È un massimo, perché le
   // foto della Galleria che c'entrano con la storia non si generano.
@@ -990,14 +999,14 @@ export default function StoriesApp({ client: clientProp }){
     // Pertinenza (revisione v5): tema fuori dal mestiere o di un'altra
     // professione sanitaria → si chiede conferma prima di generare.
     if(!soloMancanti&&argomento&&!confermato&&argomento!==temaConfermato){
-      const t=temaDaConfermare(argomento,kitTesto);
+      const t=temaDaConfermare(argomento,kitTesto,serviziKit);
       if(t){setConferma({...t,argomento});return;}
     }
     const tipiLotto=soloMancanti&&lotto.tipi.length?lotto.tipi:tipiValidi(types||genClient.selectedTypes);
     // Richiesta con una promessa o una promozione («guarire dall'ernia in 3
     // sedute»): si riscrive e si dice sopra il risultato (revisione v5).
     const avviso=soloMancanti?lotto.avviso:richiestaRiscritta(argomento,eSanitario(genClient));
-    const regolaTema=soloMancanti?lotto.regolaTema:(argomento?regolaAltraProfessione(argomento,kitTesto):"");
+    const regolaTema=soloMancanti?lotto.regolaTema:(argomento?regolaAltraProfessione(argomento,kitTesto,serviziKit):"");
     setLoading(true);setErr("");setGenMsg("Generazione...");
     setAvanzamento({pronti:0,totale:dividiInBlocchi(quante).length,quante});
     // Mentre si scrivono i testi si prepara il riconoscitore dei volti: alla
@@ -1144,7 +1153,7 @@ export default function StoriesApp({ client: clientProp }){
   const parseManual=async()=>{
     if(!manualText.trim())return;setRLoading(true);setRMsg("Elaboro...");setRErr("");
     try{
-      const r=await parseManualText(manualText);
+      const r=pulisciRecensioni(await parseManualText(manualText));
       if(Array.isArray(r)&&r.length>0){
         setReviews(r);setRMsg(conNumero(r.length,"recensione letta!","recensioni lette!"));setUltimoLotto({auto:false});
         saveBatch('manual', { label: conNumero(r.length,'recensione manuale','recensioni manuali') }, r);
@@ -1172,7 +1181,7 @@ export default function StoriesApp({ client: clientProp }){
     const file=e.target.files[0];if(!file)return;
     setRLoading(true);setRMsg("Leggo "+file.name+"...");setRErr("");
     try{
-      const r=await parseFileReviews(file);
+      const r=pulisciRecensioni(await parseFileReviews(file));
       if(Array.isArray(r)&&r.length>0){
         setReviews(r);setRMsg(nRecensioni(r.length)+" da "+file.name+"!");setUltimoLotto({auto:false});
         saveBatch('file', { label: nRecensioni(r.length)+' da '+file.name, fileName: file.name }, r);
@@ -1204,7 +1213,7 @@ export default function StoriesApp({ client: clientProp }){
   const togliRec=r=>setReviews(p=>p.filter(x=>x!==r));
   // Una recensione per storia (revisione v5) e il suo semaforo.
   const recensioniStorie=useMemo(()=>unaRecensionePerStoria(reviews),[reviews]);
-  const righeRec=useMemo(()=>recensioniStorie.map(r=>righeRecensione(testoRecensione(r?.text),genClient)),[recensioniStorie,genClient]);
+  const righeRec=useMemo(()=>recensioniStorie.map(r=>righeRecensione(testoRecensione(r?.text),genClient,new Date(),{esitoLetto:esitoLettoValido(r)})),[recensioniStorie,genClient]);
   const recGialle=righeRec.filter(r=>!tuttoVerde(r)).length;
   const dlAllRev=async()=>{
     if(!reviews.length)return;
@@ -1538,7 +1547,7 @@ export default function StoriesApp({ client: clientProp }){
                     const tipiB=tipiValidi(b.source_meta?.types);
                     const ultimi=await ultimiPer({escludi:b.id,prima:Date.parse(b.created_at)||null});
                     const lista=rifinisciStorie(Array.isArray(b.stories)?b.stories:[],genClient,{tipi:tipiB.length?tipiB:undefined});
-                    await mostraLotto(lista,{tema:temaB,tipi:tipiB,avviso:temaB?richiestaRiscritta(temaB,eSanitario(genClient)):null,regolaTema:temaB?regolaAltraProfessione(temaB,kitTesto):"",ultimi});
+                    await mostraLotto(lista,{tema:temaB,tipi:tipiB,avviso:temaB?richiestaRiscritta(temaB,eSanitario(genClient)):null,regolaTema:temaB?regolaAltraProfessione(temaB,kitTesto,serviziKit):"",ultimi});
                   }
                   else{setReviews(pulisciRecensioni(b.stories));setUltimoLotto({auto:false});setMode("reviews");}
                 };

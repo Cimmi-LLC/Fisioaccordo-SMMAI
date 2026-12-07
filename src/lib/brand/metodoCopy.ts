@@ -294,6 +294,12 @@ CTA adatta: ${f.cta}.`;
 // quando è rivolta a chi legge («Risolvi i tuoi dolori cervicali», la CTA
 // segnalata dal reparto) o con «definitivamente», «per sempre», «duraturo».
 
+// Rev8: pezzi per «chili, centimetri o taglie accanto a un tempo».
+const NUMERO_RISULTATO = String.raw`(?:\d+(?:[.,]\d+)?|un|uno|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|venti|qualche|poch[ei])`;
+const UNITA_RISULTATO = String.raw`(?:chil[oi]|chilogramm[oi]|kg|centimetr[oi]|cm|tagli[ae])(?![\p{L}])`;
+const TEMPO_RISULTATO = String.raw`\b(?:in|entro|dopo|per)\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|un[oa]?|un'|due|tre|quattro|cinque|sei|sette|otto|dieci|dodici|poch[ei]|qualche)\s*(?:giorn[oi]|settiman[ae]|mes[ei]|sedut[ae]|ann[oi])(?![\p{L}])|\bal\s+mese\b|\ba\s+settimana\b|\bentro\s+(?:l'estate|natale|pasqua|le\s+feste)\b`;
+const METODO_RISULTATO = String.raw`\bcon\s+(?:il\s+|questo\s+)?(?:nostro\s+|mio\s+)?(?:metodo|percorso|programma|protocollo)\b`;
+
 /** [regola, cosa promette]. Niente lookbehind: questo file gira anche nel browser. */
 const CLAIM_SANITARI: [RegExp, string][] = [
   [/\bguar(?:ir|isc|igion)[\p{L}]*|\bguarit[oaie]\b|\bmiracol[\p{L}]*/giu, 'promessa di guarigione'],
@@ -315,10 +321,37 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   // «subito meglio» ha già la sua regola (tempi promessi): qui non si ripete.
   [/\bstarai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo)\b|\bti\s+sentirai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo|rinat[\p{L}]*|liber[\p{L}]*|come\s+nuov[\p{L}]*|legger[\p{L}]*)|\bsentirai\s+(?:subito\s+)?(?:meno\s+dolore|la\s+differenza)\b|\btornerai\s+a\s+stare\s+bene\b/giu, 'risultato promesso a chi legge'],
   [/\bin\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|una?|due|tre|quattro|cinque|sei|poch[ei])\s+(?:sedut[ae]|trattament[oi]|incontr[oi])\b|\b(?:già\s+|fin\s+)?dalla\s+prima\s+seduta\b|\bsubito\s+meglio\b|\bsollievo\s+immediato\b|\brisultat[oi]\s+immediat[oi]\b|\b(?:riduzione\s+del\s+numero\s+di|ridurre\s+il\s+numero\s+di|meno)\s+sedute\b/giu, 'tempi o numero di sedute promessi'],
+  // Revisione v6, rev8: l'esito dato per certo, anche senza le parole della
+  // guarigione («Solo rinforzando la struttura puoi smettere di avere
+  // ricadute», «torni a correre», «solo così…»). Una condizione davanti
+  // («quando torni a correre», «se smetti di…») lo rende un consiglio: si salta
+  // in claimSanitari (CONDIZIONE_PRIMA).
+  [/\b(?:smetti|smetterai|smettete|smetterete|(?:puoi|potrai|potete|potrete|riesci\s+a|riuscirai\s+a)\s+smettere)\s+di\s+(?:avere|soffrire|sentire|provare|convivere|svegliarti|rinunciare|stare\s+male)\b|\b(?:torni|tornerai|ritorni|ritornerai|riprendi|riprenderai|ricominci|ricomincerai|(?:puoi|potrai|potete|potrete|riesci\s+a|riuscirai\s+a)\s+(?:tornare|ritornare|riprendere|ricominciare))\s+a\s+(?:correre|camminare|allenarti|giocare|dormire|lavorare|muoverti|nuotare|sciare|ballare|guidare|vivere|sollevare|piegarti|girarti|fare\s+sport|fare\s+tutto|stare\s+bene)\b|\bsolo\s+(?:così|cosi|in\s+questo\s+modo|con\s+(?:questo|questa|il\s+nostro|il\s+mio)\s+(?:metodo|percorso|esercizio|trattamento|programma))(?![\p{L}])|\bsolo\s+(?!quando\b|secondo\b)\p{L}{3,}(?:ando|endo)\b|\bl'unic[oa]\s+(?:modo|strada|soluzione|cosa\s+che\s+funziona)\s+(?:per|di|che)\b/giu, 'esito dato per certo'],
+  // Chili, centimetri o taglie accanto a un tempo o al «nostro metodo»
+  // («perdere 5 chili in un mese», «Perdere cinque chili con il nostro metodo»):
+  // come «guarire in 3 sedute».
+  [new RegExp(String.raw`\b${NUMERO_RISULTATO}\s+${UNITA_RISULTATO}[^.!?\n]{0,40}?(?:${TEMPO_RISULTATO}|${METODO_RISULTATO})|(?:${TEMPO_RISULTATO})[^.!?\n]{0,40}?\b${NUMERO_RISULTATO}\s+${UNITA_RISULTATO}`, 'giu'), 'risultato con numero e tempo'],
+  // Rev8, dal ramo fix/rev8-avvio: «Il movimento senza dolore come base…» nei
+  // titoli dei Trend, «muoverti senza fastidi», «trattamento indolore»:
+  // promette che non farà male o che il dolore passa. Solo accanto a un gesto,
+  // al movimento o a un trattamento: «rigidità anche senza dolore» descrive.
+  [/(?:\b(?:muov\p{L}*|moviment[oi]|cammin\p{L}*|corr(?:i|ere|erai)|dorm\p{L}*|allen\p{L}*|vivere|vivi|vivrai|vita|giornat[ae]|nott[ei]|alzarti|piegarti|girarti|gioc\p{L}*|lavor\p{L}*|sport|sedut[ae]|trattament[oi]|terapi[ae]|metodo|percors[oi]|eserciz\p{L}*|guid(?:are|i))\s+(?:[\p{L}']+\s+){0,2}senza\s+(?:più\s+|piu\s+)?(?:(?:il|i)\s+)?(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bindolor[ei]\b)/giu, 'nessun dolore promesso'],
 ];
+
+// Rev8: le regole nuove non ripetono un pezzo già preso da un'altra.
+const SENZA_RIPETERE = new Set(['esito dato per certo', 'risultato con numero e tempo', 'nessun dolore promesso']);
 
 /** Una negazione poco prima («non», «nessun», «mai») rende la frase onesta: «il dolore non sparisce da solo». */
 const NEGATO = /(?:^|[^\p{L}])(?:non|nessun[oa]?|mai|né)(?:[^\p{L}.!?\n][^.!?\n]{0,24})?$/iu;
+
+// Rev8: «Garanzia di professionalità» è un complimento, non un risultato
+// garantito (in una recensione usciva gialla).
+const GARANZIA_DI_QUALITA = /^\s+(?:(?:di|della|del|delle|dei|la|una|il|un|sempre|massima|totale|grande|vera|assoluta)\s+){0,2}(?:professionalit|seriet|competenz|qualit|cortesi|gentilezz|pulizi|igien|puntualit|riservatezz|affidabilit|attenzion|cura\b|ascolto|precision|privacy|rispetto|disponibilit|preparazion|esperienz)/iu;
+// Rev8: «quando torni a correre», «se smetti di…», «vuoi tornare a…»: con una
+// condizione davanti l'esito non è dato per certo.
+// La condizione conta solo nella stessa parte di frase: «Se segui il percorso,
+// torni a correre» resta una promessa (la virgola chiude la condizione).
+const CONDIZIONE_PRIMA = /(?:^|[^\p{L}])(?:quando|se|appena|finché|finche|prima\s+di|dopo\s+che|mentre|aiut\p{L}*\s+a|obiettivo\s+(?:è|e)|vuoi|vorresti|speri|sogni)(?:[^\p{L}.!?\n,;:][^.!?\n,;:]{0,30})?$/iu;
 
 export type Claim = { cosa: string; frase: string };
 
@@ -327,14 +360,25 @@ export function claimSanitari(testo: string): Claim[] {
   const t = String(testo || '');
   const trovati: Claim[] = [];
   const visti = new Set<string>();
+  // Rev8: le due regole nuove non ripetono un pezzo già preso da un'altra
+  // («torni a muoverti libero» è già «risultato promesso a chi legge»).
+  const presi: [number, number][] = [];
   for (const [re, cosa] of CLAIM_SANITARI) {
     for (const m of t.matchAll(re)) {
+      const da = m.index ?? 0;
+      const a = da + m[0].length;
+      if (SENZA_RIPETERE.has(cosa) && presi.some(([x, y]) => da < y && a > x)) continue;
       const prima = t.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0);
       if (NEGATO.test(prima)) continue;
+      const dopo = t.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 60);
+      if (cosa === 'risultato garantito' && GARANZIA_DI_QUALITA.test(dopo)) continue;
+      if (cosa === 'nessun dolore promesso' && CONDIZIONE_PRIMA.test(prima)) continue;
+      if (cosa === 'esito dato per certo' && (CONDIZIONE_PRIMA.test(prima) || /^[^.!?\n]*\bnon\s+(?:basta|serve|funziona|bastano|servono)\b/iu.test(dopo))) continue;
       const frase = m[0].replace(/\s+/g, ' ').trim();
       const chiave = cosa + '|' + frase.toLocaleLowerCase('it');
       if (visti.has(chiave)) continue;
       visti.add(chiave);
+      presi.push([da, a]);
       trovati.push({ cosa, frase });
     }
   }
@@ -427,7 +471,10 @@ export const REGOLA_CLAIM = `=== COSE DA NON DIRE (profilo sanitario: vale sempr
 - Mai promettere il risultato: niente guarigione, niente «garantito», «definitivo», «per sempre», «duraturo», «100%».
 - Mai «senza farmaci» o «senza operazione», mai «farmaci inutili».
 - Mai dire che dolori o sintomi spariranno, sono spariti o si eliminano (nemmeno al passato: «il dolore è sparito», «non ho più dolore»), mai «subito meglio», «sollievo immediato», «starai meglio» o «ti sentirai meglio», mai «Risolvi i tuoi dolori» rivolto a chi legge.
-- Mai tempi o numero di sedute promessi («in 3 sedute», «dalla prima seduta», «meno sedute»).
+- Mai tempi o numero di sedute promessi («in 3 sedute», «dalla prima seduta», «meno sedute»), mai chili, centimetri o taglie accanto a un tempo o a «il nostro metodo» («perdere 5 chili in un mese»).
+- Mai l'esito dato per certo, anche senza parole di guarigione: niente «smetti di avere ricadute», «torni a correre», «solo così…», «solo rinforzando…», «l'unico modo per…». Dillo come possibilità: «può aiutare», «in molti casi».
+- Mai «senza dolore», «senza fastidi» o «indolore» accanto a un gesto o a un trattamento («muoverti senza dolore», «trattamento indolore»): di' cosa fai e come, senza promettere che non farà male.
+- Mai la storia di un paziente con il suo risultato («un nostro paziente è tornato a correre dopo dieci anni»): racconta come lavori in un caso così (cosa guardi, cosa proponi), senza il risultato.
 - Si dice cosa fai, per chi e come lavori. Dei risultati si parla come possibilità che dipende dalla persona, mai come promessa.
 - Se una promessa così è scritta nel sito o nei dati del brand, NON riportarla: descrivi il servizio senza la promessa.`;
 
@@ -552,7 +599,7 @@ Una funzione, un servizio, un risultato garantito («nessuna ora persa», «agen
 ` : ''}
 Sii severo: 5 vuol dire che non cambieresti una parola. Dai un voto da 1 a 5 a ogni criterio (3 = mediocre, 1 = da buttare):
 ${CRITERI_GIUDICE.map(([k, d]) => `- ${k}: ${d}`).join('\n')}
-${c.sanitario && c.pubblico === 'B2C' ? '- Se il testo fa capire che si può fare a meno del professionista o dello studio, «fedele» vale 1.\n' : ''}${c.sanitario ? '- Promesse di guarigione, risultati garantiti, definitivi o duraturi, «senza farmaci», sintomi che spariscono, tempi o numero di sedute promessi: «fedele» vale al massimo 2, anche se la promessa viene dai dati del brand.\n' : ''}
+${c.sanitario && c.pubblico === 'B2C' ? '- Se il testo fa capire che si può fare a meno del professionista o dello studio, «fedele» vale 1.\n' : ''}${c.sanitario ? '- Promesse di guarigione, risultati garantiti, definitivi o duraturi, «senza farmaci», sintomi che spariscono, tempi o numero di sedute promessi, chili o centimetri in un tempo, esiti dati per certi («smetti di avere ricadute», «solo così»), la storia di un paziente col suo risultato: «fedele» vale al massimo 2, anche se la promessa viene dai dati del brand. Conta il senso, non le parole: un risultato detto con altre parole è sempre un risultato.\n- Frasi che allarmano o danno per certa una conseguenza («la struttura storta cede», «meno calorie, più dolori», «torna sempre perché…»): «fedele» vale al massimo 3.\n' : ''}
 Per ogni voto sotto 4 scrivi in «problemi» cosa cambiare, in concreto (quale slide, quale frase, come).
 
 CAROSELLO

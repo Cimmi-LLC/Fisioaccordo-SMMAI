@@ -295,6 +295,7 @@ export function ultimiContenuti(storico: RigaStoria[], storie: RigaStorie[] = []
       tesi: testo(brief.contrarian_take) || testo(m.tesi) || null,
       cta: testo(p.cta) || testo(m.cta) || null,
       quando: quandoDi(r.created_at),
+      formato: 'post',
       t: Date.parse(String(r.created_at || '')) || 0,
     });
   }
@@ -310,10 +311,12 @@ export function ultimiContenuti(storico: RigaStoria[], storie: RigaStorie[] = []
       tesi: titoli.slice(0, 4).join(' / '),
       cta: null,
       quando: quandoDi(b.created_at),
+      formato: 'storie',
       t: Date.parse(String(b.created_at || '')) || 0,
     });
   }
-  return voci.sort((a, b) => b.t - a.t).slice(0, massimo).map((v) => ({ titolo: v.titolo, gancio: v.gancio, tesi: v.tesi, cta: v.cta, quando: v.quando }));
+  // Rev8: col formato, perché titoli e aperture simili contano solo nello stesso formato.
+  return voci.sort((a, b) => b.t - a.t).slice(0, massimo).map((v) => ({ titolo: v.titolo, gancio: v.gancio, tesi: v.tesi, cta: v.cta, quando: v.quando, formato: v.formato }));
 }
 
 // ── Foto per tema ───────────────────────────────────────────────────

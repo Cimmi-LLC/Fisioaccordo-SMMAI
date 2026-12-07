@@ -14,14 +14,16 @@ import {
   avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, causeEscluse, anniSbagliati, hashtagSicuri, alSingolare,
   giaDetto, regolaUltimiContenuti, REGOLA_SEMAFORO, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
   farmaciSenzaMedico, formuleDaVenditore, esempioToCopiato, fattiNonNelKit, giorniSbagliati, regolaAltraProfessione,
+  linguaggioCheAllarma, storieConEsito, datiNelTesto, fattiSulloStudio,
 } from "../_shared/brand/semaforo.ts";
 import {
   eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
-  REGOLA_AFFERMAZIONI, ultimiContenuti, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
+  REGOLA_AFFERMAZIONI, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
   regolaFarmaci, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, minacceDaPrenotazione,
 } from "../_shared/brand/postCaroselli.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import { messaggioLimite } from "../_shared/messaggiAccesso.ts";
+import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -155,26 +157,6 @@ async function salvaNeiContenuti(db: any, riga: Record<string, unknown>): Promis
   }
 }
 
-/** Ultimi contenuti del brand (caroselli, post, storie) per non ripeterli e non smentirli. */
-async function leggiUltimi(supabase: any, brandId: string): Promise<ContenutoPrecedente[]> {
-  try {
-    const [storico, storie] = await Promise.all([
-      supabase.from("generation_history")
-        .select("title, topic, created_at, preview, metadata, generation_type")
-        .eq("brand_id", brandId).in("generation_type", ["carousel", "post"]).eq("status", "success")
-        .order("created_at", { ascending: false }).limit(12),
-      supabase.from("generated_story_batches")
-        .select("created_at, source_type, source_meta, stories")
-        .eq("brand_id", brandId)
-        .order("created_at", { ascending: false }).limit(4),
-    ]);
-    return ultimiContenuti(storico?.data || [], storie?.data || []);
-  } catch (e) {
-    console.warn("ultimi contenuti non letti:", (e as Error).message);
-    return [];
-  }
-}
-
 function corpoRichiesta(system: string, user: string, model: string, temperature: number) {
   return {
     system_instruction: { parts: [{ text: system }] },
@@ -268,7 +250,9 @@ serve(async (req) => {
           const { data: brand } = await brandQuery.limit(1).maybeSingle();
           if (brand) {
             brandData = brand;
-            ultimi = await leggiUltimi(supabase, brand.id);
+            // Rev8 (note v6): tutto l'archivio del brand, post, storie, reel e
+            // copioni dei Video virali; i post vengono prima.
+            ultimi = await leggiArchivioDiConfronto(supabase, { userId: user.id, brandId: brand.id, primo: "post" });
           }
         }
       } catch (err) {
@@ -379,7 +363,7 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
     // Tema di un'altra professione confermato dalla pagina (revisione v5: «La
     // dieta giusta per dimagrire dopo le feste»): si resta sul proprio campo.
     const kitTesto = `${prof.label}\n${testoDelKit(brandData)}`;
-    const regolaTemaAltrui = metodo.sanitario ? regolaAltraProfessione(tema, kitTesto) : "";
+    const regolaTemaAltrui = metodo.sanitario ? regolaAltraProfessione(tema, kitTesto, brandData?.servizi) : "";
     // Farmaci e presidi (revisione v5, bloccante): frase fissa, niente confronto.
     const regolaFarmaciTema = regolaFarmaci(tema, topic, angolo);
 
@@ -535,6 +519,13 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
     const fonti = [topic, tema, angolo, b.descrizione, b.mission, b.identita_core, b.target_pazienti, b.convinzione_da_ribaltare, fattiStudio,
       ...[b.vantaggi_competitivi, b.servizi, b.cta_suggerite, b.frasi_pazienti, b.temi_chiave].flatMap((v) => Array.isArray(v) ? v : [])]
       .filter((x) => typeof x === "string").join("\n");
+    // Rev8 (note v6): parcheggio, indirizzo e frasi «in studio…» si
+    // confrontano solo col Kit, non con la richiesta (un parcheggio inventato
+    // passava perché la richiesta lo nominava).
+    const fontiKit = [b.descrizione, b.mission, b.identita_core, b.target_pazienti, b.convinzione_da_ribaltare, fattiStudio,
+      ...[b.vantaggi_competitivi, b.servizi, b.cta_suggerite, b.frasi_pazienti, b.temi_chiave].flatMap((v) => Array.isArray(v) ? v : [])]
+      .filter((x) => typeof x === "string").join("\n");
+    const richiestaIntera = [...new Set([tema, topic, angolo].filter((x) => typeof x === "string" && x.trim()))].join("\n");
     // Al giudice vanno gli stessi dati del prompt: senza le promesse del sito.
     const pulite = (v: unknown) => metodo.sanitario ? senzaClaim(v).tenute : v;
     const datiBrand = brandData ? [
@@ -545,6 +536,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
     const nuovoDi = (c: any) => ({
       titolo: c?.titolo_carosello || null,
       gancio: c?.slides?.[0]?.hook || c?.slides?.[0]?.titolo || null,
+      formato: "post" as const,
     });
 
     /**
@@ -557,7 +549,9 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       const t = testoDi(c);
       const out: string[] = [];
       if (metodo.sanitario) {
-        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t), ...formuleDaVenditore(t), ...minacceDaPrenotazione(t)]) {
+        // Rev8: anche il linguaggio che allarma e la storia di un paziente
+        // raccontata col risultato.
+        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t), ...formuleDaVenditore(t), ...linguaggioCheAllarma(t), ...storieConEsito(t), ...minacceDaPrenotazione(t)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }
@@ -565,7 +559,8 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       // il Kit né la richiesta danno (revisione v5: «martedì 7 gennaio», data
       // di riapertura inventata, «45 minuti» della prima visita usati per ogni
       // appuntamento). Tono: l'esempio del Kit copiato parola per parola.
-      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...esempioToCopiato(t)]) {
+      // Rev8: parcheggio, indirizzo e frasi «in studio…» col solo Kit.
+      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...datiNelTesto(t, fontiKit), ...fattiSulloStudio(t, fontiKit), ...esempioToCopiato(t)]) {
         out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
       }
       if (personaIo && !fornitore) {
@@ -667,13 +662,14 @@ Riscrivi il JSON completo, stessa struttura.`;
     const avvisi = avvisiSemaforo(testoFinale, {
       sanitario: metodo.sanitario,
       coseDaNonDire: paroleEvitare,
-      fonti,
+      fonti: fontiKit,
       oggi,
       ultimi,
       nuovo: nuovoDi(parsed),
       // La richiesta: le sue date e i suoi numeri non sono «inventati»; coi
       // Fatti dello studio dice quali dati chiesti mancano (revisione v5).
-      richiesta: tema,
+      // Rev8: sta a parte dalle fonti, così i fatti si leggono sul testo finito.
+      richiesta: richiestaIntera,
       fattiStudio,
     });
     // Minacce per far prenotare: regola del modulo Post, il nucleo del

@@ -22,7 +22,7 @@
 
 import {
   FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
-  promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, toccaFarmaci, type ContenutoPrecedente,
+  promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, toccaFarmaci, type ContenutoPrecedente, type Voce,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
 
@@ -433,10 +433,28 @@ function haCautela(testo: string): boolean {
 // dieci»). Le parole della CTA (scrivi, commenta, prenota) non contano.
 const IMPERATIVI_AZIONE = /(?:^|[^\p{L}])(?:prova|fai|resta|rimani|conta|nota|osserva|guarda|ascolta|senti|metti|porta|tieni|mantieni|gira|ruota|piega|inclina|abbassa|solleva|alza|appoggia|spingi|premi|allunga|stendi|stringi|apri|chiudi|respira|inspira|espira|cammina|cambia|scegli|bevi|sposta|segna|controlla|misura|ripeti|alterna|rilassa|muovi|accompagna|tocca|massaggia|usa|evita|comincia|inizia|lascia|scendi|sali|sdraiati|siediti|alzati|fermati|muoviti|rilassati|prenditi|mettiti|girati|piegati|appoggiati|allungati)(?![\p{L}])/iu;
 
-/** Vero se la sezione AZIONE propone al paziente un gesto, un test o un'abitudine da fare da solo. */
+// Rev8 (note revisione v6): la frase di cautela usciva dopo «annota ogni
+// pasto», «osserva allo specchio dove la pelle è più sottile», le istruzioni
+// per prenotare e un copione sulle criptovalute. Ora serve un gesto col corpo
+// o un sintomo: i verbi che muovono sempre il corpo bastano da soli; quelli
+// che possono voler dire altro («metti», «porta», «alza», «resta») valgono con
+// una parte del corpo o una posizione; ogni altro invito vale solo se la
+// sezione parla di un sintomo.
+const MOVIMENTO_SEMPRE = /(?:^|[^\p{L}])(?:ruota|piega|inclina|solleva|allunga|stendi|respira|inspira|espira|cammina|ripeti|alterna|massaggia|muovi|sdraiati|siediti|alzati|muoviti|girati|piegati|appoggiati|allungati|stirati)(?![\p{L}])/iu;
+const MOVIMENTO_COL_CORPO = /(?:^|[^\p{L}])(?:gira|metti|porta|tieni|mantieni|resta|rimani|apri|chiudi|abbassa|alza|appoggia|spingi|premi|stringi|sposta|tocca|accompagna|scendi|sali|rilassa|rilassati|fermati|mettiti|prova|fai)(?![\p{L}])/iu;
+const CORPO_O_POSIZIONE = /(?:^|[^\p{L}])(?:test[ae]|coll[oi]|spall[ae]|schien[ae]|ginocch\p{L}*|bracci[oa]|bracc\p{L}*|gamb[ae]|ment[oa]|pied[ei]|cavigli\p{L}*|anc[ae]|bacin\p{L}*|gomit[oi]|pols[oi]|man[oi]|dit[ao]|lomba\p{L}*|cervical\p{L}*|muscol\p{L}*|articola\p{L}*|pancia|addom\p{L}*|glute\p{L}*|scapol\p{L}*|mascell\p{L}*|corpo|busto|sterno|petto|nuca|seduto|seduta|sdraiat\p{L}*|in\s+piedi|supin\p{L}*|pron[oa]|bordo\s+del\s+letto|sedia|muro|pavimento|a\s+terra|tappetino|posizione|respir\p{L}*)(?![\p{L}])/iu;
+const SINTOMO_NELL_AZIONE = /\bdolor\p{L}*|\bfastidi\p{L}*|\bformicol\p{L}*|\bvertigin\p{L}*|\bcapogir\p{L}*|\brigidit\p{L}*|\bbrucior\p{L}*|\bfitt[ae]\b|\bintorpid\p{L}*|\bgonfi\p{L}*|\birradi\p{L}*|\bsintom\p{L}*/iu;
+
+/**
+ * Vero se la sezione AZIONE propone al paziente un gesto col corpo, un test,
+ * oppure un invito a fare qualcosa quando c'è un sintomo (rev8).
+ */
 export function azionePerIlPaziente(testo: unknown): boolean {
   const t = String(testo ?? '');
-  return IMPERATIVI_AZIONE.test(t) || haAzionePerIlPaziente(t);
+  return haAzionePerIlPaziente(t)
+    || MOVIMENTO_SEMPRE.test(t)
+    || (MOVIMENTO_COL_CORPO.test(t) && CORPO_O_POSIZIONE.test(t))
+    || (IMPERATIVI_AZIONE.test(t) && SINTOMO_NELL_AZIONE.test(t));
 }
 
 /**
@@ -543,8 +561,8 @@ export function istruzioneRichiesta(tema: string, sanitario: boolean): string {
  * L'avviso quando chi scrive ha confermato un tema di un'altra professione
  * sanitaria (dieta, farmaci, psicologia): lo script resta sul suo campo.
  */
-export function avvisoAltraProfessione(tema: string, kit: string): string {
-  const regola = regolaAltraProfessione(tema, kit);
+export function avvisoAltraProfessione(tema: string, kit: string, servizi?: unknown): string {
+  const regola = regolaAltraProfessione(tema, kit, servizi);
   if (!regola) return '';
   const campo = (regola.split('\n')[0].match(/PROFESSIONE \((.*)\) ===/) || [])[1] || 'un campo';
   return `Il tema tocca ${campo}, che è il lavoro di un'altra professione sanitaria: lo script resta sul tuo campo, rimanda al professionista giusto e non invita in studio per quella parte.`;
@@ -727,7 +745,7 @@ export function scriptDaTesto<T extends ScriptModificabile>(s: T, nuovo: string)
 
 // I nomi delle righe del semaforo: le voci che cominciano così le mostra il
 // pannello, il riquadro «Da rivedere» tiene solo le altre (frasi insicure, durata).
-const NOMI_RIGHE = semaforo('', { sanitario: true }).map((r) => `${r.nome}: `);
+const NOMI_RIGHE = [...semaforo('', { sanitario: true }).map((r) => `${r.nome}: `), 'Durata e forma: ', 'Tema fuori dalle regole che conosco: '];
 
 /** Le voci di «Da rivedere» che il semaforo non mostra già. */
 export function fuoriDalSemaforo(voci: unknown): string[] {
@@ -765,7 +783,11 @@ export function testoReelPerArchivio(s: ScriptPerArchivio): string {
   return [corpo, caption && `CAPTION\n${caption}`, hashtag, rivedere].filter(Boolean).join('\n\n');
 }
 
-/** Gli ultimi script salvati, nella forma che usano giaDetto e regolaUltimiContenuti. */
+/**
+ * Gli ultimi script salvati, nella forma che usano giaDetto e
+ * regolaUltimiContenuti. Rev8: con il formato («reel») e la tesi (RISPOSTA e
+ * AZIONE), che serve a trovare le contraddizioni con post, storie e copioni.
+ */
 export function ultimiDaArchivio(righe: { title?: unknown; content_text?: unknown; created_at?: unknown }[]): ContenutoPrecedente[] {
   return (Array.isArray(righe) ? righe : []).map((r) => {
     const blocchi = String(r?.content_text ?? '').split(/\n\s*\n/);
@@ -774,13 +796,45 @@ export function ultimiDaArchivio(righe: { title?: unknown; content_text?: unknow
       return b ? (b.trim().split('\n')[1] || '').trim() : '';
     };
     const quando = typeof r?.created_at === 'string' ? r.created_at.slice(0, 10) : '';
+    const tesi = [parlato('RISPOSTA'), parlato('SPIEGAZIONE')].filter(Boolean).join(' ').slice(0, 300);
     return {
       titolo: typeof r?.title === 'string' ? r.title : '',
       gancio: parlato('GANCIO'),
       cta: parlato('CTA'),
+      tesi: tesi || null,
       quando: quando ? `reel del ${quando.split('-').reverse().join('/')}` : 'reel recente',
+      formato: 'reel' as const,
     };
   }).filter((u) => u.gancio || u.cta);
+}
+
+/**
+ * Rev8 (note revisione v6, «un solo controllo»): nei reel il riquadro «Da
+ * rivedere prima di registrare» diceva solo la durata mentre il semaforo era
+ * tutto verde. Ora la durata è una voce del semaforo, nella riga «Durata e
+ * forma», insieme alle frasi che fanno sembrare insicuro chi parla e alla CTA
+ * su un campo di un'altra professione. Si ricalcola sul testo di adesso.
+ */
+export function vociDurataEForma(
+  s: { sezioni?: { nome: string; testo: string }[] | null },
+  opz: { durata?: number | null; campoAltrui?: boolean } = {},
+): Voce[] {
+  const sezioni = Array.isArray(s?.sezioni) ? s.sezioni : [];
+  const voci: Voce[] = [];
+  const durata = Number(opz.durata);
+  if ([30, 45, 60].includes(durata) && sezioni.length) {
+    const { secondi } = tempiDaParole(sezioni.map((x) => String(x?.testo ?? '')));
+    if (secondi > durata * 1.1) voci.push({ tipo: 'forma', frase: '', perche: `Dura circa ${secondi} secondi detti, più dei ${durata} scelti.`, proposta: 'Taglia qualche frase.' });
+    if (secondi < durata * 0.9) voci.push({ tipo: 'forma', frase: '', perche: `Dura circa ${secondi} secondi detti, meno dei ${durata} scelti.`, proposta: 'Aggiungi una frase alla spiegazione.' });
+  }
+  for (const f of frasiInsicure(sezioni.map((x) => String(x?.testo ?? '')).join('\n'))) {
+    voci.push({ tipo: 'forma', frase: f, perche: 'Questa frase fa sembrare insicuro chi parla.', proposta: 'Dilla in modo diretto, oppure toglila.' });
+  }
+  if (opz.campoAltrui) {
+    const w = ctaSulCampoAltrui(pezziDelloScript(sezioni).cta);
+    if (w) voci.push({ tipo: 'forma', frase: '', perche: `La CTA invita su «${w}», che è il lavoro di un'altra professione.`, proposta: 'Cambiala con una parola sul tuo lavoro.' });
+  }
+  return voci;
 }
 
 function durataDetta(s: number): string {
