@@ -49,3 +49,34 @@ describe('una fonte sola per i costi (revisione dei revisori, 03/12/2026)', () =
     expect(frase.match(/:/g)).toHaveLength(1);
   });
 });
+
+describe('saldo vero (revisione v7)', () => {
+  it('col tetto: «Saldo: X crediti» e quanto resta', () => {
+    const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={{ stato: 'pronto', speso: 13, tetto: 50 }} />);
+    expect(html).toContain('Saldo: 37 crediti');
+    expect(html).toContain('Questo mese hai usato 13 crediti su un tetto di 50: te ne restano 37 crediti.');
+    expect(html).not.toContain('arriverà con il conteggio');
+    // Il listino resta.
+    expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 €</strong>');
+  });
+
+  it('senza tetto: «Speso questo mese: X crediti»', () => {
+    const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={{ stato: 'pronto', speso: 1, tetto: null }} />);
+    expect(html).toContain('Speso questo mese: 1 credito');
+    expect(html).toContain('Non c&#x27;è un tetto mensile');
+  });
+
+  it('oltre il tetto lo dice e lascia generare', () => {
+    const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={{ stato: 'pronto', speso: 55, tetto: 50 }} />);
+    expect(html).toContain('Saldo: 0 crediti');
+    expect(html).toContain('sei oltre di 5 crediti. Puoi continuare a generare');
+  });
+
+  it('senza migrazione (o mentre carica) il messaggio di prima', () => {
+    for (const saldo of [{ stato: 'non_disponibile' }, { stato: 'caricamento' }] as const) {
+      const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={saldo} />);
+      expect(html).toContain('Saldo crediti: arriverà con il conteggio dei crediti');
+      expect(html).toContain('Oggi lo strumento non tiene ancora il conto dei crediti usati');
+    }
+  });
+});

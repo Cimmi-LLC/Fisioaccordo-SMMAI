@@ -1,7 +1,8 @@
 // Costo delle immagini generate (note revisione v4, 27/11/2026: in
 // Impostazioni il generatore ha un costo a immagine ma non si vedeva quanto
-// consuma una generazione). Il saldo dei crediti NON esiste ancora nei dati:
-// qui c'è solo il costo stimato, da mostrare prima di generare.
+// consuma una generazione). Qui c'è il costo stimato, da mostrare prima di
+// generare. Il saldo (crediti spesi e tetto del mese) è in src/lib/crediti.ts:
+// finché il database non ha il registro dei crediti, si dice che non c'è.
 
 import { genomaDelPilota } from '@/lib/brand/layouts';
 
@@ -18,6 +19,11 @@ export const CREDITI_PER_IMMAGINE: Record<string, number> = {
 
 export const MOTORE_PREDEFINITO = 'nano-2';
 
+/** Un motore del listino (non basta `in`: «toString» è in ogni oggetto). */
+export function motoreValido(motore: unknown): motore is string {
+  return typeof motore === 'string' && Object.prototype.hasOwnProperty.call(CREDITI_PER_IMMAGINE, motore);
+}
+
 /** 0,6 → «0,60 €». */
 export function inEuro(valore: number): string {
   return `${valore.toFixed(2).replace('.', ',')} €`;
@@ -33,7 +39,7 @@ export interface CostoStimato {
 
 /** Costo stimato di `immagini` immagini col motore scelto (sconosciuto = quello predefinito). */
 export function costoStimato(motore: unknown, immagini: number): CostoStimato {
-  const chiave = typeof motore === 'string' && motore in CREDITI_PER_IMMAGINE ? motore : MOTORE_PREDEFINITO;
+  const chiave = motoreValido(motore) ? motore : MOTORE_PREDEFINITO;
   const n = Math.max(0, Math.round(Number(immagini) || 0));
   const crediti = CREDITI_PER_IMMAGINE[chiave] * n;
   const euro = Math.round(crediti * EURO_PER_CREDITO * 100) / 100;
@@ -80,10 +86,12 @@ export const PERCHE_GRATIS = 'le slide le disegna lo strumento con le foto dello
  * revisori, 03/12/2026: prima «Costo stimato: Gratis: le slide…», con due
  * volte i due punti): «Costo stimato: 6 immagini × 0,10 € = 0,60 € (6
  * crediti). Il saldo…» oppure «Costo stimato: gratis, perché le slide…».
+ * `fraseSaldo` (src/lib/crediti.ts, fraseSaldoDopoCosto) prende il posto di
+ * «Il saldo dei crediti non è ancora disponibile.» quando il saldo c'è.
  */
-export function fraseCostoPost(costo: Pick<CostoStimato, 'crediti' | 'testo'>): string {
+export function fraseCostoPost(costo: Pick<CostoStimato, 'crediti' | 'testo'>, fraseSaldo?: string | null): string {
   return costo.crediti > 0
-    ? `Costo stimato: ${costo.testo} (${testoCrediti(costo)}). ${SALDO_NON_DISPONIBILE}`
+    ? `Costo stimato: ${costo.testo} (${testoCrediti(costo)}). ${fraseSaldo || SALDO_NON_DISPONIBILE}`
     : `Costo stimato: gratis, perché ${PERCHE_GRATIS}.`;
 }
 

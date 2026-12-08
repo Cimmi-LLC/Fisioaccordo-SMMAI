@@ -699,23 +699,14 @@ const BrandPage = () => {
             con l'opzione «usa prima le mie foto, sempre» entrano in ogni slide. Per non farle sgranare, carica foto di almeno 1080 pixel sul lato corto.
           </p>
 
-          {/* Le foto per post e storie: l'elenco che conta */}
+          {/* Un elenco solo: le foto per post e storie e le immagini per lo stile (revisione v4) */}
           <div className="rounded-2xl p-6" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <BrandPhotoGallery brandId={brand.id || null} />
+            <BrandPhotoGallery
+              brandId={brand.id || null}
+              immaginiStile={brand.gallery_photos}
+              onImmaginiStile={v => update('gallery_photos', v)}
+            />
             <FotoPrimaSwitch brandId={brand.id || null} />
-          </div>
-
-          {/* Immagini del Kit: servono allo stile, nei post solo se mancano le foto sopra */}
-          <div className="rounded-2xl p-6" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <div className="flex items-center gap-2 mb-1">
-              <ImageIcon className="h-4 w-4" style={{ color: 'var(--ink3)' }} aria-hidden="true" />
-              <h2 className="text-[14px] font-bold" style={{ color: 'var(--ink)' }}>Immagini per lo stile ({brand.gallery_photos.length})</h2>
-            </div>
-            <p className="text-[12px] mb-4" style={{ color: 'var(--ink3)' }}>
-              Sono un'altra cosa rispetto alle foto qui sopra: spesso arrivano dal sito e servono a capire colori e atmosfera quando crei il template.
-              Nei post entrano solo se non hai caricato nessuna foto nell'elenco «Foto per post e storie». Si salvano con «Salva modifiche».
-            </p>
-            <PhotoGrid nome="immagine per lo stile" photos={brand.gallery_photos} onChange={v => update('gallery_photos', v)} />
           </div>
 
           {/* Avatar */}

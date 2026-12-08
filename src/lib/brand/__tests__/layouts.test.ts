@@ -1,6 +1,6 @@
 // Test dei 3 layout disegnati dal server e dei testi di prova.
 import { describe, it, expect } from 'vitest';
-import { spazioPerFoto, altezzaTesto, righeDi, postSingolo,
+import { spazioPerFoto, altezzaTesto, righeDi, postSingolo, posizioneFoto,
   LAYOUT_IDS, alberoSlide, coloriLayout, contrasto, corpoAdatto, estraiDato, evidenziaAuto, nomeCorto,
   GIALLO_EVIDENZA, chiusura, genomaDelPilota, layoutConsigliato, layoutDiBase, produceConNb2, templateVecchio, vuoleFoto,
   type InputSlide, type Nodo,
@@ -366,6 +366,82 @@ describe('volto in copertina (avatar)', () => {
     const senzaMisure = alberoSlide({ ...BASE, foto: ritratto.foto, fotoVolto: true, layout: 'brand_pieno', role: 'cover' });
     expect(altezzeImg(larga)).toEqual(altezzeImg(base));
     expect(altezzeImg(senzaMisure)).toEqual(altezzeImg(base));
+  });
+});
+
+describe('punto focale della foto del brand (revisione v7: volto tagliato in copertina)', () => {
+  /** Le immagini della foto (non il logo né le sfumature) con misure e spostamento. */
+  function fotoImg(n: Nodo | string | undefined, src: string): Array<Record<string, unknown>> {
+    if (n === undefined || typeof n === 'string') return [];
+    const p = n.props as { src?: string; style?: Record<string, unknown> };
+    const qui = n.type === 'img' && p.src === src ? [p.style || {}] : [];
+    const c = n.props.children as Nodo | string | Array<Nodo | string> | undefined;
+    return [...qui, ...(Array.isArray(c) ? c : [c]).flatMap((x) => fotoImg(x, src))];
+  }
+  const src = 'data:image/jpeg;base64,BBBB';
+  // Ritratto 1200×1600 con il volto in alto (y 18%).
+  const ritratto = { foto: src, fotoDim: { w: 1200, h: 1600 } };
+
+  it('posizioneFoto: copre il riquadro, mette il punto il più vicino possibile al centro, mai vuoti', () => {
+    // Riquadro largo 1080×600: la foto diventa 1080×1440 e si sposta in su.
+    expect(posizioneFoto(1200, 1600, 1080, 600, { x: 0.5, y: 0.18 })).toEqual({ larga: 1080, alta: 1440, sx: 0, sy: 0 });
+    expect(posizioneFoto(1200, 1600, 1080, 600, { x: 0.5, y: 0.5 })).toEqual({ larga: 1080, alta: 1440, sx: 0, sy: -420 });
+    // Punto in fondo: la foto si ferma al bordo, nessuna striscia vuota.
+    expect(posizioneFoto(1200, 1600, 1080, 600, { x: 0.5, y: 1 })).toEqual({ larga: 1080, alta: 1440, sx: 0, sy: -840 });
+    // Foto orizzontale in un riquadro quadrato: si sposta di lato.
+    const p = posizioneFoto(2000, 1000, 500, 500, { x: 0.8, y: 0.5 })!;
+    expect(p).toEqual({ larga: 1000, alta: 500, sx: -500, sy: 0 });
+    for (const [fw, fh, w, h] of [[1200, 1600, 1080, 600], [3000, 2000, 900, 540], [1080, 1080, 713, 442]]) {
+      for (const f of [{ x: 0, y: 0 }, { x: 0.3, y: 0.7 }, { x: 1, y: 1 }]) {
+        const q = posizioneFoto(fw, fh, w, h, f)!;
+        expect(q.larga).toBeGreaterThanOrEqual(w);
+        expect(q.alta).toBeGreaterThanOrEqual(h);
+        expect(q.sx).toBeLessThanOrEqual(0);
+        expect(q.sy).toBeLessThanOrEqual(0);
+        expect(q.sx + q.larga).toBeGreaterThanOrEqual(w);
+        expect(q.sy + q.alta).toBeGreaterThanOrEqual(h);
+      }
+    }
+  });
+
+  it('posizioneFoto: senza punto o senza misure → null (ritaglio come prima)', () => {
+    expect(posizioneFoto(1200, 1600, 1080, 600, null)).toBeNull();
+    expect(posizioneFoto(0, 1600, 1080, 600, { x: 0.5, y: 0.5 })).toBeNull();
+    expect(posizioneFoto(1200, 1600, 1080, 600, { x: Number.NaN, y: 0.5 })).toBeNull();
+  });
+
+  it('con il punto focale la foto si sposta su quel punto, in tutti i layout e i ruoli con foto', () => {
+    for (const layout of LAYOUT_IDS) {
+      for (const role of ['cover', 'cta'] as const) {
+        const albero = alberoSlide({ ...BASE, ...ritratto, fotoFuoco: { x: 0.5, y: 0.18 }, layout, role });
+        const stili = fotoImg(albero, src);
+        if (!stili.length) continue;
+        expect(stiliPuliti(albero)).toBe(true);
+        for (const st of stili) {
+          expect(st.marginTop).toBeDefined();
+          expect(Number(st.marginTop)).toBeLessThanOrEqual(0);
+          expect(Number(st.height)).toBeGreaterThan(0);
+          expect(st.flexShrink).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('volto in alto: col punto la foto sale (spostamento meno negativo) rispetto al punto al centro', () => {
+    const su = fotoImg(alberoSlide({ ...BASE, ...ritratto, fotoFuoco: { x: 0.5, y: 0.18 }, layout: 'brand_pieno', role: 'cover' }), src)[0];
+    const centro = fotoImg(alberoSlide({ ...BASE, ...ritratto, fotoFuoco: { x: 0.5, y: 0.5 }, layout: 'brand_pieno', role: 'cover' }), src)[0];
+    expect(Number(su.marginTop)).toBeGreaterThan(Number(centro.marginTop));
+  });
+
+  it('senza punto focale niente cambia (stesse misure di prima, nessuno spostamento)', () => {
+    for (const layout of LAYOUT_IDS) {
+      for (const role of ['cover', 'cta'] as const) {
+        const prima = alberoSlide({ ...BASE, ...ritratto, layout, role });
+        const conNull = alberoSlide({ ...BASE, ...ritratto, fotoFuoco: null, layout, role });
+        expect(JSON.stringify(conNull)).toBe(JSON.stringify(prima));
+        for (const st of fotoImg(prima, src)) expect(st.marginTop).toBeUndefined();
+      }
+    }
   });
 });
 

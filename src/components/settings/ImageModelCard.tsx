@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
+import { useSaldoCrediti } from '@/hooks/useSaldoCrediti';
 import { messaggioErrore } from '@/lib/errors';
 
 import { EURO_PER_CREDITO, costoStimato, inEuro } from '@/lib/costiImmagini';
@@ -44,6 +45,7 @@ export const IMAGE_MODELS = [
 const ImageModelCard: React.FC = () => {
   const { activeBrand, activeBrandId, reload } = useActiveBrand();
   const { toast } = useToast();
+  const saldo = useSaldoCrediti();
   const [value, setValue] = useState('nano-2');
   const [saving, setSaving] = useState(false);
 
@@ -84,7 +86,7 @@ const ImageModelCard: React.FC = () => {
         <p className="text-xs mb-4" style={{ color: 'var(--ink3)' }}>
           Con quale motore vengono create le immagini di post, caroselli e storie di questo studio. Il costo è in crediti per singola immagine.
         </p>
-        {/* Quanto costa una generazione col motore scelto (il saldo dei crediti non è ancora disponibile). */}
+        {/* Quanto costa una generazione col motore scelto; il saldo è in cima alle Impostazioni (revisione v7). */}
         <div className="rounded-lg mb-4" style={{ padding: '12px 14px', backgroundColor: 'var(--viola-dim)' }} data-testid="costo-generazioni">
           <div className="text-[11px] font-black uppercase mb-1.5" style={{ color: 'var(--viola)', letterSpacing: '0.5px' }}>
             Quanto costa con {IMAGE_MODELS.find((m) => m.value === value)?.label || 'il motore scelto'}
@@ -95,7 +97,9 @@ const ImageModelCard: React.FC = () => {
             <li>5 storie con immagine: <strong>{costoStimato(value, 5).testo}</strong></li>
           </ul>
           <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)' }}>
-            Il saldo dei crediti arriverà con il conteggio dei crediti: per ora qui vedi il costo stimato di ogni generazione.
+            {saldo.stato === 'pronto'
+              ? 'Quanti crediti hai usato questo mese lo vedi in cima alle Impostazioni e nel menu a sinistra.'
+              : 'Il saldo dei crediti arriverà con il conteggio dei crediti: per ora qui vedi il costo stimato di ogni generazione.'}
           </p>
         </div>
         <div className="space-y-2" role="radiogroup" aria-label="Generatore di immagini">

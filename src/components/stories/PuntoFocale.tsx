@@ -16,6 +16,12 @@ interface Props {
   aperto: boolean;
   url: string;
   tags: string[] | null | undefined;
+  /**
+   * Il punto usato adesso nella storia, quando sulla foto non ce n'è uno
+   * salvato (il volto trovato nella foto, src/lib/volto.ts): l'anteprima
+   * parte da lì, così si vede lo stesso ritaglio della storia.
+   */
+  fuocoAttuale?: { x: number; y: number; h?: number } | null;
   /** Salva il punto (0-1). Torna false se non è riuscito. */
   onSalva: (punto: { x: number; y: number }) => Promise<boolean>;
   onChiudi: () => void;
@@ -23,8 +29,10 @@ interface Props {
 
 const LARGHEZZA_ANTEPRIMA = 260;
 
-const PuntoFocale: React.FC<Props> = ({ aperto, url, tags, onSalva, onChiudi }) => {
-  const iniziale = useMemo(() => fuocoDaTag(tags), [tags]);
+const PuntoFocale: React.FC<Props> = ({ aperto, url, tags, fuocoAttuale, onSalva, onChiudi }) => {
+  const salvato = useMemo(() => fuocoDaTag(tags), [tags]);
+  const trovato = !salvato && fuocoAttuale ? { x: fuocoAttuale.x, y: fuocoAttuale.y, h: fuocoAttuale.h || 0, aMano: false } : null;
+  const iniziale = salvato || trovato;
   const [punto, setPunto] = useState<{ x: number; y: number } | null>(iniziale ? { x: iniziale.x, y: iniziale.y } : null);
   const [misura, setMisura] = useState<{ w: number; h: number } | null>(null);
   const [salvo, setSalvo] = useState(false);
@@ -71,7 +79,8 @@ const PuntoFocale: React.FC<Props> = ({ aperto, url, tags, onSalva, onChiudi }) 
           <DialogTitle>Dove deve stare il centro della foto?</DialogTitle>
           <DialogDescription>
             Clicca sul volto o sulla parte più importante (oppure usa le frecce). A destra vedi come esce nel riquadro delle storie.
-            {iniziale && !iniziale.aMano ? ' Il punto di partenza l\'ha trovato lo strumento quando hai caricato la foto.' : ''}
+            {salvato && !salvato.aMano ? ' Il punto di partenza l\'ha trovato lo strumento quando hai caricato la foto.' : ''}
+            {trovato ? ' Il punto di partenza è il volto trovato nella foto.' : ''}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-4 items-start">

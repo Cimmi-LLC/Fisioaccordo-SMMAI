@@ -40,18 +40,21 @@ function admin() {
 export async function logGeneration(entry: LogEntry): Promise<void> {
   const client = admin();
   if (!client) return;
+  // Il client senza tipi del database vede la tabella come never[]: la riga
+  // si passa come tale (solo tipi, nessun cambio di comportamento).
+  const riga = {
+    user_id: entry.userId,
+    brand_id: entry.brandId ?? null,
+    generation_type: entry.type,
+    topic: entry.topic ?? null,
+    title: entry.title ?? null,
+    preview: entry.preview ?? {},
+    metadata: entry.metadata ?? {},
+    status: entry.status ?? "success",
+    error_message: entry.errorMessage ?? null,
+  };
   try {
-    await client.from("generation_history").insert({
-      user_id: entry.userId,
-      brand_id: entry.brandId ?? null,
-      generation_type: entry.type,
-      topic: entry.topic ?? null,
-      title: entry.title ?? null,
-      preview: entry.preview ?? {},
-      metadata: entry.metadata ?? {},
-      status: entry.status ?? "success",
-      error_message: entry.errorMessage ?? null,
-    });
+    await client.from("generation_history").insert(riga as never);
   } catch (err) {
     console.warn("[historyLogger] insert failed:", err);
   }

@@ -1,0 +1,435 @@
+{
+  "nota": "Casi d'esempio della regola dei crediti. Gli ingressi (metadata, motore_brand) si scrivono a mano; i risultati «sql» li scrive scripts/verifica-crediti-sql.mjs eseguendo le funzioni della migrazione 20261203120000_crediti_registro.sql su Postgres. src/lib/__tests__/crediti.test.ts controlla che la regola del sito (src/lib/crediti.ts) dia gli stessi numeri.",
+  "impronta_regola_sql": "103b22257a23baa79067edad9948ab3ee127fc218ba398ab267ca4a690c82a2b",
+  "eseguito_con": "PGlite (PostgreSQL 18.6 (PGlite 0.5.16))",
+  "casi": [
+    {
+      "nome": "Post di solo testo",
+      "metadata": {
+        "postType": "carosello",
+        "numSlides": 6,
+        "professione": "fisioterapista"
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Reel (solo testo)",
+      "metadata": {
+        "professione": "osteopata",
+        "professione_source": "brand"
+      },
+      "motore_brand": "nano-pro",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-pro",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Carosello col modello, 5 slide, brand Nano Banana 2",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-1",
+        "estimated_cost_usd": 0.2
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 5,
+        "motore": "nano-2",
+        "crediti": 5
+      }
+    },
+    {
+      "nome": "Carosello col modello, 5 slide, brand Nano Banana Pro",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-2",
+        "estimated_cost_usd": 0.2
+      },
+      "motore_brand": "nano-pro",
+      "sql": {
+        "immagini": 5,
+        "motore": "nano-pro",
+        "crediti": 15
+      }
+    },
+    {
+      "nome": "Carosello col modello, 5 slide, brand GPT Image 2",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-3",
+        "estimated_cost_usd": 0.2
+      },
+      "motore_brand": "gpt-2",
+      "sql": {
+        "immagini": 5,
+        "motore": "gpt-2",
+        "crediti": 25
+      }
+    },
+    {
+      "nome": "Carosello col modello, brand con foto di repertorio",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-4",
+        "estimated_cost_usd": 0.2
+      },
+      "motore_brand": "stock",
+      "sql": {
+        "immagini": 5,
+        "motore": "stock",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Carosello col modello, senza brand",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-5",
+        "estimated_cost_usd": 0.12
+      },
+      "motore_brand": null,
+      "sql": {
+        "immagini": 3,
+        "motore": "nano-2",
+        "crediti": 3
+      }
+    },
+    {
+      "nome": "Carosello col modello, motore sconosciuto",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-6",
+        "estimated_cost_usd": 0.12
+      },
+      "motore_brand": "motore-inventato",
+      "sql": {
+        "immagini": 3,
+        "motore": "nano-2",
+        "crediti": 3
+      }
+    },
+    {
+      "nome": "Carosello disegnato dallo strumento (layout)",
+      "metadata": {
+        "phase": "produce-slides",
+        "layout": true,
+        "template": "scelto",
+        "estimated_cost_usd": 0
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Carosello col modello, layout false",
+      "metadata": {
+        "phase": "produce-slides",
+        "layout": false,
+        "template": "scelto",
+        "format": "4:5",
+        "estimated_cost_usd": 0.2
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 5,
+        "motore": "nano-2",
+        "crediti": 5
+      }
+    },
+    {
+      "nome": "Slide rifatta col modello",
+      "metadata": {
+        "phase": "regenerate-slide",
+        "carouselId": "c-prova-7",
+        "estimated_cost_usd": 0.04
+      },
+      "motore_brand": "nano-pro",
+      "sql": {
+        "immagini": 1,
+        "motore": "nano-pro",
+        "crediti": 3
+      }
+    },
+    {
+      "nome": "Slide rifatta, non riuscita",
+      "metadata": {
+        "phase": "regenerate-slide",
+        "carouselId": "c-prova-8",
+        "estimated_cost_usd": 0
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Scoperta automatica con 6 immagini",
+      "metadata": {
+        "phase": "scoperte-automatiche",
+        "fonte": "https://esempio.invalid/studio",
+        "estimated_cost_usd": 0.24
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 6,
+        "motore": "nano-2",
+        "crediti": 6
+      }
+    },
+    {
+      "nome": "Slide riprese, numero e motore scritti nella riga",
+      "metadata": {
+        "phase": "resume-slides",
+        "immagini": 3,
+        "image_model": "nano-pro",
+        "estimated_cost_usd": 0.12
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 3,
+        "motore": "nano-pro",
+        "crediti": 9
+      }
+    },
+    {
+      "nome": "Foto generata per una storia",
+      "metadata": {
+        "phase": "foto-storie",
+        "immagini": 1,
+        "image_model": "gpt-2",
+        "estimated_cost_usd": 0.04
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 1,
+        "motore": "gpt-2",
+        "crediti": 5
+      }
+    },
+    {
+      "nome": "Template del brand (non nel listino)",
+      "metadata": {
+        "phase": "generate",
+        "ok": 9,
+        "failed": 0,
+        "genomeVersion": 3,
+        "estimated_cost_usd": 0.362
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Analisi del brand per il template",
+      "metadata": {
+        "phase": "analyze",
+        "images": 6,
+        "estimated_cost_usd": 0.001
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Costo a metà fra due immagini (0,06 $)",
+      "metadata": {
+        "phase": "produce-slides",
+        "estimated_cost_usd": 0.06
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 2,
+        "motore": "nano-2",
+        "crediti": 2
+      }
+    },
+    {
+      "nome": "Costo con troppi decimali (0,05999 $)",
+      "metadata": {
+        "phase": "produce-slides",
+        "estimated_cost_usd": 0.05999
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 2,
+        "motore": "nano-2",
+        "crediti": 2
+      }
+    },
+    {
+      "nome": "Numero di immagini con la virgola",
+      "metadata": {
+        "phase": "foto-storie",
+        "immagini": 2.5
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 3,
+        "motore": "nano-2",
+        "crediti": 3
+      }
+    },
+    {
+      "nome": "Numero di immagini negativo",
+      "metadata": {
+        "phase": "foto-storie",
+        "immagini": -3,
+        "estimated_cost_usd": 0.2
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Numero di immagini assurdo",
+      "metadata": {
+        "phase": "produce-slides",
+        "immagini": 5000
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 1000,
+        "motore": "nano-2",
+        "crediti": 1000
+      }
+    },
+    {
+      "nome": "Fase scritta come numero",
+      "metadata": {
+        "phase": 1,
+        "estimated_cost_usd": 0.2
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "layout scritto come testo «true»",
+      "metadata": {
+        "phase": "produce-slides",
+        "layout": "true",
+        "estimated_cost_usd": 0.08
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 2,
+        "motore": "nano-2",
+        "crediti": 2
+      }
+    },
+    {
+      "nome": "Motore nella riga che non è un motore",
+      "metadata": {
+        "phase": "foto-storie",
+        "immagini": 2,
+        "image_model": "toString"
+      },
+      "motore_brand": "nano-pro",
+      "sql": {
+        "immagini": 2,
+        "motore": "nano-pro",
+        "crediti": 6
+      }
+    },
+    {
+      "nome": "Motore nella riga scritto come numero",
+      "metadata": {
+        "phase": "foto-storie",
+        "immagini": 2,
+        "image_model": 3
+      },
+      "motore_brand": "gpt-2",
+      "sql": {
+        "immagini": 2,
+        "motore": "gpt-2",
+        "crediti": 10
+      }
+    },
+    {
+      "nome": "Numero di immagini scritto come testo",
+      "metadata": {
+        "phase": "produce-slides",
+        "immagini": "4",
+        "estimated_cost_usd": 0.08
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 2,
+        "motore": "nano-2",
+        "crediti": 2
+      }
+    },
+    {
+      "nome": "Foto di repertorio scritte nella riga",
+      "metadata": {
+        "phase": "foto-storie",
+        "immagini": 4,
+        "image_model": "stock"
+      },
+      "motore_brand": "gpt-2",
+      "sql": {
+        "immagini": 4,
+        "motore": "stock",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Riga senza fase e senza costo",
+      "metadata": {},
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Metadati vuoti (null)",
+      "metadata": null,
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    },
+    {
+      "nome": "Metadati come elenco",
+      "metadata": [
+        {
+          "phase": "produce-slides",
+          "estimated_cost_usd": 0.2
+        }
+      ],
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 0,
+        "motore": "nano-2",
+        "crediti": 0
+      }
+    }
+  ]
+}

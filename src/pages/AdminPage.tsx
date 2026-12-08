@@ -4,7 +4,8 @@ import { useIsAdmin } from '@/hooks/useIsAdmin';
 import { supabase } from '@/integrations/supabase/client';
 import { normalizeWebsiteUrl } from '@/utils/url';
 import { Card, CardContent } from '@/components/ui/card';
-import { Loader2, Users, BarChart3, AlertCircle, Image as ImageIcon, FileText, Calendar } from 'lucide-react';
+import { Loader2, Users, BarChart3, AlertCircle, Image as ImageIcon, FileText, Calendar, Coins } from 'lucide-react';
+import TettiCrediti from '@/components/admin/TettiCrediti';
 
 import { messaggioErrore } from '@/lib/errors';
 import { RIGA_ULTIMA_RICERCA } from '@/lib/brand/ideeSicure';
@@ -122,7 +123,7 @@ const AdminPage = () => {
   };
   const [stats, setStats] = useState<Stats | null>(null);
   const [errorLogs, setErrorLogs] = useState<ErrorLog[]>([]);
-  const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'tracked' | 'errors'>('stats');
+  const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'crediti' | 'tracked' | 'errors'>('stats');
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -218,6 +219,7 @@ const AdminPage = () => {
   const tabs = [
     { id: 'stats' as const, label: 'Statistiche', icon: <BarChart3 className="h-4 w-4" /> },
     { id: 'users' as const, label: 'Utenti', icon: <Users className="h-4 w-4" /> },
+    { id: 'crediti' as const, label: 'Crediti', icon: <Coins className="h-4 w-4" /> },
     { id: 'tracked' as const, label: 'IG Tracking', icon: <ImageIcon className="h-4 w-4" /> },
     { id: 'errors' as const, label: 'Log errori', icon: <AlertCircle className="h-4 w-4" /> },
   ];
@@ -383,6 +385,15 @@ const AdminPage = () => {
                 </tbody>
               </table>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB: Crediti spesi e tetto mensile (revisione v7) */}
+      {activeTab === 'crediti' && (
+        <Card className="panel-card">
+          <CardContent style={{ padding: 0 }}>
+            <TettiCrediti utentiDiRiserva={users} />
           </CardContent>
         </Card>
       )}
