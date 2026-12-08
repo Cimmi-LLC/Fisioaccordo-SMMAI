@@ -117,7 +117,7 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
     richiesta: tema,
     ultimi: ultimi && ultimi.length ? ultimi : undefined,
     nuovo: ultimi && ultimi.length
-      ? { titolo: carousel.titolo_carosello, gancio: (modifiche[copertina?.index ?? 0]?.title ?? copertina?.title) || null, cta: carousel.cta_finale || null }
+      ? { titolo: carousel.titolo_carosello, gancio: (modifiche[copertina?.index ?? 0]?.title ?? copertina?.title) || null, cta: carousel.cta_finale || null, tesi: carousel.brief?.contrarian_take || null, tema: tema || null, formato: 'post' as const }
       : undefined,
     foto: vociFotoCarosello(slides, temaFoto),
   }), [tema, ultimi, carousel.titolo_carosello, carousel.cta_finale, modifiche, copertina, slides, temaFoto]);

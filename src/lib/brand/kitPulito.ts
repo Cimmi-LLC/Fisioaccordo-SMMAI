@@ -65,6 +65,11 @@ const EFFICACIA = /\befficac\p{L}*|\bfunzion(?:a|ano)\s+davvero(?![\p{L}])/iu;
 // «trattamenti indolori». Chi legge capisce che il dolore passa.
 const SENZA_DOLORE = /\bsenza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:dolor\p{L}*|male(?![\p{L}])|fastidi\p{L}*|sofferenz\p{L}*)|\bindolor\p{L}*/iu;
 
+// Revisione v7: la nuova analisi del sito proponeva la CTA «Contattaci senza
+// impegno»: è una formula da venditore (toglie un impegno che una visita
+// sanitaria non chiede). Si tiene l'invito, si toglie la formula.
+const SENZA_IMPEGNO = /\s*,?\s*(?:e\s+)?(?:senza\s+(?:alcun\s+|nessun\s+)?impegn\p{L}*|nessun\s+impegn\p{L}*|zero\s+impegn\p{L}*)/iu;
+
 // Riscritture fisse che salvano la frase intera invece di tagliarla:
 // «come funziona e perché è efficace per il tuo benessere» → «come funziona e
 // quando si usa».
@@ -76,6 +81,8 @@ const SENZA_DOLORE = /\bsenza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:
 const SENZA_ARTICOLI = (elenco: string) =>
   elenco.replace(/(^|,\s*|\s+e\s+)(?:il|lo|la|i|gli|le|l['’])\s*/giu, '$1');
 const RICUCITURE: [RegExp, string | ((...m: string[]) => string)][] = [
+  // «Contattaci senza impegno» → «Contattaci».
+  [new RegExp(SENZA_IMPEGNO.source, 'giu'), ''],
   // «Recensioni verificate su Google» → «Recensioni su Google».
   [/\b(recensioni)\s+(?:tutte\s+)?(?:verificat|certificat|garantit)\p{L}*/giu, '$1'],
   // «… per tornare a muoverti senza dolore» → «… per tornare a muoverti».
@@ -103,6 +110,8 @@ export function motiviPromessa(frase: string, campo?: CampoKit): string[] {
   if (vanto) motivi.push(`vanto che il paziente non può verificare («${vanto[0].trim()}»): se è vero, scrivi il numero e dove si legge`);
   const efficacia = t.match(EFFICACIA);
   if (efficacia) motivi.push(`efficacia promessa («${efficacia[0].trim()}»)`);
+  const impegno = t.match(SENZA_IMPEGNO);
+  if (impegno) motivi.push(`formula da venditore («${impegno[0].replace(/^[\s,]+/u, '').trim()}»): un sanitario invita a informarsi, senza formule di vendita`);
   const dolore = t.match(SENZA_DOLORE);
   if (dolore) motivi.push(`promette che non farà male o che il dolore passa («${dolore[0].trim()}»)`);
   if (campo === 'temi_chiave') {

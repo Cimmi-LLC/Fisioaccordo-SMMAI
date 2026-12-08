@@ -533,9 +533,13 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       ["Fatti dello studio", fattiStudio ? [fattiStudio] : []],
     ].map(([k, v]) => `${k}: ${(Array.isArray(v) ? v : []).filter(Boolean).join("; ") || "(nessuno)"}`).join("\n") : "";
     const daVotare = (c: any) => ({ brief: c.brief, slides: c.slides, caption_instagram: c.caption_instagram });
+    // Revisione v7: anche la tesi e la richiesta, così il giro di correzione
+    // cambia angolo quando il carosello ripete quello di qualche giorno prima.
     const nuovoDi = (c: any) => ({
       titolo: c?.titolo_carosello || null,
       gancio: c?.slides?.[0]?.hook || c?.slides?.[0]?.titolo || null,
+      tesi: typeof c?.brief?.contrarian_take === "string" ? c.brief.contrarian_take : null,
+      tema: topic || null,
       formato: "post" as const,
     });
 

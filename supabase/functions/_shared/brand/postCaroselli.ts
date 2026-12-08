@@ -296,6 +296,8 @@ export function ultimiContenuti(storico: RigaStoria[], storie: RigaStorie[] = []
       cta: testo(p.cta) || testo(m.cta) || null,
       quando: quandoDi(r.created_at),
       formato: 'post',
+      // Revisione v7: la richiesta, per dire «stesso tema e stessa tesi».
+      tema: testo(r.topic) || null,
       t: Date.parse(String(r.created_at || '')) || 0,
     });
   }
@@ -308,7 +310,9 @@ export function ultimiContenuti(storico: RigaStoria[], storie: RigaStorie[] = []
     voci.push({
       titolo: `Storie: ${testo(meta.label) || titoli[0]}`,
       gancio: titoli[0],
-      tesi: titoli.slice(0, 4).join(' / '),
+      // Revisione v7: tutti i titoli del lotto (fino a 12), non i primi 4: i
+      // lotti si ripetevano da una settimana all'altra.
+      tesi: titoli.slice(0, 12).join(' / '),
       cta: null,
       quando: quandoDi(b.created_at),
       formato: 'storie',
@@ -316,7 +320,7 @@ export function ultimiContenuti(storico: RigaStoria[], storie: RigaStorie[] = []
     });
   }
   // Rev8: col formato, perché titoli e aperture simili contano solo nello stesso formato.
-  return voci.sort((a, b) => b.t - a.t).slice(0, massimo).map((v) => ({ titolo: v.titolo, gancio: v.gancio, tesi: v.tesi, cta: v.cta, quando: v.quando, formato: v.formato }));
+  return voci.sort((a, b) => b.t - a.t).slice(0, massimo).map((v) => ({ titolo: v.titolo, gancio: v.gancio, tesi: v.tesi, cta: v.cta, quando: v.quando, formato: v.formato, ...(v.tema ? { tema: v.tema } : {}) }));
 }
 
 // ── Foto per tema ───────────────────────────────────────────────────
