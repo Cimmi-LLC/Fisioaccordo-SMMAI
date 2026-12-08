@@ -18,13 +18,14 @@
 // lo diceva; la cautela mancava nel reel col tono Tecnico e in quello
 // sull'anno nuovo; gli hashtag restavano generici (#trattamento, #dolori,
 // #terapia, #manuale); la dieta chiudeva con «scrivimi DIETA».
-// Importa solo semaforo.ts e metodoCopy.ts, specchiati anche loro.
+// Importa solo semaforo.ts, metodoCopy.ts e parlato.ts, specchiati anche loro.
 
 import {
   FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
-  promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, toccaFarmaci, type ContenutoPrecedente, type Voce,
+  promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, toccaFarmaci, type ContenutoPrecedente, type Voce,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
+import { alPluraleDelloStudio, alTu, correggiForme, senzaTelefonoDetto, telefoniInCifre } from './parlato.ts';
 
 /** Ritmo del parlato in camera, misurato dal reparto social. */
 export const PAROLE_AL_SECONDO = 2.5;
@@ -316,6 +317,12 @@ export interface PezziScript {
   gancio: string;
   azione: string;
   cta: string;
+  /**
+   * Revisione v7: la tesi dello script (la RISPOSTA), passata agli altri
+   * del lotto perché non la contraddicano («la scelta del cuscino» contro
+   * «Il tuo cuscino forse non c'entra nulla»).
+   */
+  tesi?: string;
 }
 
 interface SezioneTesto { nome?: unknown; testo?: unknown }
@@ -340,7 +347,79 @@ export function pezziDelloScript(sezioni: SezioneTesto[]): PezziScript {
     gancio: sezioneDi(lista, 'GANCIO') || String(lista[0]?.testo ?? '').trim(),
     azione: sezioneDi(lista, 'AZIONE'),
     cta: sezioneDi(lista, 'CTA') || String(lista[lista.length - 1]?.testo ?? '').trim(),
+    tesi: [sezioneDi(lista, 'RISPOSTA'), sezioneDi(lista, 'SPIEGAZIONE')].filter(Boolean).join(' ').slice(0, 400),
   };
+}
+
+// ── Tesi in contrasto nel lotto (revisione v7) ──
+//
+// Note v7, lotto da cinque sulla cervicale: uno script metteva tra i motivi
+// «la scelta del cuscino», un altro apriva con «Il tuo cuscino forse non
+// c'entra nulla». Qui le cose che uno script dice «non c'entrano» si cercano
+// negli altri.
+
+const NEGA_COSA = [
+  // «il tuo cuscino (forse) non c'entra», «il cuscino non è il problema»
+  String.raw`(?:^|[^\p{L}])(?:il\s+|lo\s+|la\s+|l['’]\s*|i\s+|gli\s+|le\s+|tuo\s+|tua\s+|tuoi\s+|tue\s+)(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?(\p{L}{4,})\s+(?:forse\s+|spesso\s+|quasi\s+mai\s+|di\s+solito\s+|davvero\s+)?non\s+(?:c['’]entra(?:no)?|è\s+(?:il\s+problema|la\s+causa|il\s+colpevole|colpa\s+sua)|sono\s+(?:il\s+problema|la\s+causa|i\s+colpevoli)|conta|contano|dipende)`,
+  // «non è colpa del cuscino», «non dipende dal cuscino»
+  String.raw`(?:^|[^\p{L}])non\s+(?:è|sono)\s+(?:colpa|causa|merito)\s+(?:del|della|dello|dei|delle|degli|di)\s+(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?(\p{L}{4,})`,
+  String.raw`(?:^|[^\p{L}])non\s+dipende\s+(?:dal|dalla|dallo|dai|dalle|dagli|da)\s+(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?(\p{L}{4,})`,
+  // «non è il cuscino», «non è il materasso il problema»
+  String.raw`(?:^|[^\p{L}])non\s+è\s+(?:il\s+|lo\s+|la\s+|l['’]\s*)(?:tuo\s+|tua\s+)?(\p{L}{4,})(?:\s+(?:il\s+problema|la\s+causa|il\s+colpevole))?(?=[\s,.!?:;]|$)`,
+  // «dimentica il cuscino», «lascia perdere il cuscino»
+  String.raw`(?:^|[^\p{L}])(?:dimentica|lascia\s+perdere|scorda(?:ti)?)\s+(?:il\s+|lo\s+|la\s+|l['’]\s*|i\s+|gli\s+|le\s+)(?:tuo\s+|tua\s+)?(\p{L}{4,})`,
+].map((r) => new RegExp(r, 'giu'));
+
+// Parole che dopo «non è il / la …» non sono una cosa del discorso.
+const NON_COSE = new Set(['problema', 'causa', 'colpevole', 'momento', 'caso', 'modo', 'punto', 'tempo', 'motivo', 'vero', 'solo', 'primo', 'unico', 'fatto', 'dolore']);
+
+/** Le cose che il testo dice che «non c'entrano» (radici di 5 lettere: «cuscin»). */
+export function coseNegate(testo: unknown): string[] {
+  const t = String(testo ?? '');
+  const out = new Set<string>();
+  for (const re of NEGA_COSA) {
+    for (const m of t.matchAll(re)) {
+      const w = piano(m[1] || '');
+      if (w.length >= 4 && !NON_COSE.has(w) && !PAROLE_VUOTE.has(w)) out.add(w.slice(0, Math.min(5, w.length)));
+    }
+  }
+  return [...out];
+}
+
+/** Perché `testo` contraddice uno degli `altri` (vuoto se non lo fa): cose negate da una parte e dette dall'altra. */
+export function contraddizioniCon(testo: unknown, altri: Array<{ testo: unknown; nome?: string }>): string[] {
+  const t = String(testo ?? '');
+  const mieNegate = coseNegate(t);
+  const parole = (x: string) => new Set(piano(x).split(/[^\p{L}]+/u).filter((w) => w.length >= 4).map((w) => w.slice(0, Math.min(5, w.length))));
+  const mie = parole(t);
+  const perche: string[] = [];
+  for (const a of Array.isArray(altri) ? altri : []) {
+    const at = String(a?.testo ?? '');
+    if (!at.trim()) continue;
+    const loro = parole(at);
+    const loroNegate = coseNegate(at);
+    for (const r of mieNegate) {
+      if (loro.has(r) && !loroNegate.includes(r)) perche.push(`dice che «${r}…» non c'entra, ma ${a.nome || 'un altro script del lotto'} lo mette fra le cause`);
+    }
+    for (const r of loroNegate) {
+      if (mie.has(r) && !mieNegate.includes(r)) perche.push(`parla di «${r}…», ma ${a.nome || 'un altro script del lotto'} dice che non c'entra`);
+    }
+  }
+  return [...new Set(perche)];
+}
+
+/**
+ * Gli script del lotto che contraddicono uno di quelli prima: sono quelli da
+ * riscrivere (come i doppioni). `testi` è il parlato intero di ogni script.
+ */
+export function contraddizioniNelLotto(testi: unknown[]): { indice: number; perche: string[] }[] {
+  const lista = (Array.isArray(testi) ? testi : []).map((x) => String(x ?? ''));
+  const out: { indice: number; perche: string[] }[] = [];
+  for (let j = 1; j < lista.length; j++) {
+    const perche = contraddizioniCon(lista[j], lista.slice(0, j).map((testo, k) => ({ testo, nome: `lo script ${k + 1}` })));
+    if (perche.length) out.push({ indice: j, perche });
+  }
+  return out;
 }
 
 /** La parola da scrivere nei commenti: quella in MAIUSCOLO o quella dopo «scrivi». */
@@ -383,6 +462,54 @@ export function doppioniNelLotto(lotto: PezziScript[]): { indice: number; perche
     if (perche.length) out.push({ indice: j, perche });
   }
   return out;
+}
+
+/**
+ * Revisione v7: gli script del lotto da riscrivere, doppioni e tesi in
+ * contrasto insieme (uno script dice che il cuscino non c'entra, un altro lo
+ * mette fra le cause). Uno script compare una volta sola, con tutti i motivi.
+ * `parlati` è il parlato intero di ogni script, nello stesso ordine di `lotto`.
+ */
+export function daRiscrivereNelLotto(lotto: PezziScript[], parlati: unknown[]): { indice: number; perche: string[] }[] {
+  const motivi = new Map<number, string[]>();
+  const aggiungi = (indice: number, perche: string[]) => motivi.set(indice, [...new Set([...(motivi.get(indice) || []), ...perche])]);
+  for (const d of doppioniNelLotto(lotto)) aggiungi(d.indice, d.perche);
+  for (const c of contraddizioniNelLotto(parlati)) aggiungi(c.indice, c.perche);
+  return [...motivi.entries()].sort((a, b) => a[0] - b[0]).map(([indice, perche]) => ({ indice, perche }));
+}
+
+// ── Script non arrivati (revisione v7) ──
+//
+// Note v7: «al primo tentativo lo script non è arrivato e la pagina non ha
+// detto niente», e in un lotto «1 script su 5 non sono usciti». Uno script
+// vuoto o illeggibile si chiede di nuovo da solo; le troppe richieste, il
+// tempo scaduto, la configurazione e l'accesso no (riprovare non serve o
+// peggiora).
+
+const NON_RIPROVARE = /troppe\s+richieste|too\s+many|rate.?limit|\b429\b|quota|resource_exhausted|non\s+è\s+configurat|configurazione|non\s+autorizzat|\bjwt\b|due\s+minuti|timeout|nessuna\s+risposta\s+dopo|scrivi\s+di\s+cosa/iu;
+
+/** Se uno script che non è arrivato (errore o risposta vuota) si può chiedere di nuovo da solo. */
+export function scriptDaRiprovare(errore: unknown): boolean {
+  // deno-lint-ignore no-explicit-any
+  const e = errore as any;
+  const stato = Number(e?.context?.status ?? e?.status ?? 0);
+  if (stato === 429 || stato === 401 || stato === 403) return false;
+  const testo = errore instanceof Error ? `${errore.name} ${errore.message}` : typeof errore === 'string' ? errore : String(e?.message ?? e?.error ?? '');
+  // Risposta vuota, senza nessun messaggio: si riprova.
+  if (!testo.trim()) return true;
+  return !NON_RIPROVARE.test(testo);
+}
+
+/**
+ * Revisione v7: gli avvisi in testa ai risultati, con la frase «Ho riscritto
+ * la tua richiesta: …» quando la richiesta aveva promesse o la storia di un
+ * paziente col risultato (la pagina non diceva di averla cambiata). Senza
+ * doppioni, e senza l'avviso della promozione quando c'è già quella frase.
+ */
+export function avvisiConRichiesta(avvisi: string[], tema: string, sanitario: boolean): string[] {
+  const tutti = [...new Set([...avvisiDellaRichiesta(tema, sanitario), ...(Array.isArray(avvisi) ? avvisi : [])].filter((a) => typeof a === 'string' && a.trim()))];
+  const riscritta = tutti.some((a) => a.startsWith('Ho riscritto la tua richiesta'));
+  return riscritta ? tutti.filter((a) => a !== AVVISO_PROMOZIONE) : tutti;
 }
 
 // ── Controlli sul testo ──
@@ -450,11 +577,52 @@ const SINTOMO_NELL_AZIONE = /\bdolor\p{L}*|\bfastidi\p{L}*|\bformicol\p{L}*|\bve
  * oppure un invito a fare qualcosa quando c'è un sintomo (rev8).
  */
 export function azionePerIlPaziente(testo: unknown): boolean {
-  const t = String(testo ?? '');
+  // Revisione v7 (08/12/2026): la frase di cautela scritta dal modello
+  // («Se il sintomo è nuovo…») contiene «sintomo» e faceva contare come
+  // gesto anche «bevi un bicchiere d'acqua prima di ogni pasto». Le frasi
+  // fisse non contano.
+  const t = senzaFrasiFisse(String(testo ?? ''));
   return haAzionePerIlPaziente(t)
     || MOVIMENTO_SEMPRE.test(t)
     || (MOVIMENTO_COL_CORPO.test(t) && CORPO_O_POSIZIONE.test(t))
     || (IMPERATIVI_AZIONE.test(t) && SINTOMO_NELL_AZIONE.test(t));
+}
+
+/** Il testo senza la frase di cautela e quella sul medico (sono fisse, non dicono cosa chiede lo script). */
+function senzaFrasiFisse(t: string): string {
+  return t.split(FRASE_CAUTELA).join(' ').split(FRASE_MEDICO_FARMACI).join(' ');
+}
+
+/** La cautela serve? Un gesto nell'AZIONE o un autotest che il semaforo vede, senza contare la cautela già scritta. */
+function cautelaServe(sezioni: Array<{ nome: string; testo: string }>): boolean {
+  const azione = sezioni.find((s) => eSezione(s.nome, 'AZIONE'));
+  const tutto = senzaFrasiFisse(sezioni.map((s) => s.testo).join(' '));
+  return (!!azione && azionePerIlPaziente(azione.testo)) || autotestSenzaCautela(tutto).length > 0;
+}
+
+/** Il testo senza la frase di cautela (e gli spazi in più). */
+function senzaCautela(t: string): string {
+  return t.split(FRASE_CAUTELA).join(' ').replace(/[ \t]{2,}/g, ' ').replace(/\s+([.!?])/g, '$1').replace(/^[ \t]+|[ \t]+$/gm, '').trim();
+}
+
+/**
+ * Revisione v7 (08/12/2026): «la frase sul medico è ancora in fondo a ogni
+ * script, anche dopo "bevi un bicchiere d'acqua prima di ogni pasto"». Il
+ * modello la scriveva sempre (anche nella caption, dove lo chiedeva il
+ * modello di JSON). Se lo script non chiede un gesto col corpo né parla di un
+ * sintomo, la frase di cautela si toglie; se serve e manca, si aggiunge.
+ */
+export function cautelaSoloSeServe<T extends { nome: string; testo: string }>(sezioni: T[]): T[] {
+  if (cautelaServe(sezioni)) return cautelaNellAzione(sezioni);
+  return sezioni.map((s) => (s.testo.includes(FRASE_CAUTELA) ? { ...s, testo: senzaCautela(s.testo) } : s));
+}
+
+/** La stessa regola sulla caption: via la frase di cautela se lo script non la chiede, altrimenti captionConCautela. */
+export function captionCautelaSoloSeServe(caption: string, opz: { conAzione?: boolean } = {}): string {
+  const c = String(caption || '');
+  if (opz.conAzione === true || autotestSenzaCautela(senzaFrasiFisse(c)).length > 0) return captionConCautela(c, opz);
+  if (!c.includes(FRASE_CAUTELA)) return c;
+  return c.split('\n').map((r) => (r.includes(FRASE_CAUTELA) ? senzaCautela(r) : r)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /**
@@ -539,7 +707,13 @@ export const AVVISO_PROMOZIONE = 'Questo è un messaggio promozionale: per un sa
 export function avvisiDellaRichiesta(tema: string, sanitario: boolean): string[] {
   const r = richiestaRiscritta(tema, sanitario);
   if (!r) return [];
-  return claimSanitari(String(tema || '')).length > 0 ? [r] : [AVVISO_PROMOZIONE];
+  // Revisione v7 (08/12/2026): la storia di un paziente col risultato
+  // riceveva l'avviso della promozione («Questo è un messaggio
+  // promozionale»), e la pagina non diceva di aver cambiato la richiesta.
+  // L'avviso della promozione resta solo quando c'è soltanto la promozione.
+  const t = String(tema || '');
+  const soloPromozione = claimSanitari(t).length === 0 && storieConEsito(t).length === 0;
+  return soloPromozione ? [AVVISO_PROMOZIONE] : [r];
 }
 
 /** Le istruzioni per il modello quando la richiesta va riscritta. */
@@ -549,6 +723,9 @@ export function istruzioneRichiesta(tema: string, sanitario: boolean): string {
   const righe: string[] = [];
   if (promozioniSanitarie(t).length) {
     righe.push('IL TEMA CHIESTO È UN\'OFFERTA PROMOZIONALE O UN REGALO: non scrivere prezzi, sconti, percentuali, «gratis», pacchetti, scadenze, buoni regalo, voucher, omaggi o sedute da regalare o donare, e la parola della CTA non è REGALO né OFFERTA. Scrivi la versione INFORMATIVA dello stesso argomento: cosa succede in visita, per chi è, come si prenota.');
+  }
+  if (storieConEsito(t).length) {
+    righe.push('LA RICHIESTA RACCONTA LA STORIA DI UN PAZIENTE CON IL SUO RISULTATO: non raccontare il caso né il risultato (né come storia, né come esempio). Spiega lo stesso problema dicendo cosa succede, cosa si guarda in visita e cosa si può fare.');
   }
   const claim = claimSanitari(t);
   if (claim.length) {
@@ -581,6 +758,48 @@ export function ctaSulCampoAltrui(cta: unknown): string {
 /** Il tema chiede un fatto dello studio (durata della visita, prezzo, orari, come si prenota)? */
 export function temaChiedeFattiStudio(tema: string): boolean {
   return /\bquanto\s+(?:dura|durano|costa|costano|tempo)|\bdurata\b|\bprezz\p{L}*|\btariff\p{L}*|\bcost[oi]\b|\borari\p{L}*|\bsiete\s+apert|\bsei\s+apert|\bcome\s+(?:si\s+)?prenot|\bprenotazion\p{L}*|\bquante\s+sedute|\btempi\s+d'attesa|\blista\s+d'attesa|\bindirizzo\b|\bparchegg\p{L}*|\bcosa\s+(?:succede|portare)\s+(?:alla|in|nella)\s+(?:prima\s+)?visita/iu.test(String(tema || ''));
+}
+
+// ── Il parlato dello script (revisione v7) ──
+
+interface SezioneDaSistemare { nome: string; testo: string; testo_a_schermo?: string; inquadratura?: string }
+
+/**
+ * Revisione v7 (08/12/2026): chi ascolta sempre al «tu» (alTu), forme
+ * sbagliate corrette («scrivite»), lo studio al plurale quando il Kit dice
+ * «noi» («voglio» → «vogliamo»), il numero di telefono mai detto a voce: si
+ * dice «il numero che vedi sullo schermo» e il numero va nel testo a schermo
+ * della stessa sezione. `numero` è quello messo a schermo ('' se non c'era).
+ */
+export function parlatoDelloScript<T extends SezioneDaSistemare>(
+  script: { sezioni: T[]; caption?: string; titolo?: string },
+  opz: { plurale?: boolean; kit?: string } = {},
+): { sezioni: T[]; caption: string; titolo: string; numero: string } {
+  const sistema = (t: string) => {
+    const s = correggiForme(alTu(String(t ?? '')));
+    return opz.plurale ? alPluraleDelloStudio(s) : s;
+  };
+  let numero = '';
+  const sezioni = (Array.isArray(script.sezioni) ? script.sezioni : []).map((x) => {
+    const detto = senzaTelefonoDetto(sistema(x.testo), { kit: opz.kit });
+    const conNumero: T = {
+      ...x,
+      testo: detto.testo,
+      ...(x.testo_a_schermo !== undefined ? { testo_a_schermo: sistema(x.testo_a_schermo) } : {}),
+      ...(x.inquadratura !== undefined ? { inquadratura: alTu(x.inquadratura) } : {}),
+    };
+    if (!detto.numero) return conNumero;
+    numero = numero || detto.numero;
+    const schermo = String(conNumero.testo_a_schermo ?? '').trim();
+    const cifre = detto.numero.replace(/\D/g, '');
+    return {
+      ...conNumero,
+      testo_a_schermo: schermo.replace(/\D/g, '').includes(cifre) ? schermo : [schermo, `Tel. ${detto.numero}`].filter(Boolean).join(' · '),
+      inquadratura: [String(conNumero.inquadratura ?? '').trim(), 'Il numero di telefono si legge a schermo: non dirlo a voce.'].filter(Boolean).join(' '),
+    };
+  });
+  const caption = telefoniInCifre(sistema(String(script.caption ?? '')), { kit: opz.kit });
+  return { sezioni, caption, titolo: sistema(String(script.titolo ?? '')), numero };
 }
 
 // ── Hashtag di nicchia ──
@@ -642,32 +861,56 @@ const PAROLE_DA_TITOLO = new Set([
 
 /**
  * Hashtag di nicchia: si tengono solo quelli fatti con parole del Kit
- * (servizi, categorie, temi chiave, professione) o con una zona o un sintomo
- * del tema; niente parole prese dal titolo (#peggiorano, #perfetta) e niente
- * generici (#salute, #benessere, #trattamento, #dolori, #terapia, #manuale:
- * revisione v5), nemmeno se una voce del Kit li contiene («Terapia manuale»
- * dà #terapiamanuale, non #terapia e #manuale). Poi il filtro del semaforo
- * (#postura fuori se «postura» è fra le cose da non dire). Con `campoAltrui`
- * (tema di un'altra professione confermato) via anche #dieta, #dimagrimento,
- * #farmaci. Se ne restano meno di 5 si riempie dall'elenco di nicchia.
+ * (servizi, categorie, temi chiave, professione), con una zona o un sintomo
+ * del tema o con la città; niente parole prese dal titolo (#peggiorano,
+ * #perfetta) e niente generici (#salute, #benessere, #trattamento, #dolori,
+ * #terapia, #manuale: revisione v5), nemmeno se una voce del Kit li contiene
+ * («Terapia manuale» dà #terapiamanuale, non #terapia e #manuale). Poi il
+ * filtro del semaforo (#postura fuori se «postura» è fra le cose da non dire).
+ * Con `campoAltrui` (tema di un'altra professione confermato) via anche
+ * #dieta, #dimagrimento, #farmaci. Se ne restano meno di 5 si riempie: prima
+ * il tema, poi la città, poi il Kit.
+ *
+ * Revisione v7 (08/12/2026): «Gli hashtag sono ancora le categorie del Kit»
+ * e su fili biostimolanti e peeling uscivano #fisioterapia #osteopatia
+ * #medicinadellosport. Come nei post, gli hashtag sono sul tema e sulla città
+ * (`citta`): delle voci del Kit che col tema non c'entrano ne restano al
+ * massimo due. Con `fuoriRegole` (medicina estetica) nessuna voce del Kit che
+ * non stia nel tema: niente #fisioterapia su un video sul peeling.
  */
 export function hashtagDiNicchia(
   lista: unknown,
-  opz: { kit: unknown[]; tema?: string; coseDaNonDire?: unknown; sanitario?: boolean; massimo?: number; paroleDelTema?: boolean; campoAltrui?: boolean },
+  opz: {
+    kit: unknown[]; tema?: string; coseDaNonDire?: unknown; sanitario?: boolean; massimo?: number; paroleDelTema?: boolean;
+    campoAltrui?: boolean; citta?: string; fuoriRegole?: boolean;
+  },
 ): { hashtag: string[]; tolti: string[] } {
   const massimo = opz.massimo ?? 8;
   const tema = opz.tema || '';
-  const ammessi = new Set<string>(grammi(opz.kit));
-  for (const g of grammi([tema])) {
-    if (ZONE_E_SINTOMI.has(g) || (opz.paroleDelTema && g.length >= 5 && !PAROLE_DA_TITOLO.has(g))) ammessi.add(g);
+  const grammiTema = new Set(grammi([tema]));
+  const ammessiTema = new Set<string>();
+  for (const g of grammiTema) {
+    if (ZONE_E_SINTOMI.has(g) || ((opz.paroleDelTema || opz.fuoriRegole) && g.length >= 5 && !PAROLE_DA_TITOLO.has(g))) ammessiTema.add(g);
   }
+  // Le voci del Kit: quelle che stanno nel tema contano come tema, le altre
+  // sono etichette dello studio (#fisioterapia, #osteopatia).
+  const grammiKit = new Set(grammi(opz.kit));
+  // Sulla medicina estetica valgono solo le voci del Kit di quel campo («medicinaestetica»).
+  const delCampoEstetico = (h: string) => /estetic/u.test(h);
+  const etichetta = (h: string) => grammiKit.has(h) && !grammiTema.has(h) && !ZONE_E_SINTOMI.has(h) && !(opz.fuoriRegole && delCampoEstetico(h));
+  const citta = piano(String(opz.citta || '')).replace(/[^\p{L}\p{N}]/gu, '');
+  const professione = piano(String((Array.isArray(opz.kit) ? opz.kit[0] : '') ?? '')).replace(/[^\p{L}\p{N}]/gu, '');
+  const diCitta = citta.length >= 3 ? [citta, ...(professione && !opz.fuoriRegole ? [`${professione}${citta}`] : [])] : [];
+  const ammessi = new Set<string>([...ammessiTema, ...diCitta, ...(opz.fuoriRegole ? [...grammiKit].filter(delCampoEstetico) : grammiKit)]);
   const vale = (h: string) => !hashtagGenerico(h) && !(opz.campoAltrui && CAMPI_ALTRUI.test(h));
+  const maxEtichette = opz.fuoriRegole ? 0 : 2;
   const scelti: string[] = [];
   const tolti: string[] = [];
   const prova = (v: unknown) => {
     const h = piano(String(v ?? '').replace(/^#+/, '')).replace(/[^\p{L}\p{N}_]/gu, '');
     if (!h || scelti.includes(h)) return;
     if (h.length < 3 || h.length > 30 || !ammessi.has(h) || !vale(h)) { tolti.push(h); return; }
+    if (etichetta(h) && scelti.filter(etichetta).length >= maxEtichette) { tolti.push(h); return; }
     scelti.push(h);
   };
   for (const v of Array.isArray(lista) ? lista : []) prova(v);
@@ -677,12 +920,34 @@ export function hashtagDiNicchia(
   const out = sicuri.tenuti.slice(0, massimo);
   const minimo = Math.min(5, massimo);
   if (out.length < minimo) {
-    for (const h of hashtagSicuri(elencoNicchia(opz.kit, tema).filter(vale), filtro).tenuti) {
+    // Prima il tema e la città, poi (non per la medicina estetica) il Kit.
+    // Revisione v7: del tema prima le parole sole, poi le coppie di parole
+    // piene («filibiostimolanti»), mai pezzi che finiscono con «e» o «per».
+    const delTema = elencoNicchia([], tema).filter((h) => ammessiTema.has(h) || ZONE_E_SINTOMI.has(h));
+    const paroleTema = piano(tema).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const sole = paroleTema.filter((w) => ammessiTema.has(w));
+    const coppie = paroleTema.slice(1)
+      .map((w, i) => [paroleTema[i], w])
+      .filter(([a, b]) => !PAROLE_VUOTE.has(a) && !PAROLE_VUOTE.has(b) && a.length >= 3 && b.length >= 3)
+      .map(([a, b]) => a + b)
+      .filter((h) => ammessiTema.has(h));
+    const riserva = [...delTema, ...sole, ...diCitta, ...coppie, ...(opz.fuoriRegole ? [] : elencoNicchia(opz.kit, tema))].filter(vale);
+    for (const h of hashtagSicuri(riserva, filtro).tenuti) {
       if (out.length >= minimo) break;
       if (!out.includes(h)) out.push(h);
     }
   }
-  return { hashtag: out, tolti: [...new Set(tolti)] };
+  // Revisione v7: come nei post, la città dello studio c'è sempre; se la
+  // lista è piena prende il posto di una voce del Kit (o dell'ultima).
+  const conCitta = diCitta.find((h) => vale(h) && hashtagSicuri([h], filtro).tenuti.length > 0);
+  if (conCitta && !out.some((h) => diCitta.includes(h))) {
+    if (out.length < massimo) out.push(conCitta);
+    else {
+      const k = [...out.keys()].reverse().find((i) => etichetta(out[i]));
+      out[k ?? out.length - 1] = conCitta;
+    }
+  }
+  return { hashtag: out, tolti: [...new Set(tolti.filter((h) => !out.includes(h)))] };
 }
 
 // ── Il semaforo sullo script intero (pannello sotto lo script) ──
