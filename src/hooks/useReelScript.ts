@@ -20,9 +20,13 @@ export type FaseReel = 'angoli' | 'script' | 'riprova' | 'doppioni' | 'salvatagg
 
 interface Richiesta { topic: string; qty: number; durata: Durata }
 
-/** Pezzi da non ripetere, presi dagli angoli scelti. Revisione v7: con l'idea dell'angolo, da non contraddire. */
+/**
+ * Pezzi da non ripetere, presi dagli angoli scelti. Revisione v7: con l'idea
+ * dell'angolo, da non contraddire. Prova dal vivo dell'08/12/2026: con il suo
+ * «perché succede», da non usare negli altri script.
+ */
 function pezziDaAngolo(a: AngoloReel): PezziScript {
-  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '' };
+  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '', perche: a.perche || '' };
 }
 
 /** Il parlato intero di uno script, per confrontare le tesi del lotto. */
@@ -166,7 +170,8 @@ export const useReelScript = () => {
         setFase('doppioni');
         await Promise.all(daRifare.map(async ({ indice }) => {
           const altriScript = lotto.filter((_, k) => k !== indice);
-          const altri = altriScript.map((x) => pezziDelloScript(x.s.sezioni));
+          // Con il «perché» del loro angolo: la riscrittura non spiega come loro.
+          const altri = altriScript.map((x) => ({ ...pezziDelloScript(x.s.sezioni), perche: angoli[x.i]?.perche || '' }));
           try {
             const nuovo = await chiama({
               variante: lotto[indice].i,
