@@ -35,6 +35,7 @@ import {
 import { estimateGenesisCost, COST_GEMINI_FLASH_CALL } from "../_shared/brand/costs.ts";
 import { buildSemanticsPrompt, parseSemanticsResponse } from "./semantics.ts";
 import { resolveProfession, placeholderCopyFor } from "../_shared/brand/profession.ts";
+import { SENZA_PERSONE_EN } from "../_shared/brand/fotoSenzaPersone.ts";
 
 const IMAGE_MODEL = "gemini-3.1-flash-image";
 const IMAGE_MODEL_FALLBACK = "nano-banana-pro-preview";
@@ -115,15 +116,19 @@ async function generateOneImage(
   return null;
 }
 
-/** Foto per il layout B quando lo studio non ne ha: posto vero, nessun testo. */
+/**
+ * Foto per il layout B quando lo studio non ne ha: un posto, nessun testo e
+ * nessuna persona (note revisione v6: le persone generate sembravano lo
+ * studio e non lo erano).
+ */
 function promptFotoLayout(b: BrandRow): string {
   return [
     `Editorial photograph for the Instagram carousel of ${b.nome_business || "a healthcare studio"} (${resolveProfession(b).label}).`,
     b.descrizione ? `About the business: ${String(b.descrizione).slice(0, 300)}` : "",
-    "Show a real, bright, tidy place where this work happens, for example a treatment room or a studio reception, " +
+    "Show a real, bright, tidy place where this work happens, for example an empty treatment room or a studio reception, " +
       "natural window light, shallow depth of field, calm and warm, shot on a full-frame camera. Vertical 4:5.",
-    "Absolutely no text, letters, numbers, logos or signs. No computer screens or documents with readable data. " +
-      "If people appear they are seen from behind or out of focus.",
+    "Absolutely no text, letters, numbers, logos or signs. No computer screens or documents with readable data.",
+    SENZA_PERSONE_EN,
   ].filter(Boolean).join("\n");
 }
 

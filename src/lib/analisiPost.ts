@@ -135,6 +135,28 @@ export const ETICHETTE = {
   punteggio: 'Punteggio del reel',
 } as const;
 
+/**
+ * Titolo del riquadro con l'analisi generale, secondo il punteggio (note
+ * revisione v6, 04/12/2026: «Perché funziona» compariva anche sui reel da
+ * 30 su 100). Le soglie sono quelle dei colori del punteggio: da 75 in su
+ * va bene, da 50 a 74 a metà, sotto 50 poco.
+ */
+export function titoloAnalisi(punteggio: unknown): string {
+  const n = typeof punteggio === 'number' ? punteggio : Number.NaN;
+  if (!Number.isFinite(n)) return 'Com\'è fatto il reel';
+  if (n >= 75) return 'Perché funziona';
+  if (n >= 50) return 'Cosa funziona e cosa no';
+  return 'Perché funziona poco';
+}
+
+/** Il punteggio da mostrare: la somma delle voci se ci sono, altrimenti quello del modello. */
+export function punteggioDelRisultato(risultato: unknown): number | null {
+  const spiegato = spiegazionePunteggio(risultato)?.totale;
+  if (typeof spiegato === 'number') return spiegato;
+  const s = risultato && typeof risultato === 'object' ? (risultato as { score?: unknown }).score : null;
+  return typeof s === 'number' && Number.isFinite(s) ? s : null;
+}
+
 // ── Punteggio voce per voce ──
 
 export interface VocePunteggio {

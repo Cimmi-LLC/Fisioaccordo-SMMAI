@@ -293,7 +293,7 @@ describe('v6 Storie, 6. recensioni: la card usa il filtro del nucleo', () => {
     const app = sorgente('src/components/stories/StoriesApp.jsx');
     expect(app).toMatch(/const frasi=esitiDellaRecensione\(testo\);/);
     expect(app).toMatch(/recensioneSenzaEsiti\(testo\)/);
-    expect(app).toMatch(/righeRecensione\(testoRecensione\(r\?\.text\),genClient\)/);
+    expect(app).toMatch(/righeRecensione\(testoRecensione\(r\?\.text\),genClient,new Date\(\),\{esitoLetto:esitoLettoValido\(r\)\}\)/);
   });
 
   // Il filtro delle recensioni del semaforo comune (fix/rev6-nucleo, 03/12)

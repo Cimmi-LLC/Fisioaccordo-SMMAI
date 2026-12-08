@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
-import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
+import { REGOLA_SEMAFORO, regolaAltraProfessione, regolaData } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE, esempiPerTema, filtraIdee, temaFuoriDaiServizi, testoDelKit, type KitPerIdee, type VideoPerEsempio } from "../_shared/brand/ideeSicure.ts";
 import { eFuoriNicchia, messaggioPerLePersone, messaggioServizio } from "../_shared/brand/virali.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, fetchEntro } from "../_shared/durata.ts";
@@ -86,7 +86,10 @@ serve(async (req) => {
     // «Il ruolo della postura della testa in avanti» con «postura» vietata).
     const paroleKit = (brand as Grezzo | null)?.parole_da_evitare;
     const coseDaNonDire = Array.isArray(paroleKit) ? paroleKit : [];
-    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
+    // Rev8 (note v6): tema di un'altra professione anche nei Trend, coi
+    // servizi del Kit (uno studio che offre la nutrizione la tratta).
+    const regolaAltra = sanitario && typeof niche === "string" && kit ? regolaAltraProfessione(niche, `${prof.label}\n${kit}`, (brand as Grezzo | null)?.servizi) : "";
+    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaAltra, regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
     if (!niche) {
       return new Response(JSON.stringify({ error: "Specifica una nicchia" }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -178,7 +181,7 @@ Rispondi SOLO con JSON valido:
         suggested_format: String(t.suggested_format ?? ""),
         // Niente numeri senza fonte (revisione 03/11): 0 tiene compatibile la colonna trend_score.
         trend_score: 0,
-        esempi: esempiPerTema(topic, video, 2),
+        esempi: esempiPerTema(topic, video, 2, typeof niche === "string" ? niche : ""),
       };
     });
 

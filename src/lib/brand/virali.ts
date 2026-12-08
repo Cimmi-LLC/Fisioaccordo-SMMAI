@@ -1076,7 +1076,7 @@ REGOLE
 - Hook allineato: parlato, testo in alto e visivo dicono la stessa cosa nello stesso momento. Testo in alto al massimo 6 parole, grande, mai in basso.
 - Valore entro 5 secondi e almeno un consiglio pratico che si applica subito, concreto come nell'originale: numeri, tempi, posizioni, ripetizioni (es. «dieci respiri lenti da sdraiato», non «fai esercizi di stabilità»). Ogni frase deve valere: se non la pagheresti 100 dollari, toglila.
 - Nel corpo del video solo valore: niente frasi che presentano lo studio o il professionista («noi ti guidiamo…», «nel nostro studio…»). Lo studio compare solo nella CTA.
-- Una sola CTA, nativa, estensione del video. Un lead magnet (guida, pdf, video, scheda) SOLO se compare scritto nei dati del brand qui sopra: mai inventare guide, programmi o materiali che lo studio non ha. Se non c'è, la CTA è «commenta PAROLA e ti rispondo sul tuo caso» oppure una delle CTA del brand, e "lead_magnet" resta vuoto. Mai «scrivimi in DM» automatico ai nuovi follower.
+- Una sola CTA in tutto il video, nativa, estensione del video: frasi, testi a schermo e didascalia invitano alla stessa cosa. Se la CTA è «commenta PAROLA», da nessuna parte modulo, sito, link, telefono o WhatsApp; se è una CTA del brand, niente «commenta PAROLA». Un lead magnet (guida, pdf, video, scheda) SOLO se compare scritto nei dati del brand qui sopra: mai inventare guide, programmi o materiali che lo studio non ha. Se non c'è, la CTA è «commenta PAROLA e ti rispondo sul tuo caso» oppure una delle CTA del brand, e "lead_magnet" resta vuoto. Mai «scrivimi in DM» automatico ai nuovi follower.
 - ${origine.paese === 'IT' ? 'Il video è italiano: non riusare le sue frasi, riscrivile con parole tue.' : 'Il video è straniero: non tradurre, adatta al pubblico italiano (modi di dire, sistema sanitario, esempi).'}
 - Niente nomi, marchi o prodotti del video originale. Niente diagnosi, niente promesse di guarigione. Mai la parola «sbloccare»: si dice aiutare, risolvere in meno tempo, più risultati.${regolaContenuti}
 - Frasi pulite, scritte per essere dette: niente intercalari né sintassi parlata dell'originale («quindi», «allora», «ok», «ancora una volta», «diciamo»), niente frasi tradotte parola per parola.
@@ -1486,6 +1486,60 @@ export function vociDelCopione(
         proposta: `Se non ce l'hai, chiudi con «Commenta ${parola} e ti rispondo sul tuo caso».`,
         ...(frase ? { sostituzione: `Commenta ${parola} e ti rispondo sul tuo caso.` } : {}),
       },
+    });
+  }
+  return out;
+}
+
+// ── Una sola CTA nel copione (rev8, note revisione v6) ────────────────
+//
+// Un copione dei Video virali chiudeva con «Chi commenta riceve: SCHIENA» e,
+// nella didascalia, «Compila il modulo sul nostro sito»: due inviti diversi.
+// Come nei post, una sola CTA. Regola fissa: due famiglie di inviti, i
+// commenti con la parola chiave e il contatto diretto (modulo, sito, link,
+// telefono, WhatsApp, messaggio privato, prenotazione). Se ci sono tutte e
+// due, si segnano le frasi della famiglia che non è la CTA scelta.
+const INVITO_COMMENTO = /(?:^|[^\p{L}])(?:comment\p{L}*|nei\s+commenti)(?![\p{L}])/iu;
+const INVITO_CONTATTO = /(?:^|[^\p{L}])(?:modul[oi]|sito|link|chiam(?:a|ami|aci|ateci|arci|armi)|telefon\p{L}*|whatsapp|dm|direct|messaggio\s+privato|in\s+privato|prenot(?:a|ami|aci|ate|are)|contatt(?:a|ami|aci|ateci|arci|armi)|compila)(?![\p{L}])/iu;
+
+type FamigliaInvito = 'commento' | 'contatto';
+
+function famigliaInvito(frase: string): FamigliaInvito | null {
+  const f = String(frase || '');
+  if (!f.trim() || f.trim() === FRASE_CAUTELA) return null;
+  if (INVITO_COMMENTO.test(f)) return 'commento';
+  if (INVITO_CONTATTO.test(f)) return 'contatto';
+  return null;
+}
+
+/**
+ * Le voci di «Durata e forma» del copione: due inviti diversi nello stesso
+ * video. La CTA scelta è quella del campo `cta` (o, se manca, l'ultimo invito
+ * detto); si segnano le frasi dell'altra famiglia.
+ */
+export function vociFormaDelCopione(c: Partial<Pick<Copione, 'frasi' | 'cta' | 'didascalia' | 'testi_a_schermo'>>): Voce[] {
+  const frasi = Array.isArray(c.frasi) ? c.frasi : [];
+  const pezzi = [
+    ...frasi,
+    ...(Array.isArray(c.testi_a_schermo) ? c.testi_a_schermo.map((t) => String(t?.testo || '')) : []),
+    ...String(c.didascalia || '').split('\n'),
+  ].map((x) => String(x || '').trim()).filter(Boolean);
+  const conFamiglia = pezzi.map((f) => ({ f, fam: famigliaInvito(f) })).filter((x): x is { f: string; fam: FamigliaInvito } => x.fam !== null);
+  const famiglie = new Set(conFamiglia.map((x) => x.fam));
+  if (famiglie.size < 2) return [];
+  const dalleFrasi = [...frasi].reverse().map(famigliaInvito).find((x): x is FamigliaInvito => x !== null);
+  const scelta: FamigliaInvito = famigliaInvito(String(c.cta || '')) || dalleFrasi || 'commento';
+  const tenuta = conFamiglia.find((x) => x.fam === scelta)?.f || '';
+  const viste = new Set<string>();
+  const out: Voce[] = [];
+  for (const { f, fam } of conFamiglia) {
+    if (fam === scelta || viste.has(f)) continue;
+    viste.add(f);
+    out.push({
+      tipo: 'forma',
+      frase: f,
+      perche: `Qui c'è un secondo invito${tenuta ? `, oltre a «${tenuta}»` : ''}: in un video va una sola CTA.`,
+      proposta: 'Togli questo invito e lascia solo quello alla fine del video.',
     });
   }
   return out;

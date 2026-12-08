@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useSaldoCrediti } from '@/hooks/useSaldoCrediti';
 import { messaggioErrore } from '@/lib/errors';
 
-import { EURO_PER_CREDITO, costoStimato, inEuro } from '@/lib/costiImmagini';
+import { EURO_PER_CREDITO, costiPerImpostazioni, immaginiAPagamento, inEuro } from '@/lib/costiImmagini';
 
 export const IMAGE_MODELS = [
   {
@@ -92,9 +92,11 @@ const ImageModelCard: React.FC = () => {
             Quanto costa con {IMAGE_MODELS.find((m) => m.value === value)?.label || 'il motore scelto'}
           </div>
           <ul className="text-[12px] space-y-0.5" style={{ color: 'var(--ink)' }}>
-            <li>Un post con un'immagine: <strong>{costoStimato(value, 1).testo}</strong></li>
-            <li>Un carosello da 6 slide: <strong>{costoStimato(value, 6).testo}</strong></li>
-            <li>5 storie con immagine: <strong>{costoStimato(value, 5).testo}</strong></li>
+            {/* Stessa regola del riquadro in cima e della pagina Post (note revisione v6:
+                qui diceva «6 immagini × 0,10 € = 0,60 €», in cima «gratis»). */}
+            {costiPerImpostazioni(activeBrand ? { ...(activeBrand as object), image_model: value } : { image_model: value }).map((g) => (
+              <li key={g.cosa}>{g.cosa}: <strong>{g.testo}</strong></li>
+            ))}
           </ul>
           <p className="text-[11px] mt-1.5" style={{ color: 'var(--ink3)' }}>
             {saldo.stato === 'pronto'
@@ -142,9 +144,9 @@ const ImageModelCard: React.FC = () => {
           })}
         </div>
         <p className="text-[11px] mt-4" style={{ color: 'var(--ink3)' }}>
-          1 credito = 0,10 euro. Un carosello da 6 slide consuma 6 volte i crediti del motore scelto.
-          Con il template approvato le slide usano Nano Banana: con GPT Image 2 e Foto di repertorio
-          le slide si fanno comunque con Nano Banana 2, per ora.
+          {immaginiAPagamento(activeBrand as { genome?: unknown } | null, 6) > 0
+            ? '1 credito = 0,10 euro. Un carosello da 6 slide consuma 6 volte i crediti del motore scelto. Con il template approvato le slide usano Nano Banana: con GPT Image 2 e Foto di repertorio le slide si fanno comunque con Nano Banana 2, per ora.'
+            : '1 credito = 0,10 euro. Le slide di post e caroselli le disegna lo strumento con le foto dello studio: non usano crediti. Il motore scelto qui crea le immagini generate, per esempio quelle delle storie.'}
         </p>
       </CardContent>
     </Card>

@@ -5,7 +5,8 @@ import {
   isProfessionId,
   professionListForPrompt,
 } from "../_shared/brand/profession.ts";
-import { kitSenzaPromesse } from "../_shared/brand/kitPulito.ts";
+import { CAMPI_TESTO, kitSenzaPromesse } from "../_shared/brand/kitPulito.ts";
+import { personaDalTesto, testoDelSito } from "../_shared/brand/datiDelSito.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,9 +43,18 @@ serve(async (req) => {
     if (scrapedData.phone) websiteContent += `TELEFONO: ${scrapedData.phone}\n`;
     if (scrapedData.email) websiteContent += `EMAIL: ${scrapedData.email}\n`;
     if (scrapedData.address) websiteContent += `INDIRIZZO: ${scrapedData.address}\n`;
+    if (scrapedData.whatsapp) websiteContent += `WHATSAPP: ${scrapedData.whatsapp}\n`;
+    // Revisione v6 (03/12/2026): menu, testata e piè di pagina, pagine dei servizi.
+    if (Array.isArray(scrapedData.menu) && scrapedData.menu.length > 0) websiteContent += `VOCI DEL MENU: ${scrapedData.menu.slice(0, 40).join(" | ")}\n`;
+    if (scrapedData.contattiTesto) websiteContent += `TESTATA E PIÈ DI PAGINA: ${String(scrapedData.contattiTesto).slice(0, 2500)}\n`;
     websiteContent += daInstagram
       ? `\nCONTENUTO DEL PROFILO INSTAGRAM:\n${scrapedData.bodyText}`
-      : `\nCONTENUTO TESTUALE DEL SITO:\n${scrapedData.bodyText}`;
+      : `\nCONTENUTO TESTUALE DEL SITO (home):\n${scrapedData.bodyText}`;
+    if (Array.isArray(scrapedData.pagine)) {
+      for (const pg of scrapedData.pagine.slice(0, 4)) {
+        if (pg?.testo) websiteContent += `\n\nPAGINA DEL SITO «${String(pg.titolo || pg.url || "").slice(0, 120)}»:\n${String(pg.testo).slice(0, 3000)}`;
+      }
+    }
 
     // Add JSON-LD if available
     if (scrapedData.jsonLd?.length > 0) {
@@ -76,14 +86,15 @@ Analizza attentamente e ricava:
 - Il nome dello studio/brand come lo direbbe un paziente: corto, al massimo 40 caratteri, senza l'elenco dei servizi. Se il titolo del sito è «Studio di Fisioterapia Cervicale Vertigini del Dott. Mario Rossi», il nome è «Studio Dott. Mario Rossi»
 - La professione di chi pubblica: scegli UNO slug tra [${professionListForPrompt()}]. Usa "altro" solo se nessuna voce descrive il mestiere, e in quel caso scrivi l'etichetta in "professione_label" (es. "Terapista occupazionale"). Se lo studio riunisce più specialisti scegli "poliambulatorio".
 - Una descrizione breve e professionale (max 300 caratteri)
-- I servizi offerti, con il lessico della professione (es. fisioterapia, piani alimentari, personal training, igiene orale, ecc.)
+- I servizi offerti, con il lessico della professione (es. fisioterapia, piani alimentari, personal training, igiene orale, ecc.). Leggi anche le VOCI DEL MENU e le PAGINE DEL SITO: elenca ogni servizio e ogni visita specialistica che il sito nomina, uno per voce (es. «Visita fisiatrica», «Visita ortopedica», «Tecarterapia»), fino a 20, senza raggrupparli in una voce sola e senza tenerne solo uno
+- La città dove si trova lo studio (solo il nome della città, senza provincia), l'indirizzo, il telefono, il numero WhatsApp e gli orari, solo se il sito li scrive (anche in testata, piè di pagina o pagina dei contatti); altrimenti stringa vuota. Non inventarli
 - Il target di pazienti o clienti (anziani, sportivi, bambini, donne in gravidanza, ecc.)
 - Il tono di comunicazione percepito (professionale, empatico, informale, tecnico)
 - I punti di forza e vantaggi competitivi: solo FATTI verificabili (specializzazione, formazione, anni di attività, strumenti; le recensioni solo con il numero e la fonte scritti sul sito, es. «120 recensioni su Google»). MAI promesse di risultato prese dal sito: niente «risoluzione duratura», «guarigione», «risultati garantiti», «senza farmaci», «meno sedute», «efficace». MAI vanti che il paziente non può verificare: niente «elevato numero di recensioni positive», «pazienti soddisfatti», «il migliore», «leader». Se il sito ha solo promesse, scrivi il fatto che c'è dietro (es. «si occupa solo di cervicale e vertigini») o lascia fuori la voce
 - La mission o i valori del brand (se presenti), in frasi intere e senza promettere esiti
 - Suggerisci 5 temi chiave adatti per i post social, coerenti con la professione: argomenti da spiegare (cosa succede, come si fa, quando serve), mai esiti o efficacia promessa («perché è efficace», «storie di successo»)
 - Suggerisci 3 call to action adatte: un'azione (prenota una valutazione, scrivici, chiama), mai una promessa di risultato («Risolvi i tuoi dolori»)
-- La persona di scrittura: "io" se il sito presenta UNA sola persona (un nome e cognome, «Dott.», «il mio studio», una sola biografia), anche quando si chiama «Studio…»; "noi" solo se ci sono più professionisti o un centro con un team
+- La persona di scrittura: "io" se il sito presenta UNA sola persona (un nome e cognome, «Dott.», «il mio studio», una sola biografia), anche quando si chiama «Studio…»; "noi" se ci sono più professionisti o un centro con un team, o se il sito parla al plurale («siamo», «il nostro team», «contattaci»). Le call to action seguono la persona: «Chiamami» con "io", «Chiamaci» con "noi"
 - I colori principali del brand: scegli SOLO tra i colori della lista fornita sopra (COLORI CSS TROVATI NEL SITO, oppure COLORI RICORRENTI NELLE IMMAGINI DEL PROFILO se arriva da Instagram: sono i colori che il visitatore vede davvero). Il primario è quello più usato per bottoni, titoli e marchio. Restituisci 3 colori hex presi da quella lista. Se la lista manca o non basta, lascia stringa vuota nei campi che non puoi riempire: NON inventare MAI un colore e NON suggerire colori «di settore».
 - Categorie: scegli tra [${allProfessionCategories().join(", ")}, altro], coerenti con la professione rilevata
 
@@ -108,6 +119,11 @@ Rispondi con questo JSON esatto:
   "temi_chiave": ["tema 1", "tema 2", "tema 3", "tema 4", "tema 5"],
   "cta_suggerite": ["cta 1", "cta 2", "cta 3"],
   "persona_scrittura": "io|noi",
+  "citta": "città dello studio scritta sul sito, altrimenti stringa vuota",
+  "indirizzo": "indirizzo scritto sul sito, altrimenti stringa vuota",
+  "telefono": "telefono scritto sul sito, altrimenti stringa vuota",
+  "whatsapp": "numero WhatsApp scritto sul sito, altrimenti stringa vuota",
+  "orari": "orari scritti sul sito, in breve (es. dal lunedì al venerdì 9-19), altrimenti stringa vuota",
   "colore_primario": "#hex preso dalla lista dei colori (sito o profilo), altrimenti stringa vuota",
   "colore_secondario": "#hex preso dalla lista dei colori (sito o profilo), altrimenti stringa vuota",
   "colore_terziario": "#hex preso dalla lista dei colori (sito o profilo), altrimenti stringa vuota",
@@ -158,6 +174,14 @@ Rispondi con questo JSON esatto:
     // promessa o si tolgono; con persona «io» le CTA vanno al singolare.
     // Il controllo vale per i profili sanitari, cioè tutto tranne «altro».
     const profSlug = typeof parsed.professione === "string" ? parsed.professione.trim().toLowerCase() : "";
+    // Revisione v6: la persona la decide come parla il sito, quando è chiaro
+    // (un poliambulatorio con nove professionisti e un sito al plurale restava «Io»).
+    const personaSito = personaDalTesto(testoDelSito(scrapedData));
+    if (personaSito.persona) parsed.persona_scrittura = personaSito.persona;
+    // I testi come li scrive il sito: il Brand Kit li segna in giallo e li fa
+    // riscrivere interi, invece della proposta veloce di qui.
+    const testiDalSito: Record<string, string> = {};
+    for (const c of CAMPI_TESTO) if (typeof parsed[c] === "string" && parsed[c].trim()) testiDalSito[c] = parsed[c];
     const pulito = kitSenzaPromesse(parsed, {
       sanitario: profSlug !== "altro",
       persona: parsed.persona_scrittura === "io" ? "io" : "noi",
@@ -192,7 +216,7 @@ Rispondi con questo JSON esatto:
       : "";
     if (parsed.professione !== "altro") parsed.professione_label = "";
 
-    return new Response(JSON.stringify({ success: true, brandProfile: parsed }), {
+    return new Response(JSON.stringify({ success: true, brandProfile: parsed, testiDalSito, riscritte: pulito.riscritte }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {

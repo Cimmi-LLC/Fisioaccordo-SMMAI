@@ -182,7 +182,8 @@ export function daRiprendere(
 
 // ── Semaforo nella pagina Post (revisione v4 e v5, 02/12/2026) ──────
 
-const RIGHE_SEMAFORO = ['Promesse e promozioni: ', 'Fatti: ', 'Cautele: ', 'Foto: ', 'Già detto: '];
+// Rev8: anche le righe nuove (linguaggio che allarma, durata e forma, tema fuori dalle regole).
+const RIGHE_SEMAFORO = ['Promesse e promozioni: ', 'Fatti: ', 'Cautele: ', 'Linguaggio che allarma: ', 'Foto: ', 'Già detto: ', 'Durata e forma: ', 'Tema fuori dalle regole che conosco: '];
 
 /**
  * Le note «Da rivedere» del server che il semaforo della pagina non mostra

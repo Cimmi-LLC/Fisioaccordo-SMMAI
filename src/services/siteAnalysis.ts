@@ -4,16 +4,10 @@
 import { supabase } from '@/integrations/supabase/client';
 import { cleanWebsiteUrl } from '@/utils/url';
 import { siteGroundedColors } from '@/lib/siteColors';
-import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
+import { risultatoAnalisi, type SiteAnalysis } from '@/lib/analisiSito';
 
 export { siteGroundedColors };
-
-export type SiteAnalysis = {
-  url: string;
-  profile: Record<string, any>;
-  /** Colori trovati nel sito, dal piu caratterizzante (gia ripuliti da WordPress & co.). */
-  siteColors: string[];
-};
+export type { SiteAnalysis };
 
 const SCRAPE_ERRORS: Record<string, string> = {
   unreachable: 'Non riusciamo a raggiungere questo sito. Controlla l\'indirizzo.',
@@ -34,14 +28,14 @@ export async function analyzeWebsite(rawUrl: string): Promise<SiteAnalysis> {
   if (analyzeErr || analysis?.error || !analysis?.brandProfile) {
     throw new Error('Ho letto il sito ma l\'analisi non è riuscita. Riprova tra un minuto.');
   }
-  const siteColors = (scrape.cssColors || []) as string[];
-  // Promesse e promozioni del sito riscritte o tolte prima del confronto
-  // (anche se la funzione di analisi lo fa già: così vale anche con quella vecchia).
-  const profile = kitSenzaPromesse({ ...analysis.brandProfile }, {
-    sanitario: String(analysis.brandProfile?.professione || '') !== 'altro',
-  }).profilo as Record<string, any>;
-  const fixed = siteGroundedColors(profile, siteColors, { primario: '', secondario: '', terziario: '' });
-  Object.assign(profile, fixed);
-  return { url, profile, siteColors };
+  // Revisione v6: contatti, fatti dello studio e persona letti dal sito; le
+  // regole del Kit passate su ogni voce (anche con la funzione di analisi
+  // vecchia, che non manda ancora testi originali e riscritture).
+  return risultatoAnalisi({
+    url,
+    scrape,
+    brandProfile: analysis.brandProfile,
+    testiDalSito: analysis.testiDalSito,
+    riscritte: analysis.riscritte,
+  });
 }
-

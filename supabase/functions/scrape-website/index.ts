@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { coloriDelSito, type BrandColor } from "../_shared/brand/coloriSito.ts";
+import { linkDelSito, pagineDaLeggere, testoTestataPiede, vociDelMenu, whatsappDalHtml } from "../_shared/brand/datiDelSito.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -216,6 +217,32 @@ async function extractBrandColors(html: string, baseUrl: string): Promise<BrandC
   return coloriDelSito(html, await fetchThemeCss(html, baseUrl));
 }
 
+const INTESTAZIONI_BROWSER = {
+  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "Accept-Language": "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7",
+};
+
+/**
+ * Una pagina interna del sito (revisione v6, 03/12/2026: si leggeva solo la
+ * home e dei servizi del poliambulatorio ne restava uno). Tempo massimo 6
+ * secondi; se non risponde si va avanti senza.
+ */
+async function leggiPagina(url: string): Promise<{ url: string; titolo: string; testo: string; html: string } | null> {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    const r = await fetch(url, { headers: INTESTAZIONI_BROWSER, redirect: "follow", signal: ctrl.signal });
+    clearTimeout(t);
+    if (!r.ok || !/text\/html/i.test(r.headers.get("content-type") || "text/html")) return null;
+    const html = (await r.text()).slice(0, 600_000);
+    if (html.length < 300 || /sgcaptcha|__cf_chl|checking your browser/i.test(html)) return null;
+    return { url, titolo: extractTitle(html), testo: stripHtml(html).slice(0, 3000), html };
+  } catch {
+    return null;
+  }
+}
+
 function extractJsonLd(html: string): any[] {
   const results: any[] = [];
   const matches = html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
@@ -332,9 +359,24 @@ serve(async (req) => {
     const jsonLd = extractJsonLd(html);
     const bodyText = stripHtml(html).substring(0, 8000);
 
+    // Revisione v6: menu, pagine dei servizi (e una dei contatti o del team),
+    // WhatsApp e testo di testata e piè di pagina, che stripHtml toglie.
+    const linkSito = linkDelSito(html, parsedUrl.href);
+    const menu = vociDelMenu(linkSito);
+    const contattiTesto = testoTestataPiede(html);
+    const lette = (await Promise.all(pagineDaLeggere(linkSito, parsedUrl.href, 4).map(leggiPagina)))
+      .filter((p): p is NonNullable<typeof p> => !!p);
+    const pagine = lette.map(({ url: u, titolo, testo }) => ({ url: u, titolo, testo }));
+    // Dalle pagine interne anche dati strutturati e contatti, se la home non li ha.
+    for (const p of lette) jsonLd.push(...extractJsonLd(p.html).slice(0, 3));
+    const tuttoHtml = [html, ...lette.map((p) => p.html)].join("\n");
+    const wa = whatsappDalHtml(tuttoHtml);
+    const contattiPagine = lette.map((p) => testoTestataPiede(p.html, 600)).filter(Boolean);
+
     // Try to extract contact info
-    const phoneMatch = html.match(/(?:tel:|href="tel:)([+\d\s\-().]+)/i);
-    const emailMatch = html.match(/(?:mailto:|href="mailto:)([^"'\s]+@[^"'\s]+)/i);
+    // «tel:%2B39…» compreso: il numero si ripulisce dopo (telefonoPulito).
+    const phoneMatch = tuttoHtml.match(/href\s*=\s*["']tel:([^"'>]+)["']/i) || tuttoHtml.match(/tel:([+\d\s\-().]+)/i);
+    const emailMatch = tuttoHtml.match(/(?:mailto:|href="mailto:)([^"'\s?]+@[^"'\s?]+)/i);
     const addressMatch = html.match(/(?:Via|Viale|Corso|Piazza|Largo|Strada)[^<,]{5,80}/i);
 
     // Colori del brand: ripuliti dai colori interni di WordPress/Elementor/
@@ -362,9 +404,14 @@ serve(async (req) => {
       phone: phoneMatch?.[1]?.trim() || null,
       email: emailMatch?.[1]?.trim() || null,
       address: addressMatch?.[0]?.trim() || null,
+      whatsapp: wa.numero || null,
+      haWhatsapp: wa.presente,
+      contattiTesto: [contattiTesto, ...contattiPagine.filter((c) => c !== contattiTesto)].join(" | ").slice(0, 2500),
+      menu,
+      pagine,
     };
 
-    console.log("Scraping complete. Text length:", bodyText.length, "Headings:", headings.length);
+    console.log("Scraping complete. Text length:", bodyText.length, "Headings:", headings.length, "Pagine lette:", pagine.length);
 
     return new Response(JSON.stringify(result), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

@@ -1,45 +1,48 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Palette } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import { messaggioErrore } from '@/lib/errors';
+import { LAYOUT_IDS, LAYOUT_INFO, type LayoutId } from '@/lib/brand/layouts';
+import { genomaConLayout } from '@/lib/brand/layoutScelto';
+import { fraseLayoutAttuale, nomeLayout } from '@/lib/layoutDelBrand';
+import { useLayoutDelBrand, type BrandPerLayout } from '@/hooks/useLayoutDelBrand';
 
-export const SLIDE_STYLES = [
-  { value: 'foto', label: 'Fotografico', hint: 'Sfondo chiaro con fotografie realistiche di studio. Adatto ai contenuti educativi.' },
-  { value: 'neon', label: 'Notturno neon', hint: 'Fondo nero, titoli bianchi e turchesi, oggetto scontornato con bagliore. Per campagne e posizionamento.' },
-  { value: 'referto', label: 'Referto', hint: 'Chiaro ed editoriale, banda colorata e numero grande. Sobrio e autorevole.' },
-  { value: 'copertina', label: 'Copertina piena', hint: 'Immagine a tutta slide con titolo grande sovrapposto. Molto forte nel feed.' },
-];
+// Grafica delle slide dei caroselli (note revisione v6, 04/12/2026). Prima
+// qui c'erano quattro stili salvati in brands.slide_style che le slide non
+// guardavano: «Fotografico» selezionato e slide nere. Ora si sceglie uno
+// dei 3 layout veri (src/lib/brand/layouts.ts) e la scheda dice con quale
+// escono davvero, calcolato con la stessa funzione del server
+// (layoutDelleSlide in src/lib/brand/layoutScelto.ts).
 
 const SlideStyleCard: React.FC = () => {
   const { activeBrand, activeBrandId, reload } = useActiveBrand();
   const { toast } = useToast();
-  const [value, setValue] = useState('foto');
   const [saving, setSaving] = useState(false);
+  const brand = activeBrand as BrandPerLayout;
+  const stato = useLayoutDelBrand(brand);
 
-  useEffect(() => {
-    const current = (activeBrand as any)?.slide_style;
-    setValue(SLIDE_STYLES.some((s) => s.value === current) ? current : 'foto');
-  }, [activeBrand]);
-
-  const save = async (next: string) => {
-    if (next === value) return;
-    setValue(next);
+  const salva = async (layout: LayoutId | null) => {
     if (!activeBrandId) {
       toast({ title: 'Nessuno studio attivo', description: 'Seleziona prima uno studio.', variant: 'destructive' });
       return;
     }
     setSaving(true);
-    const { error } = await (supabase as any).from('brands').update({ slide_style: next }).eq('id', activeBrandId);
+    const genome = genomaConLayout(brand?.genome, layout);
+    const { error } = await (supabase as unknown as {
+      from: (t: string) => { update: (v: Record<string, unknown>) => { eq: (k: string, v: string) => PromiseLike<{ error: unknown }> } };
+    }).from('brands').update({ genome }).eq('id', activeBrandId);
     setSaving(false);
     if (error) {
       toast({ title: 'Errore nel salvataggio', description: messaggioErrore(error), variant: 'destructive' });
       return;
     }
-    const scelto = SLIDE_STYLES.find((s) => s.value === next);
-    toast({ title: 'Template impostato: ' + (scelto ? scelto.label : next) });
+    toast({
+      title: layout ? 'Grafica scelta: ' + nomeLayout(layout) : 'Torni al template approvato',
+      description: 'Vale dai prossimi caroselli. Quelli già fatti restano come sono.',
+    });
     reload();
   };
 
@@ -48,40 +51,68 @@ const SlideStyleCard: React.FC = () => {
       <CardHeader style={{ padding: '22px 24px', borderBottom: '1px solid var(--line)' }}>
         <CardTitle className="flex items-center gap-2" style={{ fontSize: '13px', fontWeight: 800, color: 'var(--ink)' }}>
           <Palette className="h-4 w-4" style={{ color: 'var(--viola)' }} />
-          Template delle slide
+          Grafica delle slide
         </CardTitle>
       </CardHeader>
       <CardContent style={{ padding: '22px 24px' }}>
         <p className="text-xs mb-4" style={{ color: 'var(--ink3)' }}>
-          Cambia la grafica delle slide e il tipo di immagine generata.
+          Scegli come escono le slide dei caroselli. Colori e logo sono sempre quelli del tuo Brand Kit.
         </p>
-        <div className="space-y-2">
-          {SLIDE_STYLES.map((opt) => {
-            const active = value === opt.value;
-            return (
+        {stato.pilota ? (
+          <p className="text-xs" style={{ color: 'var(--ink2)' }}>
+            Questo studio ha un template disegnato su misura: le slide restano quelle.
+          </p>
+        ) : (
+          <>
+            <div className="space-y-2" role="radiogroup" aria-label="Grafica delle slide">
+              {LAYOUT_IDS.map((id) => {
+                const info = LAYOUT_INFO[id];
+                const active = stato.layout === id;
+                const senzaFoto = id === 'foto_editoriale' && !stato.haFoto && stato.pronto;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={saving || senzaFoto || (active && stato.scelto === id)}
+                    onClick={() => salva(id)}
+                    className="w-full text-left rounded-lg transition-all"
+                    style={{
+                      padding: '12px 14px',
+                      border: active ? '2px solid var(--rosa)' : '1px solid var(--line)',
+                      backgroundColor: active ? 'rgba(230,0,126,0.06)' : 'transparent',
+                      cursor: saving ? 'wait' : senzaFoto ? 'not-allowed' : 'pointer',
+                      opacity: senzaFoto ? 0.6 : 1,
+                    }}
+                  >
+                    <span className="block text-[12px] font-black uppercase" style={{ color: active ? 'var(--rosa)' : 'var(--ink2)', letterSpacing: '0.5px' }}>
+                      {active ? '● ' : '○ '}{info.lettera} · {info.nome}
+                    </span>
+                    <span className="block text-[11px] mt-1" style={{ color: 'var(--ink3)' }}>
+                      {info.descrizione}
+                      {senzaFoto ? ' Serve almeno una foto vera nella Galleria.' : ''}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] mt-3" role="status" style={{ color: 'var(--ink2)' }}>
+              {fraseLayoutAttuale(stato.layout, stato.motivo)}
+            </p>
+            {stato.scelto && stato.variante && stato.variante !== stato.scelto && (
               <button
-                key={opt.value}
                 type="button"
                 disabled={saving}
-                onClick={() => save(opt.value)}
-                className="w-full text-left rounded-lg transition-all"
-                style={{
-                  padding: '12px 14px',
-                  border: active ? '2px solid var(--rosa)' : '1px solid var(--line)',
-                  backgroundColor: active ? 'rgba(230,0,126,0.06)' : 'transparent',
-                  cursor: saving ? 'wait' : 'pointer',
-                }}
+                onClick={() => salva(null)}
+                className="text-[11px] mt-2 underline"
+                style={{ color: 'var(--viola)', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontWeight: 700 }}
               >
-                <span className="block text-[12px] font-black uppercase" style={{ color: active ? 'var(--rosa)' : 'var(--ink2)', letterSpacing: '0.5px' }}>
-                  {active ? '\u25CF ' : '\u25CB '}{opt.label}
-                </span>
-                <span className="block text-[11px] mt-1" style={{ color: 'var(--ink3)' }}>
-                  {opt.hint}
-                </span>
+                Torna al template approvato ({nomeLayout(stato.variante)})
               </button>
-            );
-          })}
-        </div>
+            )}
+          </>
+        )}
       </CardContent>
     </Card>
   );

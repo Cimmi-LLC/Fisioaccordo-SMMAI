@@ -56,6 +56,29 @@ export async function caricaFotoDelBrand(brandId: string | null | undefined): Pr
   }
 }
 
+/**
+ * Quante foto ci sono nella Galleria del brand (note revisione v6: con la
+ * Galleria vuota le storie «Con foto» uscivano con immagini inventate).
+ * Conta soltanto, senza firmare i link. null se non si riesce a leggere:
+ * allora la pagina non dice niente e lascia la scelta com'è.
+ */
+export async function contaFotoDelBrand(brandId: string | null | undefined): Promise<number | null> {
+  if (!brandId) return null;
+  try {
+    const conteggio = supabase as unknown as {
+      from: (t: string) => {
+        select: (c: string, o: { count: 'exact'; head: true }) => {
+          eq: (k: string, v: string) => PromiseLike<{ count: number | null; error: unknown }>;
+        };
+      };
+    };
+    const { count, error } = await conteggio.from('brand_photos').select('id', { count: 'exact', head: true }).eq('brand_id', brandId);
+    return error || typeof count !== 'number' ? null : count;
+  } catch {
+    return null;
+  }
+}
+
 /** Salva il punto focale scelto a mano (vince su quello calcolato). Torna i tag nuovi, o null se non è riuscito. */
 export async function salvaFuocoFoto(id: string, tags: string[] | null | undefined, punto: { x: number; y: number }): Promise<string[] | null> {
   const nuovi = tagConFuocoAMano(tags, punto);
@@ -70,7 +93,7 @@ export async function salvaFuocoFoto(id: string, tags: string[] | null | undefin
 const conBrand = creaConBrand();
 
 /** Le righe grezze da cui si fanno gli ultimi contenuti (unisciUltimi, src/lib/storieUltimi.ts). */
-export type ArchivioBrand = { storico: unknown[]; reel: unknown[] };
+export type ArchivioBrand = { storico: unknown[]; reel: unknown[]; copioni?: unknown[]; storie?: unknown[] };
 
 /**
  * Caroselli e post dallo storico, reel dall'archivio: le storie li leggono
@@ -78,9 +101,9 @@ export type ArchivioBrand = { storico: unknown[]; reel: unknown[] };
  * Se una lettura non riesce si va avanti con l'altra: le storie si generano
  * lo stesso.
  */
-export async function caricaArchivioBrand(brandId: string | null | undefined): Promise<ArchivioBrand> {
-  if (!brandId) return { storico: [], reel: [] };
-  const [storico, reel] = await Promise.all([
+export async function caricaArchivioBrand(brandId: string | null | undefined, opz: { conStorie?: boolean } = {}): Promise<ArchivioBrand> {
+  if (!brandId) return { storico: [], reel: [], copioni: [], storie: [] };
+  const [storico, reel, copioni, storie] = await Promise.all([
     (async () => {
       try {
         const { data, error } = await db()
@@ -104,6 +127,33 @@ export async function caricaArchivioBrand(brandId: string | null | undefined): P
         return error || !Array.isArray(data) ? [] : data;
       } catch { return []; }
     })(),
+    // Rev8 (note revisione v6): anche i copioni dei Video virali, così «Già
+    // detto» confronta tutti i formati con lo stesso archivio.
+    (async () => {
+      try {
+        const { data, error } = await db()
+          .from('virali_copioni')
+          .select('copione, creato_il')
+          .eq('brand_id', brandId)
+          .order('creato_il', { ascending: false })
+          .limit(4);
+        return error || !Array.isArray(data) ? [] : data;
+      } catch { return []; }
+    })(),
+    // I lotti di storie, per chi non li ha già (Video virali): la pagina
+    // Storie li legge da sé.
+    (async () => {
+      if (!opz.conStorie) return [];
+      try {
+        const { data, error } = await db()
+          .from('generated_story_batches')
+          .select('id, created_at, source_type, source_meta, stories')
+          .eq('brand_id', brandId)
+          .order('created_at', { ascending: false })
+          .limit(4);
+        return error || !Array.isArray(data) ? [] : data;
+      } catch { return []; }
+    })(),
   ]);
-  return { storico, reel };
+  return { storico, reel, copioni, storie };
 }

@@ -82,6 +82,10 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
   const [giro, setGiro] = useState(0);
   // Riga per cui ho già detto che mancano delle slide (un avviso solo).
   const avvisatoMancanti = useRef<string | null>(null);
+  // Caroselli già ripresi da soli dopo uno stallo (una volta sola per riga).
+  const ripresoDaSolo = useRef(new Set<string>());
+  // L'ultima «riprendi», per il watchdog che la usa prima di essere definita.
+  const riprendiRef = useRef<((rowId?: string, opzioni?: { automatica?: boolean }) => Promise<boolean>) | null>(null);
 
   const meta = genome as GenomeWithMeta | null;
   const colors = {
@@ -200,6 +204,15 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       // Watchdog: produzione ferma da troppo → chiudo gli stati sul client.
       if (status === 'producing' && Date.now() - lastProgress.current > STALLO_MS) {
         clearInterval(interval);
+        // Prova di carico del 07/12/2026: con 3 post insieme il lavoro che
+        // disegna si è fermato e i caroselli restavano a metà fino al clic su
+        // «Crea le slide». La prima volta si riprende da soli: il server rifà
+        // solo le slide che mancano. Se non riparte, l'errore di sempre.
+        if (!ripresoDaSolo.current.has(carouselId)) {
+          ripresoDaSolo.current.add(carouselId);
+          const ripartito = await riprendiRef.current?.(carouselId, { automatica: true });
+          if (ripartito || cancelled) return;
+        }
         setProducing(false);
         setStallo(true);
         setSlides((prev) => prev.map((s) => (
@@ -329,7 +342,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
    * Crea le slide che mancano a una riga (pagina chiusa a metà, produzione
    * fermata): le rifà il server, in background, solo quelle.
    */
-  const riprendi = useCallback(async (rowId?: string): Promise<boolean> => {
+  const riprendi = useCallback(async (rowId?: string, opzioni?: { automatica?: boolean }): Promise<boolean> => {
     const id = rowId || carouselId;
     if (!brandId || !id) return false;
     try {
@@ -340,7 +353,14 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       if (data?.pronte) {
         toast({ title: 'Le slide ci sono già tutte' });
       } else {
-        toast({ title: data?.giaInCorso ? 'Le slide si stanno già preparando' : 'Preparo le slide che mancano', description: 'Puoi anche chiudere la pagina: le ritrovi in «Caroselli prodotti».' });
+        toast({
+          title: data?.giaInCorso
+            ? 'Le slide si stanno già preparando'
+            : opzioni?.automatica
+              ? 'La preparazione si era fermata: riprendo le slide che mancano'
+              : 'Preparo le slide che mancano',
+          description: 'Puoi anche chiudere la pagina: le ritrovi in «Caroselli prodotti».',
+        });
       }
       if (id === carouselId) {
         avvisatoMancanti.current = null;
@@ -354,6 +374,7 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       return false;
     }
   }, [brandId, carouselId, toast]);
+  riprendiRef.current = riprendi;
 
   /** Segue una riga già lanciata dal server (post appena scritto), senza copiarne il testo. */
   const segui = useCallback(async (rowId: string) => {

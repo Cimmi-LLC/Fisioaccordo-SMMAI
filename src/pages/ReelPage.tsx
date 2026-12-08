@@ -50,8 +50,8 @@ const ReelPage = () => {
   // Il semaforo dello script mostrato, ricalcolato a ogni correzione.
   const righeDi = useCallback((i: number): RigaSemaforo[] => {
     const s = scripts[i];
-    return s ? righeDelloScript(s, activeBrand, { tema, ultimi }) : [];
-  }, [scripts, activeBrand, tema, ultimi]);
+    return s ? righeDelloScript(s, activeBrand, { tema, ultimi, durata }) : [];
+  }, [scripts, activeBrand, tema, ultimi, durata]);
   const righeAttive = useMemo(() => righeDi(activeIndex), [righeDi, activeIndex]);
 
   // Una frase usata o riscritta dal semaforo torna al suo posto nello script.

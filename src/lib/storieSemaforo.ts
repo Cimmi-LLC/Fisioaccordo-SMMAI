@@ -23,7 +23,6 @@ import {
   avvisiDoppioni, conCautelaStoria, diagnosiNelQuiz, eSanitario, frasiCheScelgono, fuoriNicchia, opzioniDelQuiz, senzaCommenti,
   testoDelKit, tipoCheCombacia, type ClienteStorie,
 } from './storiePrompt';
-import { smentisceUltimi } from './storieUltimi';
 import { riquadroFotoStoria, voltoTagliato, type Fuoco } from './storieDisegno';
 
 export type StoriaPerSemaforo = {
@@ -160,7 +159,7 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
     fonti: kit,
     oggi: ctx.oggi || new Date(),
     ultimi: ctx.ultimi || [],
-    nuovo: titolo && storia?.cardType !== 'quiz_risposta' ? { titolo } : undefined,
+    nuovo: titolo && storia?.cardType !== 'quiz_risposta' ? { titolo, formato: 'storie' } : undefined,
     foto: extra.foto || [],
   });
 
@@ -254,7 +253,8 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
   for (const d of extra.doppioni || []) {
     aggiungi(righe, 'gia_detto', { tipo: 'gia_detto', frase: '', perche: d.replace(/\s*→.*$/u, '.').replace(/^Doppione:\s*/u, ''), proposta: 'Rigenera questa storia.' });
   }
-  for (const v of smentisceUltimi(testo, ctx.ultimi)) aggiungi(righe, 'gia_detto', v);
+  // Le smentite dei contenuti recenti le trova ora il semaforo comune (rev8),
+  // per tutti i formati.
 
   return righe;
 }
@@ -291,12 +291,46 @@ export function unisciRighe(lista: RigaSemaforo[][], nome: (i: number) => string
   });
 }
 
-/** Le cinque righe su una recensione messa in grafica (esiti, farmaci, confronti con altri professionisti). */
-export function righeRecensione(testo: string, cliente: ClienteStorie | null | undefined, oggi: Date = new Date()): RigaSemaforo[] {
-  return semaforo(String(testo || ''), {
-    sanitario: eSanitario(cliente),
+/**
+ * Le righe su una recensione messa in grafica (esiti, farmaci, confronti con
+ * altri professionisti). Rev8: conta il senso, non le parole. Le regole fisse
+ * prendono le forme note; `esitoLetto` è il giudizio del modello che ha letto
+ * le recensioni (campo «esito» dell'estrazione), valido solo finché il testo
+ * è quello letto: se la recensione racconta un risultato con parole che le
+ * regole non conoscono, la riga Promesse diventa gialla lo stesso.
+ */
+export function righeRecensione(
+  testo: string,
+  cliente: ClienteStorie | null | undefined,
+  oggi: Date = new Date(),
+  opz: { esitoLetto?: boolean } = {},
+): RigaSemaforo[] {
+  const t = String(testo || '');
+  const sanitario = eSanitario(cliente);
+  const righe = semaforo(t, {
+    sanitario,
     coseDaNonDire: cliente?.coseDaNonDire || [],
     oggi,
     recensioni: true,
   });
+  if (sanitario && opz.esitoLetto && t.trim() && !righe.find((r) => r.id === 'promesse')?.voci.some((v) => v.tipo === 'recensione')) {
+    aggiungi(righe, 'promesse', {
+      tipo: 'recensione',
+      frase: t.trim(),
+      perche: 'Racconta un risultato del paziente, anche se con parole diverse da «guarito» o «sparito»: pubblicato dallo studio diventa una promessa.',
+      proposta: 'Tieni la parte sull\'esperienza in studio (accoglienza, spiegazioni, attenzione), togli il risultato.',
+    });
+  }
+  return righe;
+}
+
+/**
+ * Il giudizio «esito» del modello vale finché il testo è quello che ha letto
+ * (una correzione lo rende vecchio). `esito_letto` è il testo al momento
+ * della lettura.
+ */
+export function esitoLettoValido(r: { text?: unknown; esito_letto?: unknown } | null | undefined): boolean {
+  const letto = typeof r?.esito_letto === 'string' ? r.esito_letto.replace(/\s+/g, ' ').trim() : '';
+  const ora = typeof r?.text === 'string' ? r.text.replace(/\s+/g, ' ').trim() : '';
+  return !!letto && letto === ora;
 }

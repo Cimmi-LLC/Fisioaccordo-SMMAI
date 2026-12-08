@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import RisultatoAnalisi from '@/components/RisultatoAnalisi';
 import { messaggioErrore } from '@/lib/errors';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
-import { ETICHETTE, MAX_VIDEO_MB, controllaFile, inItaliano, linkScriptDaAnalisi, tipoDelFile } from '@/lib/analisiPost';
+import { MAX_VIDEO_MB, controllaFile, inItaliano, linkScriptDaAnalisi, punteggioDelRisultato, tipoDelFile, titoloAnalisi } from '@/lib/analisiPost';
 import { ErroreVideo, comprimiVideo, ispezionaVideo, puoComprimere } from '@/lib/comprimiVideo';
 
 /** Un errore che resta a schermo (v5: il messaggio spariva dopo pochi secondi). */
@@ -367,7 +367,7 @@ const ViralAnalyzer: React.FC = () => {
             )}
             {editing && (
               <div className="space-y-3 p-5 rounded-xl border" style={{ borderColor: 'var(--viola)' }}>
-                <label htmlFor="analisi-modifica" className="text-[10px] font-black uppercase block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>{ETICHETTE.perche}</label>
+                <label htmlFor="analisi-modifica" className="text-[10px] font-black uppercase block" style={{ color: 'var(--ink2)', letterSpacing: '0.6px' }}>{titoloAnalisi(punteggioDelRisultato(result))}</label>
                 <Textarea id="analisi-modifica" value={editText} onChange={e => setEditText(e.target.value)} rows={6} />
                 <div className="flex gap-2">
                   <Button size="sm" onClick={saveEdit} disabled={savingEdit} className="gap-1.5">

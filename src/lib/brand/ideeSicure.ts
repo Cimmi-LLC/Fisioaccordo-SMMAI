@@ -16,7 +16,7 @@
 // (vedi mirrorSync.test): importa solo file specchiati, con l'estensione .ts.
 
 import { claimSanitari, coseDelBrandTrovate } from './metodoCopy.ts';
-import { consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
+import { campoDiAltraProfessione, consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
 import { argomentoVideo, senzaDoppioni, type AnalisiVideo } from './virali.ts';
 
 /** I campi del Brand Kit che servono qui (riga di `brands` letta con select('*')). */
@@ -231,6 +231,18 @@ export function temaFuoriDaiServizi(tema: string, b: KitPerIdee | null | undefin
   return !T.some((r) => K.has(r));
 }
 
+/**
+ * Rev8 (note revisione v6): «Tema di un'altra professione» anche nei Trend,
+ * come in Post, Reel e Storie, confrontato coi servizi del Kit (uno studio che
+ * offre la nutrizione tratta la nutrizione). Null se il tema è del proprio campo.
+ */
+export function avvisoAltraProfessioneTema(tema: string, b: KitPerIdee | null | undefined, mestiere = ''): string | null {
+  const t = String(tema || '').trim();
+  if (!t || !b) return null;
+  const campo = campoDiAltraProfessione(t, `${mestiere}\n${testoDelKit(b)}`, lista(b.servizi));
+  return campo ? `«${t}» tocca ${campo}, che è il lavoro di un'altra professione sanitaria: le idee restano sul tuo campo e rimandano al professionista giusto.` : null;
+}
+
 /** La riga di avviso sopra i risultati, o null se il tema va bene. */
 export function avvisoTema(tema: string, b: KitPerIdee | null | undefined, mestiere = ''): string | null {
   const t = String(tema || '').trim();
@@ -238,6 +250,8 @@ export function avvisoTema(tema: string, b: KitPerIdee | null | undefined, mesti
   if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`)) {
     return `«${t}» non c'entra con il tuo lavoro: qui sotto trovi temi presi dal tuo Brand Kit.`;
   }
+  const altrui = avvisoAltraProfessioneTema(t, b, mestiere);
+  if (altrui) return altrui;
   if (temaFuoriDaiServizi(t, b)) {
     return `«${t}» non è fra i servizi del tuo Brand Kit: le idee sono in tema, ma pubblicale solo se lo tratti davvero (oppure aggiungilo al Kit).`;
   }
@@ -272,6 +286,8 @@ export function avvisoDopoRisultati(tema: string, b: KitPerIdee | null | undefin
   if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`)) {
     return `«${t}» non c'entra con il tuo lavoro: qui sotto trovi temi presi dal tuo Brand Kit.`;
   }
+  const altrui = avvisoAltraProfessioneTema(t, b, mestiere);
+  if (altrui) return altrui;
   if (temaFuoriDaiServizi(t, b) && idee.length > 0) {
     const sul = ideeSulTema(t, idee);
     if (sul === 0) return `«${t}» non è fra i servizi del tuo Brand Kit: le idee qui sotto sono prese dal tuo Brand Kit, non da «${t}».`;
@@ -380,12 +396,18 @@ function testaDelVideo(v: VideoPerEsempio): string {
  * basta; la prima parola del tema pesa di più, perché di solito è l'argomento
  * («Vertigini posizionali»). Lo stesso video su Instagram e TikTok vale uno.
  */
-export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 2): EsempioTema[] {
+export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 2, nicchia = ''): EsempioTema[] {
   const T = radici(tema);
   if (T.length === 0) return [];
+  // Revisione v6 (03/12/2026): sotto le idee sul pavimento pelvico c'erano
+  // video su capelli, ernie e cervicale, legati per una parola del titolo.
+  // Con la nicchia cercata, un video vale solo se ne dice almeno una parola
+  // in testa; se la libreria non ha il tema, la riga non si mostra.
+  const N = radici(nicchia);
   const trovati = (Array.isArray(video) ? video : [])
     .map((v) => {
       const testa = new Set(radici(testaDelVideo(v)));
+      if (N.length > 0 && !N.some((r) => testa.has(r))) return { v, punti: 0, inTesta: false };
       const resto = new Set(radici([v.didascalia, String(v.trascrizione || '').slice(0, 600)].join(' ')));
       let punti = 0;
       let inTesta = false;
@@ -415,6 +437,21 @@ export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 
     }));
 }
 
+/**
+ * Gli esempi già trovati che parlano davvero della nicchia cercata (stessa
+ * regola di esempiPerTema, sull'argomento del video). Serve per le ricerche
+ * già salvate e finché la funzione dei Trend non è aggiornata.
+ */
+export function esempiInTema<E extends { argomento?: string | null }>(esempi: E[] | null | undefined, nicchia: string): E[] {
+  const N = radici(nicchia);
+  const lista = Array.isArray(esempi) ? esempi : [];
+  if (N.length === 0) return lista;
+  return lista.filter((e) => {
+    const A = new Set(radici(e?.argomento));
+    return N.some((r) => A.has(r));
+  });
+}
+
 // ── Ultima ricerca dei Trend, salvata in database per brand (revisione v6) ──
 //
 // Note v6: rientrando nei Trend il ripiego dal database funzionava solo con
@@ -436,6 +473,11 @@ export type UltimaRicercaSalvata<T = unknown> = {
   quando: string;
   tolte: Array<{ topic: string; motivo: string }>;
   trends: T[];
+  /**
+   * Il sito principale del brand quando la ricerca è stata fatta (revisione
+   * v6): se il sito cambia, la ricerca è dello studio di prima e non si riprende.
+   */
+  sito?: string;
 };
 
 /** Vero se la riga è il riepilogo dell'ultima ricerca, non un tema. */
@@ -481,6 +523,7 @@ export function leggiUltimaRicerca<T = unknown>(
           .map((t) => ({ topic: String(t?.topic ?? ''), motivo: String(t?.motivo ?? '') }))
           .filter((t) => t.topic),
         trends: u.trends,
+        ...(typeof u.sito === 'string' ? { sito: u.sito } : {}),
       };
     } catch { /* riga rovinata: si prova la precedente */ }
   }

@@ -132,11 +132,12 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
   const chiediGenera = useCallback(() => {
     const desc = formData.description.trim();
     if (!desc) { void generateContent(); return; }
-    const t = temaDaConfermare(desc, kitTesto);
+    // Rev8: coi servizi del Kit (uno studio che offre nutrizione la tratta).
+    const t = temaDaConfermare(desc, kitTesto, activeBrand?.servizi);
     if (t) { setDaConfermare(t); return; }
     setRichiestaUsata(desc);
     void generateContent();
-  }, [formData.description, kitTesto, generateContent]);
+  }, [formData.description, kitTesto, activeBrand?.servizi, generateContent]);
   const generaConfermato = useCallback(() => {
     setDaConfermare(null);
     setRichiestaUsata(formData.description.trim());
