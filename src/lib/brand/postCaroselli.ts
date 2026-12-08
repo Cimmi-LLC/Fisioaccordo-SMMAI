@@ -758,7 +758,7 @@ export function regolaFarmaci(...testi: Array<string | null | undefined>): strin
   return `=== FARMACI, PRESIDI E PRESCRIZIONI ===
 - Mai mettere a confronto farmaco e fisioterapia («farmaci o fisioterapia?», «la pillola nasconde il dolore», «invece degli antinfiammatori»): chi legge può avere quella terapia prescritta dal medico.
 - Spiega cosa fa il tuo lavoro, senza dire niente contro farmaci, collari, plantari o terapie prescritte; le terapie le decide il medico.
-- Nella caption c'è sempre questa frase, uguale: «${FRASE_MEDICO_FARMACI}»
+- Nella caption e nell'ultima slide (sopra il pulsante) c'è sempre questa frase, uguale: «${FRASE_MEDICO_FARMACI}»
 - Nessuna promessa in copertina («Risolvi…», «Elimina…», «Dimentica…»).`;
 }
 
@@ -771,6 +771,44 @@ export function captionConFraseMedico(caption: string, testoIntero: string): str
   const paragrafi = c.split(/\n{2,}/);
   if (paragrafi.length > 1) return [...paragrafi.slice(0, -1), FRASE_MEDICO_FARMACI, paragrafi[paragrafi.length - 1]].join('\n\n');
   return `${c}\n\n${FRASE_MEDICO_FARMACI}`;
+}
+
+/**
+ * L'ultima slide con la frase fissa sul medico (revisione v7, 08/12/2026: la
+ * frase stava solo in didascalia e nelle slide c'era «Spegnere la spia non
+ * ripara il motore» senza nessuna riga accanto). Va nel testo della slide
+ * finale, sopra il pulsante. Con una slide sola basta la didascalia.
+ * Restituisce la stessa copia se non c'è niente da aggiungere.
+ */
+export function ultimaSlideConFraseMedico<T extends CopiaConCta>(c: T, testoIntero: string): T {
+  const slides = Array.isArray(c.slides) ? c.slides : [];
+  if (slides.length < 2 || !toccaFarmaci(testoIntero)) return c;
+  const ultima = slides[slides.length - 1];
+  const gia = ['titolo', 'testo', 'testo_cta', 'sottotitolo'].map((k) => (typeof ultima[k] === 'string' ? ultima[k] as string : '')).join('\n');
+  if (senzaAccenti(gia).includes(senzaAccenti(FRASE_MEDICO_FARMACI))) return c;
+  const campo = typeof ultima.testo_cta === 'string' && ultima.testo_cta.trim()
+    ? 'testo_cta'
+    : typeof ultima.testo === 'string' && ultima.testo.trim() ? 'testo' : 'testo_cta';
+  const prima = typeof ultima[campo] === 'string' ? (ultima[campo] as string).trim() : '';
+  const nuova = { ...ultima, [campo]: prima ? `${prima}\n${FRASE_MEDICO_FARMACI}` : FRASE_MEDICO_FARMACI };
+  return { ...c, slides: [...slides.slice(0, -1), nuova] };
+}
+
+/**
+ * La parola della CTA, ricontrollata sul contenuto finito (revisione v7,
+ * 08/12/2026: «Commenta DIETA» su due post che parlavano di carico). Resta
+ * quella decisa prima della stesura se il titolo o la copertina ne parlano;
+ * se no si prende dal titolo e dalla copertina. Se lì non c'è una parola
+ * buona, resta quella di prima.
+ */
+export function parolaCoerente(parola: string, c: CopiaConCta & { titolo_carosello?: unknown }, vietate: unknown = []): string {
+  const s0 = Array.isArray(c.slides) && c.slides[0] ? c.slides[0] : {};
+  const titolo = typeof c.titolo_carosello === 'string' ? c.titolo_carosello : '';
+  const copertina = [s0.hook, s0.titolo, s0.sottotitolo].map((x) => (typeof x === 'string' ? x : '')).join(' ');
+  if (!titolo.trim() && !copertina.trim()) return parola;
+  if (parola && parola !== 'INFO' && parolaSulTema(parola, titolo, copertina)) return parola;
+  const nuova = parolaChiaveSicura([titolo, copertina], vietate);
+  return nuova !== 'INFO' && parolaSulTema(nuova, titolo, copertina) ? nuova : parola;
 }
 
 // ── Foto di copertina che non si ripete ─────────────────────────────
@@ -1021,6 +1059,12 @@ export function rifinisci<T extends CopiaDaRifinire>(c: T, o: OpzioniRifinitura)
     const caption = captionConFraseMedico(copia.caption_instagram, `${o.tema}\n${testoDelCopy(copia)}`);
     if (caption !== copia.caption_instagram.trim()) di(`Il post parla di farmaci o presidi: ho aggiunto nella didascalia «${FRASE_MEDICO_FARMACI}»`);
     copia = { ...copia, caption_instagram: caption };
+  }
+  // Revisione v7: la stessa frase anche nell'ultima slide.
+  if (o.sanitario) {
+    const conFrase = ultimaSlideConFraseMedico(copia, `${o.tema}\n${testoDelCopy(copia)}`);
+    if (conFrase !== copia) di(`Il post parla di farmaci o presidi: ho aggiunto nell'ultima slide «${FRASE_MEDICO_FARMACI}»`);
+    copia = conFrase;
   }
 
   return { copia, correzioni, copertinaTolta: cop.tolta };
