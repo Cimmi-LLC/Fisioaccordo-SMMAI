@@ -531,6 +531,22 @@ export function erroreDettoSubito(sezioni: SezioneTesto[], errore: string): bool
   return trovate >= Math.min(2, chiave.length);
 }
 
+// Prova delle 10 generazioni (08/12/2026): due ganci «Due abitudini serali…»
+// ne spiegavano una sola. Un gancio che promette un numero di cose chiede
+// che lo script arrivi alla seconda: se dopo il gancio non c'è nessun segno
+// di una seconda cosa («la seconda», «l'altra», «poi c'è»…), va rivisto.
+const NUMERO_DI_COSE = /(^|[^\p{L}\p{N}])(due|tre|quattro|cinque|[2-5])\s+(?:\p{L}+\s+)?(abitudin\p{L}*|error\p{L}*|cose|segnal\p{L}*|motiv\p{L}*|esercizi\p{L}*|truc\p{L}*|gest[oi]|regol\p{L}*|caus\p{L}*|consigl\p{L}*|mod[oi]|sbagl\p{L}*|mosse|passi)(?![\p{L}])/iu;
+const SECONDA_COSA = /(^|[^\p{L}])(?:second[oaie]|terz[oaie]|quart[oaie]|l['’]altr[oaie]|gli\s+altri|le\s+altre|poi\s+c['’]è|e\s+poi|in\s+più|inoltre|anche\s+(?:la|il|lo|l['’])|numero\s+(?:due|2)|ultim[oaie])(?![\p{L}])/iu;
+
+/** Il numero promesso dal gancio («due abitudini») se lo script non arriva alla seconda cosa, altrimenti ''. */
+export function numeroNonMantenuto(sezioni: SezioneTesto[]): string {
+  const gancio = sezioneDi(sezioni, 'GANCIO');
+  const m = NUMERO_DI_COSE.exec(gancio);
+  if (!m) return '';
+  const resto = (Array.isArray(sezioni) ? sezioni : []).filter((x) => !eSezione(x.nome, 'GANCIO') && !eSezione(x.nome, 'CTA')).map((x) => String(x.testo ?? '')).join(' ');
+  return SECONDA_COSA.test(resto) ? '' : m[0].replace(/^[^\p{L}\p{N}]+/u, '').trim();
+}
+
 /**
  * Frasi tra virgolette nel parlato (di solito le parole di un paziente
  * incollate dentro una frase del terapista: a voce non reggono).

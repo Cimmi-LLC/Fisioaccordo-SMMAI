@@ -341,6 +341,16 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   [/\b(?:smetterà|smetteranno)\s+di\s+[\p{L}]+|\b(?:dolor[ei]|mal\s+di\s+[\p{L}]+|fastidi[oi]?|sintom[oi]|rigidit[àa]|contrattur[ae]|tension[ei]|blocc(?:o|hi)|crisi|vertigini)\s+(?:smette|smettono)\s+di\s+(?:tornare|ripresentarsi|farsi\s+sentire|esserci)\b|\bnon\s+(?:torner[àa]|torneranno|ritorner[àa]|ritorneranno|si\s+ripresenter(?:à|anno))\s+più(?![\p{L}])|\bse\s+ne\s+andr(?:à|anno)(?![\p{L}])|\b(?:il\s+)?peso\s+(?:scende|cala|diminuisce|si\s+abbassa|scenderà|calerà|diminuirà)(?![\p{L}])|\b(?:torn|ritorn)[\p{L}]*\s+(?:a\s+essere\s+)?più\s+(?:forte|in\s+forma|agile|san[oa]|efficiente|resistente)\s+(?:di|che)\s+prima\b/giu, 'esito dato per certo'],
   // Revisione v7: «per risultati concreti»: vantare il risultato è già una promessa.
   [/\brisultat[oi]\s+(?:concret|real|visibil|tangibil|cert|sicur|rapid|veloc|straordinar|incredibil|eccezional|stabil|misurabil)[\p{L}]*/giu, 'risultati promessi'],
+  // Prova delle dieci generazioni (08/12 sera): il modello evita le frasi
+  // delle note ma ne scrive di vicine. Caroselli usciti tutti verdi con
+  // «Il movimento mirato insegna alla schiena a sostenerti senza fatica»,
+  // «Così impari a sostenerti senza contrarti. E la rigidità lascia spazio
+  // alla mobilità», «La terapia manuale scioglie la tensione accumulata».
+  // Il risultato dato per certo: insegnare o permettere di fare qualcosa
+  // «senza fatica / fastidi / contrarti»; «così impari / il collo impara»;
+  // il sintomo che «lascia spazio»; un trattamento che scioglie, elimina,
+  // toglie o restituisce. Con «può», «aiuta a» o una condizione davanti no.
+  [/(?:^|[^\p{L}])(?:insegn|impar|permett|consent)\p{L}*[^.!?\n]{0,60}?\bsenza\s+(?:più\s+)?(?:fatica|fastidi[oi]?|dolor[ei]|male|contrar\p{L}*|irrigid\p{L}*|bloccar\p{L}*|tension[ei]|rigidit[àa]|limiti)(?![\p{L}])|(?:^|[^\p{L}])(?:così|cosi)\s+(?:(?:il|la|lo|i|le|gli|tuo|tua|tuoi|tue)\s+){0,2}(?:(?!(?:può|puo|possono|potr\p{L}*|aiut\p{L}*)(?![\p{L}]))\p{L}+\s+)?(?:impar[aoi]\p{L}*|ritrov[aio]\p{L}*|recuper[aio]\p{L}*)(?![\p{L}])|\b(?:rigidit[àa]|dolor[ei]|tension[ei]|fastidi[oi]?|contrattur[ae]|blocc(?:o|hi))\s+(?:lascia|lasciano|lascerà|lasceranno)\s+(?:il\s+)?(?:spazio|posto)(?![\p{L}])|\b(?:terapia\s+manuale|riabilitazione|fisioterapia|osteopatia|trattament[oi]|percors[oi]|metodo|eserciz[io]\s+(?:mirat|specific|terapeutic)\p{L}*|moviment[oi]\s+(?:mirat|specific|giust)\p{L}*|lavoro\s+(?:mirato|specifico))\s+(?:(?!(?:non|può|puo|possono|potrebbe|potrebbero|aiut\p{L}*|per)(?![\p{L}]))[\p{L}']+\s+){0,2}?(?:scioglie|sciolgono|scioglierà|elimina|eliminano|eliminerà|toglie|tolgono|toglierà|risolve|risolvono|risolverà|libera|liberano|restituisce|restituiscono|ridà|ridanno|ripristina|ripristinano|cancella|cancellano|azzera|azzerano)(?![\p{L}])/giu, 'esito dato per certo'],
   // Rev8, dal ramo fix/rev8-avvio: «Il movimento senza dolore come base…» nei
   // titoli dei Trend, «muoverti senza fastidi», «trattamento indolore»:
   // promette che non farà male o che il dolore passa. Solo accanto a un gesto,
@@ -363,6 +373,12 @@ const GARANZIA_DI_QUALITA = /^\s+(?:(?:di|della|del|delle|dei|la|una|il|un|sempr
 // torni a correre» resta una promessa (la virgola chiude la condizione).
 const CONDIZIONE_PRIMA = /(?:^|[^\p{L}])(?:quando|se|appena|finché|finche|prima\s+di|dopo\s+che|mentre|aiut\p{L}*\s+a|obiettivo\s+(?:è|e)|vuoi|vorresti|speri|sogni)(?:[^\p{L}.!?\n,;:][^.!?\n,;:]{0,30})?$/iu;
 
+// Prova dell'08/12 sera: «Molti pensano che dimagrire sia l'unica strada per
+// gestire i fastidi» usciva come promessa. È la convinzione che il contenuto
+// smentisce: dentro «molti pensano che…», «pensi che…», «il mito è…» non si
+// promette niente.
+const CREDENZA_PRIMA = /(?:^|[^\p{L}])(?:(?:molti|molte|tanti|tante|in\s+tanti|in\s+molti|la\s+gente|spesso\s+si|si|c'è\s+chi|alcuni|alcune)\s+(?:pensa|pensano|crede|credono|dice|dicono|è\s+convint\p{L}*|sono\s+convint\p{L}*)|(?:pensi|credi|pensavi|credevi|ti\s+hanno\s+detto|ti\s+dicono|senti\s+dire|si\s+sente\s+dire)\s+che|(?:falso\s+)?mito|luogo\s+comune)(?![\p{L}])[^.!?\n]*$/iu;
+
 export type Claim = { cosa: string; frase: string };
 
 /** Promesse sanitarie trovate in un testo, con le parole esatte. */
@@ -380,6 +396,7 @@ export function claimSanitari(testo: string): Claim[] {
       if (SENZA_RIPETERE.has(cosa) && presi.some(([x, y]) => da < y && a > x)) continue;
       const prima = t.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0);
       if (NEGATO.test(prima)) continue;
+      if (CREDENZA_PRIMA.test(t.slice(Math.max(0, da - 120), da).split(/[.!?\n]/u).pop() || '')) continue;
       const dopo = t.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 60);
       if (cosa === 'risultato garantito' && GARANZIA_DI_QUALITA.test(dopo)) continue;
       if (cosa === 'nessun dolore promesso' && CONDIZIONE_PRIMA.test(prima)) continue;

@@ -238,15 +238,26 @@ export function unaSolaCta<T extends CopiaConCta>(c: T, cta: CtaDecisa, togliInv
 
 // ── Persona «Io» ────────────────────────────────────────────────────
 
-const PLURALE_IO = /\b(?:noi|nostr[oaie]|chiamaci|contattaci|scrivici|seguici|lasciaci|raccontaci|dicci|vieni\s+a\s+trovarci|prenota\s+con\s+noi|da\s+noi|con\s+noi|(?:utilizz|us|facc|lavor|tratt|valut|segu|offr|propon|ricev|aiut|spieg|accogl|visit|consigl|cur|insegn|guid|prepar|pens|cred|chied|conosc|sappi|vogl|poss|dobb)iamo|abbiamo|siamo)\b/giu;
+const PLURALE_IO = /\b(?:noi|nostr[oaie]|chiamaci|contattaci|scrivici|seguici|lasciaci|raccontaci|dicci|vieni\s+a\s+trovarci|prenota\s+con\s+noi|da\s+noi|con\s+noi|(?:utilizz|us|facc|lavor|tratt|valut|segu|offr|propon|ricev|aiut|spieg|accogl|visit|consigl|cur|insegn|guid|prepar|pens|cred|chied|conosc|sappi|vogl|poss|dobb|inser|impost)iamo|abbiamo|siamo)\b/giu;
+
+// Prova dell'08/12 sera: il server segnava «Valutiamo insieme come gestire…»
+// e «Valutiamo la tua schiena?» ma non «Capiamo insieme…» né «Iniziamo un
+// percorso specifico?». Il «noi» che vuol dire «io e te» (con «insieme», o in
+// una domanda a chi legge) è italiano normale anche per chi lavora da solo; si
+// segna il «noi» dello studio («Nel mio studio valutiamo…», «Poi inseriamo
+// movimenti…», «il nostro studio»).
+const SOLO_VERBO_IAMO = /^\p{L}+iamo$/iu;
 
 /** Frasi scritte al plurale in un testo che deve parlare in prima persona singolare. */
 export function pluraleConIo(testo: string): string[] {
   const t = String(testo || '');
   const out = new Set<string>();
   for (const f of frasiDi(t)) {
-    PLURALE_IO.lastIndex = 0;
-    if (PLURALE_IO.test(f)) out.add(f.replace(/\s+/g, ' ').trim());
+    const trovati = [...f.matchAll(PLURALE_IO)].map((m) => m[0]);
+    if (trovati.length === 0) continue;
+    const ioETe = /(?:^|[^\p{L}])insieme(?![\p{L}])/iu.test(f) || /\?\s*$/u.test(f);
+    if (ioETe && trovati.every((w) => SOLO_VERBO_IAMO.test(w) && !/^(?:abbiamo|siamo)$/iu.test(w))) continue;
+    out.add(f.replace(/\s+/g, ' ').trim());
   }
   return [...out];
 }
@@ -816,8 +827,29 @@ export function parolaCoerente(parola: string, c: CopiaConCta & { titolo_carosel
   const copertina = [s0.hook, s0.titolo, s0.sottotitolo].map((x) => (typeof x === 'string' ? x : '')).join(' ');
   if (!titolo.trim() && !copertina.trim()) return parola;
   if (parola && parola !== 'INFO' && parolaSulTema(parola, titolo, copertina)) return parola;
+  // Prova dell'08/12 sera: «Commenta SCHIENA» diventava «Commenta MASSAGGIO»
+  // su caroselli sul mal di schiena, perché titolo e copertina nominavano il
+  // massaggio. Se il contenuto nomina la parola almeno due volte, è in tema.
+  if (parola && parola !== 'INFO' && volteNelContenuto(parola, c) >= 2) return parola;
   const nuova = parolaChiaveSicura([titolo, copertina], vietate);
   return nuova !== 'INFO' && parolaSulTema(nuova, titolo, copertina) ? nuova : parola;
+}
+
+/** Quante volte slide e didascalia nominano la parola (gli inviti esclusi). */
+function volteNelContenuto(parola: string, c: CopiaConCta): number {
+  const p = senzaAccenti(parola);
+  if (!p) return 0;
+  const slides = Array.isArray(c.slides) ? c.slides : [];
+  const testi = slides.flatMap((s) => [s.hook, s.titolo, s.sottotitolo, s.testo].map((x) => (typeof x === 'string' ? x : '')));
+  const caption = typeof c.caption_instagram === 'string' ? c.caption_instagram : '';
+  testi.push(...frasiDi(caption).filter((f) => !INVITO.test(f)));
+  let n = 0;
+  for (const t of testi) {
+    for (const w of paroleDi(t)) {
+      if (w === p || temaDi(w) === p.toLocaleUpperCase('it') || (p.length >= 5 && w.startsWith(p.slice(0, 5)))) n += 1;
+    }
+  }
+  return n;
 }
 
 // ── Foto di copertina che non si ripete ─────────────────────────────

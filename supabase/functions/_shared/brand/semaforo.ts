@@ -352,6 +352,13 @@ const CONSEGUENZA_CERTA = new RegExp(
   // peggiora». Il calo del corpo detto come certo.
   + String.raw`|\bmetabolismo\b[^.!?\n]{0,30}?\b(?:rallenta|rallenterà|si\s+blocca|si\s+bloccherà|si\s+ferma|crolla|si\s+spegne)\b`
   + String.raw`|\b(?:inizi|cominci)(?:a|ano|erà|eranno)\s+a\s+(?:farti|fare)\s+male\b`
+  // Prova delle dieci generazioni (08/12 sera), passate verdi: «Le strutture
+  // si irrigidiscono e iniziano a inviare segnali di dolore», «La postura
+  // fissa disidrata i dischi», «i muscoli deboli … continuano a bloccarsi
+  // alla prima fatica».
+  + String.raw`|\b(?:inizi|cominci)(?:a|ano|erà|eranno)\s+a\s+(?:inviare|mandare|dare|lanciare)\s+(?:dei\s+)?segnali\s+di\s+(?:dolore|allarme)`
+  + String.raw`|\b(?:disidrat|schiacci|usur|logor|degener|danneggi|rovin|consum)(?:a|ano|erà|eranno)\s+(?:(?:i|le|il|la|gli|l'|tuo|tua|tuoi|tue)\s*){0,2}(?:dischi|disco|vertebr|cartilagin|articolazion|tendin|legament|nerv|menisc)\p{L}*`
+  + String.raw`|\bcontinu(?:a|ano|erà|eranno)\s+a\s+(?:bloccar\p{L}*|irrigidir\p{L}*|contrar\p{L}*|peggiorar\p{L}*|far(?:ti|e)?\s+male)`
   + String.raw`|\b(?:quasi\s+)?sempre\b[^.!?\n]{0,25}?\b(?:peggiora|peggiorano|si\s+aggrava|si\s+aggravano)\b|\b(?:la\s+situazione|il\s+quadro)\s+(?:peggiora|peggiorerà|si\s+aggrava|si\s+aggraverà)(?![\p{L}])|\b(?:peggiorerà|peggioreranno|si\s+aggraverà|si\s+aggraveranno)(?![\p{L}])`,
   'giu',
 );
@@ -497,11 +504,14 @@ const GESTI_TECNICI = String.raw`(?:rotazion|retrazion|flession|estension|inclin
 // verbo della frase (al massimo 50 caratteri), fermandosi a un gesto col corpo
 // («Prova questo: alzati e cammina, poi annota…» resta un esercizio).
 const GESTI_DOPO_PROVA = String.raw`\b(?:gira|girati|ruota|piega|piegati|inclina|abbassa|solleva|alza|alzati|spingi|appoggia|allunga|stendi|stringi|siediti|sdraiati|cammina|corri|salta|respira|inspira|espira|muovi|porta|mantieni|ripeti|esegui|fai|premi|tocca|massaggia|stira)\b`;
-const NON_GESTO_DOPO = String.raw`(?!(?:(?!${GESTI_DOPO_PROVA})[^.!?\n]){0,50}?\b(?:bevi|bere|mangia|mangiare|annota|scrivi|segna|osserva|guarda|conta|prenota|chiama|leggi|pensa|chiedi|ricorda|ascolta|cerca|scegli|cambia|prepara|cucina|organizza|pianifica|spegni|stacca|riempi|aggiungi|togli\s+(?:lo\s+zucchero|il\s+sale|lo\s+schermo)|vai\s+a\s+letto|metti\s+da\s+parte|tieni\s+(?:un|il)\s+diario|tieni\s+traccia|usa\s+l'app|scarica|iscriviti)\b)`;
+const NON_GESTO_DOPO = String.raw`(?!(?:(?!${GESTI_DOPO_PROVA})[^.!?\n]){0,50}?\b(?:bevi|bere|mangia|mangiare|annota|scrivi|segna|osserva|guarda|conta|prenota|chiama|leggi|pensa|chiedi|ricorda|ascolta|cerca|scegli|cambia|prepara|cucina|organizza|pianifica|spegni|stacca|riempi|aggiungi|togli\s+(?:lo\s+zucchero|il\s+sale|lo\s+schermo)|vai\s+a\s+letto|metti\s+da\s+parte|tieni\s+(?:un|il)\s+diario|tieni\s+traccia|usa\s+l'app|scarica|iscriviti|annotando|scrivendo|segnando|bevendo|mangiando|osservando|preparando|cucinando|organizzando|pianificando|spegnendo|staccando|leggendo|contando)\b)`;
 const PROVA = new RegExp([
   // Rev8: «Prova ad annotare ogni pasto», «prova a osservare allo specchio»,
   // «prova a prenotare» non sono esercizi: la frase di cautela lì non serve.
-  String.raw`\bautotest\p{L}*|\bmini\s+esercizi\p{L}*|\bprova\s+(?:questo|questa|così|adesso|ora|subito)(?![\p{L}])${NON_GESTO_DOPO}|\bprova\s+ad?\s+(?!(?:annot|scriv|segn|not|osserv|guard|cont|chiam|prenot|legg|pens|chied|ricord|immagin|tener|ascolt|cerc|parl|scegl|cambi|fare\s+caso|mangi|bere|bev|prepar|cucin|organizz|pianific|spegn|stacc|andare\s+a\s+letto|metter\p{L}*\s+da\s+parte|usare\s+(?:l'app|il\s+telefono|whatsapp)|scaric|iscriv|segui|capire)\p{L}*)\p{L}+|\bfai\s+(?:questa\s+prova|questo\s+esercizio|così|\d+)`,
+  // Prova delle 10 generazioni (08/12/2026): «Prova a iniziare la giornata
+  // annotando ogni pasto» non è un gesto: dopo «prova a iniziare/cominciare»
+  // decide il verbo che segue, come dopo «prova questo».
+  String.raw`\bautotest\p{L}*|\bmini\s+esercizi\p{L}*|\bprova\s+(?:questo|questa|così|adesso|ora|subito)(?![\p{L}])${NON_GESTO_DOPO}|\bprova\s+ad?\s+(?:inizi|cominci)\p{L}*(?![\p{L}])${NON_GESTO_DOPO}|\bprova\s+ad?\s+(?!(?:inizi|cominci|annot|scriv|segn|not|osserv|guard|cont|chiam|prenot|legg|pens|chied|ricord|immagin|tener|ascolt|cerc|parl|scegl|cambi|fare\s+caso|mangi|bere|bev|prepar|cucin|organizz|pianific|spegn|stacc|andare\s+a\s+letto|metter\p{L}*\s+da\s+parte|usare\s+(?:l'app|il\s+telefono|whatsapp)|scaric|iscriv|segui|capire)\p{L}*)\p{L}+|\bfai\s+(?:questa\s+prova|questo\s+esercizio|così|\d+)`,
   String.raw`\b(?:gira|ruota|piega|inclina|abbassa|solleva|spingi|appoggia|allunga|stendi|stringi)\s+(?:piano\s+|lentamente\s+|delicatamente\s+)?(?:la|il|le|i|lo|gli|l'|tutto|tutta)\b|\bporta\s+l'orecchio|\b(?:mantieni|tieni)\s+(?:la\s+posizione|per|così)\b`,
   // Revisione v6: «Ripeti con me: il dolore non è un nemico.» non è un esercizio.
   String.raw`\bripeti\b(?!\s+(?:con\s+me|dopo\s+di\s+me|insieme\s+a\s+me|a\s+te\s+stess\p{L}*|questa\s+frase|la\s+frase|ad\s+alta\s+voce))`,
@@ -775,16 +785,41 @@ const INIZIO_STUDIO = /^\s*[«"“(]?\s*(?:e\s+|ma\s+|così\s+|poi\s+)?(?:in\s+s
 // ne parliamo con calma», «In studio usiamo la tecar» col Kit che ha la tecar).
 const GENERICHE_STUDIO = new Set(['parli', 'parla', 'parlo', 'veder', 'vedia', 'vedo', 'capia', 'capir', 'capis', 'spieg', 'ascol', 'insie', 'calma', 'guard', 'valut', 'parti', 'parte', 'inizi', 'ognun', 'perso', 'tuoi', 'sempr', 'solo', 'anche', 'molto', 'tutto', 'tutti', 'cosa', 'come', 'dove', 'quand', 'perch', 'senza', 'dopo', 'dolor', 'fasti', 'probl', 'situa', 'caso', 'casi', 'corpo', 'muovi', 'muove', 'movim', 'visit', 'perco', 'tratt', 'esame', 'stori', 'momen', 'tempo', 'doman', 'rispo', 'propo', 'lavor', 'facci', 'fare', 'senti', 'prova', 'chied', 'racco', 'spazi', 'usiam', 'usare', 'utili', 'abbia', 'offri', 'segui', 'siamo', 'lavor', 'pazie', 'trovi', 'trova', 'aspet', 'accog', 'dedic', 'nostr', 'vostr', 'quest', 'quell', 'altro', 'altri', 'possi', 'puoi', 'vuoi', 'serve', 'servo', 'bisog', 'scopr', 'impar', 'aiuti', 'aiuta', 'aiuto', 'venir', 'vieni']);
 
+// Prova dell'08/12 sera: «la prima seduta dura cinquanta minuti esatti» e
+// «dedico 50 minuti alla prima visita proprio per capire dove nasce
+// l'affaticamento» uscivano come fatti non nel Kit, che dice «La prima visita
+// dura 50 minuti». I numeri in lettere si leggono come cifre e contano come
+// parole; lo scopo («per capire…», «così da…») non è un fatto sullo studio.
+const NUMERI_IN_LETTERE: [RegExp, string][] = ([
+  ['quarantacinque', '45'], ['trentacinque', '35'], ['venticinque', '25'], ['novanta', '90'], ['sessanta', '60'], ['cinquanta', '50'],
+  ['quaranta', '40'], ['trenta', '30'], ['venti', '20'], ['quindici', '15'], ['dodici', '12'], ['dieci', '10'], ['nove', '9'],
+  ['otto', '8'], ['sette', '7'], ['cinque', '5'], ['quattro', '4'], ['tre', '3'], ['due', '2'],
+] as [string, string][]).map(([p, c]) => [new RegExp(`(^|[^\\p{L}])${p}(?![\\p{L}])`, 'giu'), c]);
+function conNumeriInCifre(s: string): string {
+  return NUMERI_IN_LETTERE.reduce((t, [re, c]) => t.replace(re, `$1${c}`), String(s || ''));
+}
+function paroleEDiNumeri(s: string): string[] {
+  const t = conNumeriInCifre(s);
+  return [...paroleDiContesto(t), ...(t.match(/\d+/gu) || [])];
+}
+const SCOPO_IN_CODA = /[,;:]?\s+(?:proprio\s+)?(?:per|perché|perche|affinché|così\s+da|in\s+modo\s+da)\s+[^.!?]*[.!?]*\s*$/iu;
+
 /** Le frasi che raccontano lo studio («In studio…») con fatti che nel Brand Kit non ci sono. */
 export function fattiSulloStudio(testo: string, kit: string): Voce[] {
-  const K = new Set(String(kit || '').split('\n').flatMap((r) => paroleDiContesto(r)));
+  const K = new Set(String(kit || '').split('\n').flatMap((r) => paroleEDiNumeri(r)));
   const voci: Voce[] = [];
   for (const f of frasiDi(String(testo || ''))) {
     if (!INIZIO_STUDIO.test(f)) continue;
-    const w = [...new Set(paroleDiContesto(f.replace(INIZIO_STUDIO, '')).filter((r) => !GENERICHE_STUDIO.has(r)))];
-    if (w.length < 2) continue;
+    const corpo = f.replace(INIZIO_STUDIO, '').replace(SCOPO_IN_CODA, '');
+    const w = [...new Set(paroleEDiNumeri(corpo).filter((r) => !GENERICHE_STUDIO.has(r)))];
+    // Un numero in lettere che il Kit non ha («dura novanta minuti» col Kit
+    // che dice 50) è un fatto inventato anche se le altre parole ci sono.
+    // Quelli in cifre li segna già fattiNonNelKit.
+    const inCifre = new Set(corpo.match(/\d+/gu) || []);
+    const numeroFuori = w.some((r) => /^\d+$/u.test(r) && !K.has(r) && !inCifre.has(r));
+    if (w.length < 2 && !numeroFuori) continue;
     const nelKit = w.filter((r) => K.has(r)).length;
-    if (nelKit * 2 >= w.length) continue;
+    if (!numeroFuori && nelKit * 2 >= w.length) continue;
     voci.push({
       tipo: 'fatto',
       frase: f,
@@ -1130,6 +1165,12 @@ const GENERICHE_SMENTITA = new Set(['dolore', 'dolori', 'tempo', 'fastidio', 'pr
 
 const radiceSmentita = (w: string) => w.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it').slice(0, 6);
 
+// Una frase che dice il limite della cosa («ma», «non basta», «solo», «è un
+// pezzo del lavoro», «l'errore di…»): il testo non la sta proponendo.
+const LIMITE_DELLA_COSA = /(?:^|[^\p{L}])(?:non|ma|però|pero|solo|soltanto|oltre|poco|poche|temporane\p{L}*|momentane\p{L}*|insufficient\p{L}*|parte|pezzo|limit\p{L}*|errore|errori|sbagli\p{L}*|da\s+sol[oaie])(?![\p{L}])/iu;
+// Una frase che la propone: un invito a farla, a farne di più o a farla spesso.
+const PROPONE_LA_COSA = /(?:^|[^\p{L}])(?:fai|fate|fare|faccio|facciamo|prova|provate|provare|proviamo|usa|usate|usare|usiamo|scegli|aggiungi|inizia|iniziare|cominci\p{L}*|dedica|concediti|serve|servono|aiuta|aiutano|funziona|funzionano|consiglio|consiglia|consigliamo|meglio|regolarmente|ogni\s+(?:giorno|mattina|sera|settimana)|di\s+più|più\s+spesso)(?![\p{L}])/iu;
+
 /** Le cose che un contenuto dice di fare meno o di non fare («meno stretching» → «stretching»). */
 export function coseSconsigliate(testo: string): string[] {
   const t = String(testo || '');
@@ -1153,16 +1194,31 @@ export function coseSconsigliate(testo: string): string[] {
 export function smentisceUltimi(testoNuovo: string, ultimi: ContenutoPrecedente[] | null | undefined): Voce[] {
   const t = String(testoNuovo || '');
   const voci: Voce[] = [];
+  const sconsigliateQui = new Set(coseSconsigliate(t).map(radiceSmentita));
   for (const u of Array.isArray(ultimi) ? ultimi : []) {
     const fonte = [u.titolo, u.tesi, u.gancio].filter(Boolean).join('\n');
     for (const cosa of coseSconsigliate(fonte)) {
+      // Anche il testo nuovo la sconsiglia: è coerente.
+      if (sconsigliateQui.has(radiceSmentita(cosa))) continue;
       const r = radiceSmentita(cosa).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       // Sul testo com'è (senza togliere gli accenti): la frase trovata deve
       // essere uguale a quella del testo per poterla correggere.
       const re = new RegExp(`(?:^|[^\\p{L}])(${r}\\p{L}*)`, 'giu');
+      // Prova dell'08/12 sera: 7 caroselli su 20 avevano «Propone
+      // "massaggi", ma … diceva di farne meno» anche se dicevano anch'essi che
+      // il massaggio non basta («Fai massaggi ma la schiena fa ancora male?»),
+      // e «La sedia è una maratona» contava come proposta. Se una frase del
+      // testo nuovo ne dice il limite, è coerente; se no si segna solo una
+      // frase che la propone davvero.
+      const frasiConLaCosa = [...t.matchAll(re)].map((m) => fraseIntorno(t, (m.index || 0) + m[0].length - m[1].length));
+      if (frasiConLaCosa.some((f) => LIMITE_DELLA_COSA.test(f))) continue;
       for (const m of t.matchAll(re)) {
         const i = (m.index || 0) + m[0].length - m[1].length;
         if (NEGA_PRIMA.test(t.slice(Math.max(0, i - 40), i))) continue;
+        // Un titolo che apre con la cosa («Stretching del collo» sopra gli
+        // esercizi) la propone anche senza verbo.
+        const frase = fraseIntorno(t, i);
+        if (!new RegExp(`^[^\\p{L}]*${r}`, 'iu').test(frase) && !PROPONE_LA_COSA.test(frase)) continue;
         const nome = u.titolo || u.gancio || 'un contenuto recente';
         voci.push({
           tipo: 'gia_detto',
