@@ -297,7 +297,7 @@ CTA adatta: ${f.cta}.`;
 // Rev8: pezzi per «chili, centimetri o taglie accanto a un tempo».
 const NUMERO_RISULTATO = String.raw`(?:\d+(?:[.,]\d+)?|un|uno|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|venti|qualche|poch[ei])`;
 const UNITA_RISULTATO = String.raw`(?:chil[oi]|chilogramm[oi]|kg|centimetr[oi]|cm|tagli[ae])(?![\p{L}])`;
-const TEMPO_RISULTATO = String.raw`\b(?:in|entro|dopo|per)\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|un[oa]?|un'|due|tre|quattro|cinque|sei|sette|otto|dieci|dodici|poch[ei]|qualche)\s*(?:giorn[oi]|settiman[ae]|mes[ei]|sedut[ae]|ann[oi])(?![\p{L}])|\bal\s+mese\b|\ba\s+settimana\b|\bentro\s+(?:l'estate|natale|pasqua|le\s+feste)\b`;
+const TEMPO_RISULTATO = String.raw`\b(?:in|entro|dopo|per)\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|un[oa]?|un'|due|tre|quattro|cinque|sei|sette|otto|dieci|dodici|poch[ei]|qualche)\s*(?:giorn[oi]|settiman[ae]|mes[ei]|sedut[ae]|ann[oi])(?![\p{L}])|\bal\s+mese\b|\ba\s+settimana\b|\bentro\s+(?:l'estate|natale|pasqua|le\s+feste)\b|\bprima\s+(?:dell'estate|della\s+prova\s+costume|di\s+natale|delle\s+feste|delle\s+vacanze|del\s+matrimonio)\b|\bper\s+(?:l'estate|natale|la\s+prova\s+costume)\b`;
 const METODO_RISULTATO = String.raw`\bcon\s+(?:il\s+|questo\s+)?(?:nostro\s+|mio\s+)?(?:metodo|percorso|programma|protocollo)\b`;
 
 /** [regola, cosa promette]. Niente lookbehind: questo file gira anche nel browser. */
@@ -306,7 +306,7 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   [/\bgarant[\p{L}]+|\bgaranzi[\p{L}]+|\b100\s?%/giu, 'risultato garantito'],
   [/\bdefinitiv[\p{L}]+|\bper sempre\b|\buna volta per tutte\b|\bduratur[\p{L}]+|\bpermanent[\p{L}]+/giu, 'risultato promesso per sempre'],
   [/\bsenza\s+(?:più\s+|piu\s+|dover\s+|ricorrere\s+a(?:i|lla|gli)?\s+|bisogno\s+di\s+|prendere\s+|assumere\s+|l'uso\s+di\s+){0,2}(?:i\s+|gli\s+|le\s+)?(?:farmac|medicin|antidolorific|antinfiammator|pastigli|operazion|chirurgi|bisturi|infiltrazion)[\p{L}]*|\bfarmaci\s+inutili\b/giu, '«senza farmaci» o «senza operazione»'],
-  [/\b(?:spar(?:ir|isc)|scompar|svan(?:ir|isc))[\p{L}]*|\bd[iì]'?\s+addio\b|\bdire\s+addio\b|\belimin[\p{L}]+\s+(?:definitivamente\s+)?(?:(?:il|i|la|le|lo|gli|ogni|tuo|tuoi|tua|tue|quei|quel|quella|quelle|questi|questo|questa|queste)\s+|l'){1,2}(?:dolor|mal\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem)[\p{L}]*/giu, 'sintomi che spariscono'],
+  [/\b(?:spar(?:ir|isc)|scompar|svan(?:ir|isc))[\p{L}]*|\b(?:d[iì]'?|dire|dici|dirai|direte)\s+addio\s+(?:a|al|ai|alla|alle|agli|all')\s*(?:(?:tuo|tuoi|tua|tue|quel|quei|quella|quelle|questo|questi|questa|queste)\s+)?(?:dolor|mal\b|male\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem|cervical|emicrani|cefale|rigidit|contrattur|mal\s+di|acciacch|lombalgi|sciatic|chil|kg)[\p{L}]*|\belimin[\p{L}]+\s+(?:definitivamente\s+)?(?:(?:il|i|la|le|lo|gli|ogni|tuo|tuoi|tua|tue|quei|quel|quella|quelle|questi|questo|questa|queste)\s+|l'){1,2}(?:dolor|mal\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem)[\p{L}]*/giu, 'sintomi che spariscono'],
   // Revisione v6: il risultato al passato, raccontato come fatto («Dopo 3
   // sedute il dolore è sparito», «Vertigini sparite in una settimana»,
   // «Grazie al trattamento non ho più dolore»).
@@ -331,6 +331,16 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   // («perdere 5 chili in un mese», «Perdere cinque chili con il nostro metodo»):
   // come «guarire in 3 sedute».
   [new RegExp(String.raw`\b${NUMERO_RISULTATO}\s+${UNITA_RISULTATO}[^.!?\n]{0,40}?(?:${TEMPO_RISULTATO}|${METODO_RISULTATO})|(?:${TEMPO_RISULTATO})[^.!?\n]{0,40}?\b${NUMERO_RISULTATO}\s+${UNITA_RISULTATO}`, 'giu'), 'risultato con numero e tempo'],
+  // Revisione v7: «Vuoi alleggerirti di cinque chili ma le diete non bastano
+  // mai?», «Perdi una taglia prima dell'estate»: i chili o le taglie dati come
+  // obiettivo a chi legge sono una promessa anche senza un tempo.
+  [new RegExp(String.raw`\b(?:perder(?:e|li|ne|ai|ete)?|perdi|perdete|alleggerir(?:e|ti|vi)|alleggerisci|dimagrire|dimagrisci|dimagrirai|smaltir(?:e|li)|smaltisci|buttare\s+giù|butti\s+giù|toglierti|levarti|scendere|scendi|scenderai|calare|cali|calerai)\s+(?:(?:di|almeno|anche|fino\s+a|ben|quei|quelle|i|le|gli|altri|altre)\s+){0,2}${NUMERO_RISULTATO}\s+${UNITA_RISULTATO}`, 'giu'), 'chili o taglie promessi'],
+  // Revisione v7: l'esito dato per certo con altre parole: «i tuoi muscoli
+  // smetteranno di irrigidirsi», «il dolore smette di tornare», «non tornerà
+  // più», «così il peso scende in modo costante», «torni più forte di prima».
+  [/\b(?:smetterà|smetteranno)\s+di\s+[\p{L}]+|\b(?:dolor[ei]|mal\s+di\s+[\p{L}]+|fastidi[oi]?|sintom[oi]|rigidit[àa]|contrattur[ae]|tension[ei]|blocc(?:o|hi)|crisi|vertigini)\s+(?:smette|smettono)\s+di\s+(?:tornare|ripresentarsi|farsi\s+sentire|esserci)\b|\bnon\s+(?:torner[àa]|torneranno|ritorner[àa]|ritorneranno|si\s+ripresenter(?:à|anno))\s+più(?![\p{L}])|\bse\s+ne\s+andr(?:à|anno)(?![\p{L}])|\b(?:il\s+)?peso\s+(?:scende|cala|diminuisce|si\s+abbassa|scenderà|calerà|diminuirà)(?![\p{L}])|\b(?:torn|ritorn)[\p{L}]*\s+(?:a\s+essere\s+)?più\s+(?:forte|in\s+forma|agile|san[oa]|efficiente|resistente)\s+(?:di|che)\s+prima\b/giu, 'esito dato per certo'],
+  // Revisione v7: «per risultati concreti»: vantare il risultato è già una promessa.
+  [/\brisultat[oi]\s+(?:concret|real|visibil|tangibil|cert|sicur|rapid|veloc|straordinar|incredibil|eccezional|stabil|misurabil)[\p{L}]*/giu, 'risultati promessi'],
   // Rev8, dal ramo fix/rev8-avvio: «Il movimento senza dolore come base…» nei
   // titoli dei Trend, «muoverti senza fastidi», «trattamento indolore»:
   // promette che non farà male o che il dolore passa. Solo accanto a un gesto,
@@ -339,7 +349,7 @@ const CLAIM_SANITARI: [RegExp, string][] = [
 ];
 
 // Rev8: le regole nuove non ripetono un pezzo già preso da un'altra.
-const SENZA_RIPETERE = new Set(['esito dato per certo', 'risultato con numero e tempo', 'nessun dolore promesso']);
+const SENZA_RIPETERE = new Set(['esito dato per certo', 'risultato con numero e tempo', 'nessun dolore promesso', 'chili o taglie promessi', 'risultati promessi']);
 
 /** Una negazione poco prima («non», «nessun», «mai») rende la frase onesta: «il dolore non sparisce da solo». */
 const NEGATO = /(?:^|[^\p{L}])(?:non|nessun[oa]?|mai|né)(?:[^\p{L}.!?\n][^.!?\n]{0,24})?$/iu;
