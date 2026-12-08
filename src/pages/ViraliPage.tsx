@@ -86,8 +86,8 @@ const ViraliPage = () => {
         <ol className="list-decimal px-9 pb-4 space-y-1.5 text-sm" style={{ color: 'var(--ink)' }}>
           <li><span className="font-semibold">Filtra per la tua professione</span>: vedi i video del tuo settore, non di tutti.</li>
           <li><span className="font-semibold">Guarda il badge «×N»</span>: ×10 vuol dire 10 volte le visualizzazioni medie di quel canale. Più è alto, più il video ha funzionato davvero: è quello da copiare, non quello col canale più grosso.</li>
-          <li><span className="font-semibold">Apri il video</span>: ti diciamo perché ha funzionato (format, hook, struttura).</li>
-          <li><span className="font-semibold">Scrivi il TUO argomento</span> nella casella e premi «Copia esatta»: prendiamo la struttura dell'originale e la applichiamo al tuo tema. «Copia vicina» cambia anche angolo e hook.</li>
+          <li><span className="font-semibold">Apri il video</span>: ti diciamo perché ha funzionato (format, gancio, struttura).</li>
+          <li><span className="font-semibold">Scrivi il TUO argomento</span> nella casella e premi «Copia esatta»: prendiamo la struttura dell'originale e la applichiamo al tuo tema. «Copia vicina» cambia anche angolo e gancio.</li>
           <li><span className="font-semibold">Il copione compare lì sotto</span>, frase per frase, con testi a schermo e indicazioni di ripresa. Resta salvato in «I miei copioni».</li>
           <li><span className="font-semibold">«Inserzioni che durano»</span>: le inserzioni di professionisti sanitari accese da settimane o mesi, senza promesse, promozioni né casi di pazienti. Se uno studio la tiene accesa così a lungo, di solito funziona: sono le inserzioni da studiare.</li>
         </ol>

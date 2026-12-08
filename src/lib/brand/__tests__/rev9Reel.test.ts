@@ -365,6 +365,7 @@ describe('v7 · 8. copione dei Video virali', () => {
     const p = leggi('src/components/virali/DuplicaPanel.tsx');
     expect(p).not.toMatch(/>\s*Hook:/);
     expect(p).not.toMatch(/stesso hook/);
+    expect(leggi('src/pages/ViraliPage.tsx')).not.toMatch(/format, hook|angolo e hook/);
   });
 
   it('regolaPersona: lo studio segue il Kit, chi guarda è «tu»', () => {
