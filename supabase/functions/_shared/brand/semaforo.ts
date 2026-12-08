@@ -1777,15 +1777,17 @@ export function temaDaConfermare(tema: string, kit: string, servizi?: unknown): 
 // nutrizionista», come se non fosse nello studio. E la copertina «L'errore di
 // rilassare la schiena bloccata» in uno studio che offre massoterapia.
 
-const PROFESSIONISTI_DELLO_STUDIO: { servizio: RegExp; chi: string; fuori: RegExp }[] = [
+const PROFESSIONISTI_DELLO_STUDIO: { servizio: RegExp; chi: string; fuori: RegExp; professione: string }[] = [
   {
     servizio: ALTRE_PROFESSIONI[0].servizio as RegExp,
     chi: 'il nutrizionista',
+    professione: 'nutrizionista',
     fuori: /\b(?:affidati|affidarti|affidarsi|rivolgiti|rivolgerti|rivolgersi|vai|andare|chiedi|consulta|consultare|senti)\s+(?:(?:a|ad|da|dal|dallo|al|allo|con|col)\s+)?(?:un[oa']?\s*|il\s+|lo\s+|la\s+|l')?(?:nutrizionist\p{L}*|dietist\p{L}*|dietolog\p{L}*|biolog\p{L}*\s+nutrizionist\p{L}*)|\b(?:serve|servirà|ci\s+vuole|è\s+compito\s+del)\s+(?:(?:il|lo|un[oa']?|del|della)\s+)?(?:nutrizionist\p{L}*|dietist\p{L}*|dietolog\p{L}*)/iu,
   },
   {
     servizio: ALTRE_PROFESSIONI[2].servizio as RegExp,
     chi: 'lo psicologo',
+    professione: 'psicologo',
     fuori: /\b(?:affidati|rivolgiti|vai|chiedi|consulta|senti)\s+(?:(?:a|ad|da|dal|dallo|al|allo|con|col)\s+)?(?:un[oa']?\s*|il\s+|lo\s+|la\s+|l')?(?:psicolog\p{L}*|psicoterapeut\p{L}*)|\b(?:serve|ci\s+vuole)\s+(?:(?:il|lo|un[oa']?)\s+)?(?:psicolog\p{L}*|psicoterapeut\p{L}*)/iu,
   },
 ];
@@ -1815,12 +1817,18 @@ export function professionistaDiFuori(testo: string, kit: string, servizi?: unkn
   return voci;
 }
 
-/** Regola per i prompt: il tema tocca un campo che lo studio ha fra i servizi (il nutrizionista è dentro). */
-export function regolaCampoDelloStudio(tema: string, kit: string, servizi?: unknown): string {
+/**
+ * Regola per i prompt: il tema tocca un campo che lo studio ha fra i servizi
+ * (il nutrizionista è dentro). Con `professione` (id del brand) la riga salta
+ * quando chi scrive è lui stesso quel professionista: il nutrizionista non
+ * rimanda a sé stesso (dal ramo dei contenuti, revisione v7).
+ */
+export function regolaCampoDelloStudio(tema: string, kit: string, servizi?: unknown, professione?: string | null): string {
   const lista = serviziDelKit(kit, servizi);
   void tema;
   const righe: string[] = [];
   for (const p of PROFESSIONISTI_DELLO_STUDIO) {
+    if (professione && professione === p.professione) continue;
     if (!p.servizio.test(lista)) continue;
     righe.push(`- ${p.chi.charAt(0).toLocaleUpperCase('it')}${p.chi.slice(1)} è nello studio (è fra i servizi del Brand Kit): quando ne parli di' «${p.chi} del nostro studio» o «dello studio», mai «affidati a un ${p.chi.replace(/^(?:il|lo)\s+/u, '')}» o «serve ${p.chi}» come se fosse fuori. L'invito porta allo studio.`);
   }
@@ -1885,8 +1893,8 @@ export function regolaAltraProfessione(tema: string, kit: string, servizi?: unkn
   if (!p) return '';
   return `=== TEMA DI UN'ALTRA PROFESSIONE (${p.campo}) ===
 - Resta sul tuo campo: parla solo di quello che il tuo lavoro può fare (movimento, postura, carichi, abitudini).
-- Niente diete, menu, calorie, dosaggi, farmaci o terapie psicologiche; niente invito a venire in studio per quel tema.
-- Di' chiaramente che per quella parte serve il professionista giusto.`;
+- Niente diete, menu, calorie, dosaggi, farmaci o terapie psicologiche; niente invito a venire in studio per quel tema, e la parola da commentare non nomina quel campo.
+- Di' chiaramente che per quella parte serve il professionista giusto. Nel Brand Kit lo studio non ce l'ha: mai «il nostro nutrizionista», «del nostro studio» o «da noi» per quel professionista.`;
 }
 
 // ── Foto: tema, misura, volto, ripetizione ──

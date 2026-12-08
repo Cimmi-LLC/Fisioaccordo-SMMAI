@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   semaforo, giaDetto, esitiInRecensione, promozioniSanitarie, haAzionePerIlPaziente, autotestSenzaCautela,
   professionistaDiFuori, serviziInCattivaLuce, regolaCampoDelloStudio, regolaUltimiContenuti, type ContenutoPrecedente,
-  storieConEsito, richiestaRiscritta, causeOpposte,
+  storieConEsito, richiestaRiscritta, causeOpposte, regolaAltraProfessione,
 } from '../semaforo';
 import { claimSanitari } from '../metodoCopy';
 import { motiviPromessa, propostaSenzaPromessa } from '../kitPulito';
@@ -104,6 +104,13 @@ describe('professionisti e servizi dello studio', () => {
   it('la regola per i prompt dice «del nostro studio»', () => {
     expect(regolaCampoDelloStudio('dieta e carico', KIT)).toMatch(/nutrizionista del nostro studio/);
     expect(regolaCampoDelloStudio('dieta e carico', 'Servizi: Fisioterapia')).toBe('');
+    // Il nutrizionista che scrive per sé non rimanda a sé stesso.
+    expect(regolaCampoDelloStudio('dieta e carico', KIT, undefined, 'nutrizionista')).toBe('');
+    expect(regolaCampoDelloStudio('dieta e carico', KIT, undefined, 'fisioterapista')).toMatch(/nutrizionista del nostro studio/);
+  });
+  it('tema di un\'altra professione senza il professionista nel Kit: mai «il nostro nutrizionista»', () => {
+    expect(regolaAltraProfessione('la dieta giusta per dimagrire', 'Servizi: Fisioterapia')).toMatch(/mai «il nostro nutrizionista»/);
+    expect(regolaAltraProfessione('la dieta giusta per dimagrire', 'Servizi: Fisioterapia')).toMatch(/^=== TEMA DI UN'ALTRA PROFESSIONE \(/);
   });
 });
 

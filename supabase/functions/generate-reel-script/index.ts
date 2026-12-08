@@ -10,7 +10,9 @@ import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts
 import {
   FRASE_CAUTELA, REGOLA_SEMAFORO, alSingolare, avvisiSemaforo, datiChiestiNonNelKit, regolaAltraProfessione, regolaData, regolaFattiStudio,
   regolaTono, regolaUltimiContenuti, temaDaConfermare, temaFuoriRegole, type ContenutoPrecedente,
+  professionistaDiFuori, regolaCampoDelloStudio,
 } from "../_shared/brand/semaforo.ts";
+import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shared/brand/serviziDelloStudio.ts";
 import {
   PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente,
   captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
@@ -216,6 +218,14 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // Tema di un'altra professione confermato: si resta sul proprio campo.
     const regolaAltra = regolaAltraProfessione(topic, testoKit, serviziKit);
     const altraProfessione = regolaAltra.length > 0;
+    // Revisione v7 (come nei post): il nutrizionista fra i servizi del Kit è
+    // «il nutrizionista del nostro studio», e un servizio del Kit non è mai
+    // l'errore da ribaltare. Il nutrizionista che scrive per sé non rimanda a
+    // sé stesso (regolaCampoDelloStudio salta con la sua professione).
+    const regolaStudio = sanitario ? regolaCampoDelloStudio(topic, testoKit, serviziKit, prof.id) : "";
+    const regolaServizi = sanitario ? regolaServiziDelloStudio(serviziKit) : "";
+    const conAltriNelloStudio = regolaStudio.length > 0;
+    const suffissoStudio = delloStudio(prof.profile.luogo, !isPlural);
 
     // Avvisi in testa: richiesta riscritta (promozione, regalo, promessa di
     // guarigione o di sedute), tema di un'altra professione, Kit senza fatti
@@ -235,6 +245,8 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
       sanitario ? REGOLA_SEMAFORO : "",
       sanitario ? REGOLE_CLINICHE : "",
       regolaAltra,
+      regolaStudio,
+      regolaServizi,
       regolaCoseDelBrand(coseDaNonDire),
       regolaTono(tonoVoce, Number(variante) || undefined),
       regolaFattiStudio(fattiStudio),
@@ -480,6 +492,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
         ultimi,
         nuovo: { titolo: p?.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta, formato: "reel" as const },
         richiesta: topic,
+        // Revisione v7: i servizi del Kit per le voci «professionista di
+        // fuori» e «servizio chiamato errore» (vanno anche nella correzione).
+        servizi: serviziKit,
         ...(completo ? { fattiStudio } : {}),
       });
     };
@@ -540,6 +555,25 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
         (esito2.correggi.length <= esito.correggi.length + 1 && !(esito2.durataFuori && !esito.durataFuori))
       );
       if (meglio) { parsed = secondo; esito = esito2; }
+    }
+
+    // Revisione v7 (come nei post): quello che dopo la correzione manda
+    // ancora fuori il professionista dello studio si porta dentro qui
+    // («Affidati a un nutrizionista» → «… al nutrizionista del nostro studio»).
+    if (conAltriNelloStudio) {
+      const fuoriStudio = professionistaDiFuori(testoScript(parsed), testoKit, serviziKit).map((v) => v.frase);
+      if (fuoriStudio.length > 0) {
+        const cambi: string[] = [];
+        const alloStudio = (t: string) => {
+          const r = frasiAlloStudio(t, fuoriStudio, suffissoStudio);
+          for (const c of r.cambi) cambi.push(`Ho corretto «${c.da}» in «${c.a}»: il professionista è fra i servizi del tuo studio.`);
+          return r.testo;
+        };
+        parsed.sezioni = sezioniDi(parsed).map((x: any) => ({ ...x, testo: alloStudio(String(x?.testo || "")), testo_a_schermo: alloStudio(String(x?.testo_a_schermo || "")) }));
+        parsed.caption_instagram = alloStudio(String(parsed.caption_instagram || ""));
+        parsed.titolo_reel = alloStudio(String(parsed.titolo_reel || ""));
+        for (const c of new Set(cambi)) avvisi.push(c);
+      }
     }
 
     const sezioni = sezioniDi(parsed);
