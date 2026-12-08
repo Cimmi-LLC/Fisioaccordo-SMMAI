@@ -2,7 +2,7 @@
 // non ripetere, titolo uguale all'etichetta, nutrizionista e servizi dello
 // studio come nei post.
 import { describe, it, expect } from 'vitest';
-import { promptBlocco, regoleDelloStudio, rifinisciStorie, titoliDeiLotti, titoloSenzaEtichetta, type ClienteStorie } from '../storiePrompt';
+import { promptBlocco, regoleDelloStudio, rifinisciStorie, titoliDeiLotti, titoloSenzaEtichetta, type ClienteStorie, type Storia } from '../storiePrompt';
 import { righeStoria } from '../storieSemaforo';
 
 const cliente: ClienteStorie = {
@@ -63,7 +63,8 @@ describe('il titolo non ripete l\'etichetta', () => {
   });
 
   it('rifinisciStorie lo corregge e lo dice; il semaforo segnala quello scritto a mano', () => {
-    const [s] = rifinisciStorie([{ type: 'sapevi_che', cardType: 'normal', headline: 'Lo sapevi che...', text: 'Il collo regge circa cinque chili di testa.' }], cliente);
+    const prima: Storia & { corretto?: string[] } = { type: 'sapevi_che', cardType: 'normal', typeLabel: 'Lo sapevi che', emoji: '', photoQuery: null, headline: 'Lo sapevi che...', text: 'Il collo regge circa cinque chili di testa.' };
+    const [s] = rifinisciStorie([prima], cliente);
     expect(s.headline).toBe('Il collo regge circa cinque chili di testa');
     expect(s.corretto?.some((x) => x.includes('ripeteva l\'etichetta'))).toBe(true);
     const righe = righeStoria({ type: 'mito_verita', cardType: 'normal', headline: 'Mito o Verità sulla cervicale', text: 'Si dice che il freddo blocchi il collo.' }, { cliente });

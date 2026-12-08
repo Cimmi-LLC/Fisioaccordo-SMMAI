@@ -10,7 +10,7 @@ import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import { resolveProfession } from '@/lib/brand/profession';
 import { avvisoDopoRisultati, avvisoTema, esempiInTema, nicchiaDelKit, testoDelKit, type KitPerIdee } from '@/lib/brand/ideeSicure';
-import { chiaveUltima, ricercaDelSito, sitoDellaRicerca } from '@/services/trendUltima';
+import { chiaveUltima, ricercaDelSito, rigaSopraIlCampo, sitoDellaRicerca, type OrigineDelTema } from '@/services/trendUltima';
 import { numeroBreve } from '@/lib/brand/virali';
 import SviluppaIdea from '@/components/SviluppaIdea';
 import { TEMPO_TREND } from '@/lib/tempiAttesa';
@@ -60,6 +60,8 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
   const [niche, setNiche] = useState('');
   const [platform, setPlatform] = useState('instagram');
   const [lastNiche, setLastNiche] = useState('');
+  // Revisione v7: da dove viene il testo del campo (Kit, ultima ricerca, scritto).
+  const [origine, setOrigine] = useState<OrigineDelTema>('scritto');
   const [lastPlatform, setLastPlatform] = useState('');
   const [avviso, setAvviso] = useState<string | null>(null);
   const [pronto, setPronto] = useState<string | null>(null);
@@ -85,6 +87,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
     }
     if (u) {
       setNiche(u.niche);
+      setOrigine('ultima');
       setPlatform(u.platform || 'instagram');
       setLastNiche(u.niche);
       setLastPlatform(u.platform || 'instagram');
@@ -97,6 +100,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       // pagina, e si salvavano come sue, le ricerche del brand di prima o
       // quelle del database, che non sa di quale brand siano (prova del 01/12/2026).
       setNiche(nicchiaDelKit(kit, settore));
+      setOrigine('kit');
       setLastNiche('');
       setLastPlatform('');
       setAvviso(null);
@@ -117,6 +121,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
           salvataNelDb.current[brandAllaRichiesta] = JSON.stringify({ niche: r.niche, platform: piattaforma, avviso: r.avviso ?? null, quando: r.quando, tolte: r.tolte || [], trends: r.trends });
         }
         setNiche(r.niche);
+        setOrigine('ultima');
         setPlatform(piattaforma);
         setLastNiche(r.niche);
         setLastPlatform(piattaforma);
@@ -172,6 +177,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
     const daCercare = fuoriMestiere ? nicchiaDelKit(kit, settore) : chiesto;
     setLastNiche(daCercare);
     setLastPlatform(platform);
+    setOrigine('ultima');
     cerca(daCercare, platform, false, chiesto);
   };
 
@@ -209,7 +215,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
               aria-describedby={avviso ? idAvviso : undefined}
               placeholder="es: cervicale e vertigini, mal di schiena, alimentazione in gravidanza…"
               value={niche}
-              onChange={e => setNiche(e.target.value)}
+              onChange={e => { setNiche(e.target.value); setOrigine('scritto'); }}
               onKeyDown={e => e.key === 'Enter' && handleSearch()}
             />
             <Select value={platform} onValueChange={setPlatform}>
@@ -224,10 +230,11 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
               {searching ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Search className="h-4 w-4" aria-hidden="true" />}
             </Button>
           </div>
-          {/* Revisione v6: «Già scritto dal tuo Brand Kit» solo quando è vero. */}
-          {niche.trim() && activeBrand && niche.trim().toLocaleLowerCase('it') === nicchiaDelKit(kit, settore).trim().toLocaleLowerCase('it') ? (
+          {/* Revisione v6: «Già scritto dal tuo Brand Kit» solo quando è vero.
+              Revisione v7: conta da dove viene il testo, non se è uguale a quello del Kit. */}
+          {activeBrand && rigaSopraIlCampo(niche, origine, lastNiche) === 'kit' ? (
             <p className="text-[11px]" style={{ color: 'var(--ink3)' }} data-testid="tema-dal-kit">Già scritto dal tuo Brand Kit: cambialo se vuoi un altro tema.</p>
-          ) : niche.trim() && lastNiche && niche.trim() === lastNiche.trim() ? (
+          ) : rigaSopraIlCampo(niche, origine, lastNiche) === 'ultima' ? (
             <p className="text-[11px]" style={{ color: 'var(--ink3)' }} data-testid="tema-ultima-ricerca">È il tema della tua ultima ricerca: cambialo se vuoi un altro tema.</p>
           ) : null}
         </div>

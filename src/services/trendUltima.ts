@@ -49,3 +49,23 @@ export async function azzeraUltimaRicercaTrend(brandId: string, userId: string, 
     console.warn('Ricerca dei trend non azzerata in database:', err);
   }
 }
+
+/** Da dove viene il testo nel campo dei Trend. */
+export type OrigineDelTema = 'kit' | 'ultima' | 'scritto';
+
+/**
+ * La riga sopra il campo: «Già scritto dal tuo Brand Kit» solo se il testo
+ * l'ha messo il Kit e nessuno l'ha toccato; «È il tema della tua ultima
+ * ricerca» se è il testo dell'ultima ricerca; niente se l'ha scritto chi usa
+ * la pagina. Revisione v7 (08/12/2026): «Sopra il campo c'è ancora "Già
+ * scritto dal tuo Brand Kit" anche quando il testo è quello dell'ultima
+ * ricerca» (l'ultima ricerca era sul tema proposto dal Kit, e il confronto col
+ * testo del Kit vinceva).
+ */
+export function rigaSopraIlCampo(testo: string, origine: OrigineDelTema, ultimaRicerca: string): 'kit' | 'ultima' | null {
+  const t = String(testo || '').trim();
+  if (!t) return null;
+  if (origine === 'kit') return 'kit';
+  const u = String(ultimaRicerca || '').trim();
+  return u && t === u ? 'ultima' : null;
+}
