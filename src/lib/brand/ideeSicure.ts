@@ -323,11 +323,37 @@ export const REGOLA_IDEE = `=== IDEE CHE UN SANITARIO PUÒ PUBBLICARE ===
 - Niente voucher, buoni regalo, pacchetti o idee regalo; niente collaborazioni con marchi, prodotti consigliati o codici sconto.
 - Niente «metodo esclusivo» o «proprietario», niente «sollievo rapido», «risultati veloci» o «rapido ed efficace».`;
 
+// Revisione v7 (08/12/2026): «Un carosello curato dal nutrizionista dello
+// studio» va bene solo se la nutrizione è nel Kit. Il professionista come
+// autore o come parte dello studio; il campo per chiedere al semaforo se lo
+// studio ce l'ha (campoDiAltraProfessione, coi servizi del Kit).
+const PROFESSIONISTI_DELLO_STUDIO: Array<[RegExp, string]> = [
+  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)\p{L}*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:biolog\p{L}*\s+)?(?:nutrizionist|dietist|dietolog)\p{L}*|\b(?:nutrizionist|dietist|dietolog)\p{L}*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:nutrizionist|dietist|dietolog)\p{L}*/iu, 'dieta'],
+  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)\p{L}*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:psicolog|psicoterapeut)\p{L}*|\b(?:psicolog|psicoterapeut)\p{L}*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:psicolog|psicoterapeut)\p{L}*/iu, 'psicologo'],
+];
+
+/**
+ * L'idea mette nello studio un professionista che nel Kit non c'è («curato
+ * dal nutrizionista dello studio» senza la nutrizione fra i servizi): il
+ * campo, o null. `kit` è il testo del Kit col mestiere; `servizi` la lista.
+ */
+export function professionistaInventato(testo: string, kit: string, servizi?: unknown): string | null {
+  const t = String(testo || '');
+  for (const [re, campo] of PROFESSIONISTI_DELLO_STUDIO) {
+    if (!re.test(t)) continue;
+    const manca = campoDiAltraProfessione(campo, String(kit || ''), servizi);
+    if (manca) return manca;
+  }
+  return null;
+}
+
 /**
  * Il motivo per cui un'idea non si propone a un professionista sanitario,
  * o null se va bene. Per chi non è sanitario non si scarta niente.
+ * `kit` e `servizi` (revisione v7): senza, il controllo sul professionista
+ * dello studio non si fa.
  */
-export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaNonDire?: unknown }): string | null {
+export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown }): string | null {
   const t = String(testo || '');
   // Note revisione v5: «Il ruolo della postura della testa in avanti» con
   // «postura» fra le cose che il brand non dice (anche «posturali», #postura).
@@ -340,11 +366,15 @@ export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaN
   if (MARCHI.test(t)) return 'promuove prodotti o marchi';
   if (METODO.test(t)) return 'presenta un metodo «esclusivo»';
   if (consigliAssoluti(t).length > 0) return 'dà un consiglio assoluto su farmaci o presidi';
+  if (opz.kit !== undefined) {
+    const campo = professionistaInventato(t, opz.kit, opz.servizi);
+    if (campo) return `mette nello studio un professionista di ${campo.replace(/\s*\(.*\)$/u, '')} che nel tuo Brand Kit non c'è`;
+  }
   return null;
 }
 
 /** Divide una lista di idee fra quelle che restano e quelle tolte, col motivo. */
-export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean; coseDaNonDire?: unknown }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
+export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
   const tenute: T[] = [];
   const tolte: Array<{ voce: T; motivo: string }> = [];
   for (const v of Array.isArray(voci) ? voci : []) {
