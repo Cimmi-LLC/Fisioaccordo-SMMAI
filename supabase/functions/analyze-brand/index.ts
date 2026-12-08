@@ -139,7 +139,12 @@ Rispondi con questo JSON esatto:
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
           generationConfig: {
-            temperature: 0.5,
+            // Revisione v7 (08/12/2026): due analisi dello stesso sito davano
+            // mission e descrizione riscritte da capo. Temperatura bassa: lo
+            // stesso sito, gli stessi testi (e src/lib/brand/analisiStabile.ts:
+            // se cambi il prompt, alza lì VERSIONE_ANALISI, così il browser non
+            // riusa le analisi fatte col prompt di prima).
+            temperature: 0.1,
             responseMimeType: "application/json",
           },
         }),

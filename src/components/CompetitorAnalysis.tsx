@@ -12,6 +12,7 @@ import { eFuoriNicchia, fuoriNicchia } from '@/lib/brand/virali';
 import { notaLetti, numeriVeri, pulisciAnalisiCompetitor, togliNonDeducibili } from '@/lib/brand/analisiCompetitor';
 import { resolveProfession } from '@/lib/brand/profession';
 import SviluppaIdea from '@/components/SviluppaIdea';
+import { TEMPO_COMPETITOR } from '@/lib/tempiAttesa';
 
 const CompetitorAnalysis: React.FC = () => {
   const { analyses, analyzing, errore, analyzeCompetitor, deleteAnalysis, updateAnalysis } = useCompetitorAnalysis();
@@ -165,7 +166,7 @@ const CompetitorAnalysis: React.FC = () => {
           )}
           {analyzing && (
             <p role="status" className="text-sm" style={{ color: 'var(--ink3)' }}>
-              Scarico e analizzo i post del competitor… può richiedere 30-60 secondi.
+              Scarico e analizzo i post del competitor… ci vogliono {TEMPO_COMPETITOR}.
             </p>
           )}
           {!analyzing && suggeriti.length > 0 && (

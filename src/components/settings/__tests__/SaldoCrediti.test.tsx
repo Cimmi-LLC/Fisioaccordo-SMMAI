@@ -16,9 +16,9 @@ describe('Crediti in cima alle Impostazioni (revisione v5)', () => {
   it('dice che il saldo arriverà, senza inventare un numero, e mostra il costo per tipo (brand del pilota)', () => {
     const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} />);
     expect(html).toContain('Saldo crediti: arriverà con il conteggio dei crediti');
-    expect(html).toContain('Un post con un&#x27;immagine: <strong>1 immagine × 0,10 € = 0,10 €</strong>');
-    expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 €</strong>');
-    expect(html).toContain('5 storie con immagine: <strong>5 immagini × 0,10 € = 0,50 €</strong>');
+    expect(html).toContain('Un post con un&#x27;immagine: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
+    expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 € (6 crediti)</strong>');
+    expect(html).toContain('5 storie con immagine: <strong>5 immagini × 0,10 € = 0,50 € (5 crediti)</strong>');
   });
 
   it('usa il motore dello studio attivo', () => {
@@ -37,7 +37,7 @@ describe('una fonte sola per i costi (revisione dei revisori, 03/12/2026)', () =
     expect(html).toContain('Un carosello da 6 slide: <strong>gratis, perché le slide le disegna lo strumento con le foto dello studio, senza immagini generate</strong>');
     expect(html).toContain('Un post con un&#x27;immagine: <strong>gratis, perché');
     // Le storie generano le loro immagini per tutti.
-    expect(html).toContain('5 storie con immagine: <strong>5 immagini × 0,10 € = 0,50 €</strong>');
+    expect(html).toContain('5 storie con immagine: <strong>5 immagini × 0,10 € = 0,50 € (5 crediti)</strong>');
     // La pagina Post, con lo stesso brand, dice la stessa cosa.
     expect(fraseCostoPost(costoStimato(normale.image_model, immaginiAPagamento(normale, immaginiDeiPost(1, 6)))))
       .toBe('Costo stimato: gratis, perché le slide le disegna lo strumento con le foto dello studio, senza immagini generate.');
@@ -57,7 +57,7 @@ describe('saldo vero (revisione v7)', () => {
     expect(html).toContain('Questo mese hai usato 13 crediti su un tetto di 50: te ne restano 37 crediti.');
     expect(html).not.toContain('arriverà con il conteggio');
     // Il listino resta.
-    expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 €</strong>');
+    expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 € (6 crediti)</strong>');
   });
 
   it('senza tetto: «Speso questo mese: X crediti»', () => {
@@ -78,5 +78,33 @@ describe('saldo vero (revisione v7)', () => {
       expect(html).toContain('Saldo crediti: arriverà con il conteggio dei crediti');
       expect(html).toContain('Oggi lo strumento non tiene ancora il conto dei crediti usati');
     }
+  });
+});
+
+describe('i costi scritti in un modo solo (revisione v7, 08/12/2026)', () => {
+  it('euro e crediti insieme in ogni riga, «1 credito = 0,10 €» col simbolo', () => {
+    const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} />);
+    expect(html).toContain('1 credito = 0,10 €');
+    expect(html).not.toContain('0,10 euro');
+    for (const riga of html.match(/<strong>[^<]*<\/strong>/g) || []) expect(riga).toMatch(/€ \(\d+ credit[oi]\)|gratis/);
+  });
+
+  it('con le foto di repertorio le storie sono gratis per il motivo giusto', () => {
+    const html = renderToStaticMarkup(<SaldoCreditiVista brand={{ image_model: 'stock', genome: { layout: 'brand_pieno' } }} />);
+    expect(html).toContain('5 storie con immagine: <strong>gratis, perché le foto di repertorio non usano crediti</strong>');
+    expect(html).not.toMatch(/5 storie con immagine: <strong>gratis, perché le slide/);
+  });
+});
+
+describe('Generatore di immagini: lo stesso modo di scrivere i costi (revisione v7)', () => {
+  it('voci del motore «0,10 € a immagine (1 credito)» e «1 credito = 0,10 €» col simbolo', async () => {
+    brandAttivo.valore = { image_model: 'nano-2', genome: { layout: 'brand_pieno' } };
+    const { default: ImageModelCard } = await import('../ImageModelCard');
+    const html = renderToStaticMarkup(<ImageModelCard />);
+    expect(html).toContain('0,10 € a immagine (1 credito)');
+    expect(html).toContain('0,30 € a immagine (3 crediti)');
+    expect(html).toContain('1 credito = 0,10 €.');
+    expect(html).not.toContain('euro');
+    expect(html).not.toContain('credito ·');
   });
 });

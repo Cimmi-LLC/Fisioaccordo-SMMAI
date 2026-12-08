@@ -9,13 +9,14 @@ import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
 import { fuocoSalvato, preparaRiconoscitore, trovaFuoco } from "@/lib/volto";
 import { messaggioErrore } from "@/lib/errors";
 import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, RIGA_CURSORE, STORIE_CURSORE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, conNumero, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, fraseStorieArrivate, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nRecensioni, nStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi, unaRecensionePerStoria } from "@/lib/storie";
-import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, rifinisciStorie, testoDelKit } from "@/lib/storiePrompt";
+import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, rifinisciStorie, testoDelKit, titoliDeiLotti } from "@/lib/storiePrompt";
 import { invocaConTempo } from "@/lib/storieChiamate";
 import { caricaArchivioBrand, caricaFotoDelBrand, contaFotoDelBrand, salvaFuocoFoto } from "@/lib/storieCarica";
 import { avvisoGalleriaVuota, conFotoDiPartenza, fonteConVolto, vociPersoneInFoto } from "@/lib/storieGalleria";
 import { SFONDO_COME_I_POST, anteprimaComeIPost, disegnaSfondoComeIPost } from "@/lib/storieComeIPost";
 import { nomeLayout } from "@/lib/layoutDelBrand";
 import { unisciUltimi } from "@/lib/storieUltimi";
+import { caricaLogoStorie, misureLogo } from "@/lib/storieLogo";
 import { esitoLettoValido, righeDelLotto, righeRecensione, storiaDaTesto, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
 import { SemaforoPannello, useControlloSemaforo } from "@/components/semaforo/Semaforo";
 import CostoStimato from "@/components/settings/CostoStimato";
@@ -486,9 +487,11 @@ async function renderJpeg(story, client, photoImg, opz={}){
     disegnaSfondo(ctx,W,H,colors,client.defaultBg);
   }
 
+  // Revisione v7: il logo del Kit in alto (senza template: il template ha il suo).
+  const logo=client.templateDataUrl?null:await caricaLogoStorie(client.logoUrl);
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
-  const { elementi }=impaginaStoria({...story,typeLabel:etichettaTipo(story)},{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura,adesivoQuiz:opz.adesivoQuiz||"guida",accento:stile?.accento,fontTitolo:stile?.fontTitolo||null});
-  dipingi(ctx,elementi,photoImg,{fuoco:opz.fuoco||null});
+  const { elementi }=impaginaStoria({...story,typeLabel:etichettaTipo(story)},{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura,adesivoQuiz:opz.adesivoQuiz||"guida",accento:stile?.accento,fontTitolo:stile?.fontTitolo||null,logo:misureLogo(logo)});
+  dipingi(ctx,elementi,photoImg,{fuoco:opz.fuoco||null,logo});
   return cv.toDataURL("image/jpeg",0.93);
 }
 
@@ -521,9 +524,10 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn
     disegnaSfondo(ctx,W,H,colors,client.defaultBg);
   }
 
+  const logo=client.templateDataUrl?null:await caricaLogoStorie(client.logoUrl);
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
   const { elementi }=impaginaRecensioni(pulisciRecensioni(reviewList).map(r=>({...r,name:nomeInGrafica(r.name,soloIn,soloIniziali)})),{
-    W,H,conTemplate:!!client.templateDataUrl,font:fn,misura,
+    W,H,conTemplate:!!client.templateDataUrl,font:fn,misura,logo:misureLogo(logo),
     titolo:titoloRecensioni(client.kit?.persona_scrittura),
     colori:{
       titolo: colorOverrides.titleColor || (bgLight ? darkCol : lightCol),
@@ -535,7 +539,7 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn
       pillolaTitolo: bgLight ? "rgba(255,255,255,0.88)" : "rgba(0,0,0,0.65)",
     },
   });
-  dipingi(ctx,elementi);
+  dipingi(ctx,elementi,null,{logo});
   return cv.toDataURL("image/jpeg",0.93);
 }
 
@@ -558,7 +562,7 @@ async function generateStories(client,qty,activeTypes,tema,avanzamento,extra={})
   const vi=client.viBase64&&client.viMime==="application/pdf"?{type:"document",source:{type:"base64",media_type:"application/pdf",data:client.viBase64}}:null;
   const esito=await generaABlocchi(qty,async(n,k,tot)=>{
     const miei=compiti.slice(inizi[k],inizi[k]+n);
-    const prompt=promptBlocco({cliente:client,compiti:miei,tema,blocco:k,totaleBlocchi:tot,oggi:new Date(),lotto:{compiti,inizio:inizi[k]},ultimi:extra.ultimi||[],richiestaRiscritta:extra.richiesta||null,regolaTema:extra.regolaTema||""});
+    const prompt=promptBlocco({cliente:client,compiti:miei,tema,blocco:k,totaleBlocchi:tot,oggi:new Date(),lotto:{compiti,inizio:inizi[k]},ultimi:extra.ultimi||[],richiestaRiscritta:extra.richiesta||null,regolaTema:extra.regolaTema||"",titoliUsati:extra.titoliUsati||[]});
     const content=vi?[vi,{type:"text",text:prompt}]:[{type:"text",text:prompt}];
     // Risposta in JSON puro, un tetto al «ragionamento» del modello, e il
     // server si ferma prima che scada il tempo di chi aspetta qui.
@@ -1057,7 +1061,10 @@ export default function StoriesApp({ client: clientProp }){
     if(withPhotos)preparaRiconoscitore();
     try{
       const ultimi=soloMancanti?lotto.ultimi:await ultimiPer();
-      const r=await generateStories(genClient,quante,tipiLotto,argomento,(pronti,totale)=>setAvanzamento({pronti,totale,quante}),{ultimi,richiesta:avviso,regolaTema});
+      // Revisione v7: i titoli dei lotti precedenti, da non riusare (i lotti
+      // si ripetevano da una settimana all'altra).
+      const titoliUsati=titoliDeiLotti(lottiStorie);
+      const r=await generateStories(genClient,quante,tipiLotto,argomento,(pronti,totale)=>setAvanzamento({pronti,totale,quante}),{ultimi,richiesta:avviso,regolaTema,titoliUsati});
       if(!r.storie.length)throw (r.errori[0]||new Error("Nessuna storia"));
       await etichettaFoto();
       const lista=soloMancanti?rifinisciLotto([...stories,...r.storie]):r.storie;
@@ -1086,7 +1093,7 @@ export default function StoriesApp({ client: clientProp }){
     const compitiLotto=contenuti.map(({x})=>({tipo:x.cardType==="quiz_domanda"?"quiz":(x.type||"curiosita"),spunto:x.headline?"già scritta: «"+x.headline+"»":undefined}));
     const inizio=Math.max(0,contenuti.findIndex(({i})=>i===da));
     try{
-      const prompt=promptBlocco({cliente:genClient,compiti:[{tipo}],tema:lotto.tema,oggi:new Date(),lotto:{compiti:compitiLotto,inizio},ultimi:lotto.ultimi,richiestaRiscritta:lotto.avviso,regolaTema:lotto.regolaTema,extra:"Scrivi una storia diversa da questa: «"+(stories[da]?.headline||"")+"»."});
+      const prompt=promptBlocco({cliente:genClient,compiti:[{tipo}],tema:lotto.tema,oggi:new Date(),lotto:{compiti:compitiLotto,inizio},ultimi:lotto.ultimi,richiestaRiscritta:lotto.avviso,regolaTema:lotto.regolaTema,titoliUsati:titoliDeiLotti(lottiStorie),extra:"Scrivi una storia diversa da questa: «"+(stories[da]?.headline||"")+"»."});
       const r=await chiamaStorie([{role:"user",content:prompt}],{max:2048,json:true,pensiero:512,tempoMs:60_000,tempoServerS:50});
       const nuove=rifinisciStorie(normalizzaBlocco(leggiArrayStorie(r.testo),[tipo]).slice(0,quanti),genClient,{tipi:lotto.tipi.length?lotto.tipi:[tipo]});
       if(nuove.length<quanti)throw new Error("La risposta è arrivata incompleta");

@@ -15,11 +15,14 @@ import {
   giaDetto, regolaUltimiContenuti, REGOLA_SEMAFORO, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
   farmaciSenzaMedico, formuleDaVenditore, esempioToCopiato, fattiNonNelKit, giorniSbagliati, regolaAltraProfessione,
   linguaggioCheAllarma, storieConEsito, datiNelTesto, fattiSulloStudio,
+  regolaCampoDelloStudio, professionistaDiFuori, serviziInCattivaLuce,
 } from "../_shared/brand/semaforo.ts";
+import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shared/brand/serviziDelloStudio.ts";
 import {
   eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
   REGOLA_AFFERMAZIONI, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
   regolaFarmaci, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, minacceDaPrenotazione,
+  parolaCoerente,
 } from "../_shared/brand/postCaroselli.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
 import { messaggioLimite } from "../_shared/messaggiAccesso.ts";
@@ -366,6 +369,16 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
     const regolaTemaAltrui = metodo.sanitario ? regolaAltraProfessione(tema, kitTesto, brandData?.servizi) : "";
     // Farmaci e presidi (revisione v5, bloccante): frase fissa, niente confronto.
     const regolaFarmaciTema = regolaFarmaci(tema, topic, angolo);
+    // Revisione v7 (08/12/2026): il nutrizionista fra i servizi del Kit è
+    // «il nutrizionista del nostro studio», mai «affidati a un nutrizionista»;
+    // un servizio del Kit non è mai l'errore da ribaltare («L'errore di
+    // rilassare la schiena bloccata» in uno studio con la massoterapia).
+    const serviziKit = Array.isArray(brandData?.servizi) ? brandData.servizi : [];
+    // Il nutrizionista (o lo psicologo) che scrive per sé non rimanda a sé stesso.
+    const conAltriNelloStudio = !!brandData && !fornitore && prof.id !== "nutrizionista" && prof.id !== "psicologo";
+    const regolaStudio = conAltriNelloStudio ? regolaCampoDelloStudio(tema, kitTesto, serviziKit) : "";
+    const regolaServizi = brandData && !fornitore ? regolaServiziDelloStudio(serviziKit) : "";
+    const suffissoStudio = delloStudio(P.luogo, personaIo);
 
     const isSinglePost = postType === "post-singolo" || postType === "reel";
     // L'avviso non segue un format del metodo: ha il suo schema.
@@ -376,7 +389,7 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
     // «Commenta SPALLA» su un carosello sul collo, preso dall'esempio del
     // prompt; con 1 post la CTA del Kit, con 4 la parola chiave).
     const parola = parolaChiaveSicura([tema, topic], paroleEvitare);
-    const ctaFinale = ctaDecisa({ parola, persona, avviso, ctaKit: cta });
+    let ctaFinale = ctaDecisa({ parola, persona, avviso, ctaKit: cta });
     const regolaCta = `=== CTA (già decisa: usala così) ===
 - Pulsante della slide finale: «${ctaFinale.bottone}».
 - Chiusura della caption: «${ctaFinale.frase}»
@@ -403,7 +416,7 @@ ${regolaData(oggi)}
 ${brandData ? regolaFattiStudio(brandData.fatti_studio) : ""}
 
 ${regolaUltimiContenuti(ultimi)}
-${regolaTemaAltrui ? `\n${regolaTemaAltrui}\n` : ""}${metodo.sanitario && regolaFarmaciTema ? `\n${regolaFarmaciTema}\n` : ""}
+${regolaTemaAltrui ? `\n${regolaTemaAltrui}\n` : ""}${metodo.sanitario && regolaFarmaciTema ? `\n${regolaFarmaciTema}\n` : ""}${regolaStudio ? `\n${regolaStudio}\n` : ""}${regolaServizi ? `\n${regolaServizi}\n` : ""}
 ${sceltaFormato}
 
 ${regolaCta}
@@ -570,6 +583,13 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       if (personaIo && !fornitore) {
         for (const f of pluraleConIo(t).slice(0, 4)) out.push(`persona sbagliata: chi pubblica parla in prima persona singolare, qui c'è il plurale («${f}»). Riscrivi con io, mio, verbi al singolare.`);
       }
+      // Revisione v7: professionista dello studio mandato fuori, servizio del
+      // Kit chiamato errore.
+      if (brandData && !fornitore) {
+        for (const v of [...(conAltriNelloStudio ? professionistaDiFuori(t, kitTesto, serviziKit) : []), ...serviziInCattivaLuce(t, kitTesto, serviziKit)]) {
+          out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
+        }
+      }
       for (const v of giaDetto(nuovoDi(c), ultimi)) out.push(`già detto: ${v.perche} ${v.proposta || "Cambia il tipo di apertura."}`);
       const copertina = c?.slides?.[0]?.hook || c?.slides?.[0]?.titolo;
       if (copertinaTroppoLunga(copertina)) out.push(`copertina troppo lunga («${copertina}»): massimo ${COPERTINA_MAX_CARATTERI} caratteri, se no il testo copre la foto.`);
@@ -639,6 +659,15 @@ Riscrivi il JSON completo, stessa struttura.`;
       parsed = suOgniTesto(parsed, alSingolare);
       correzioni.push(...correzioniPersona(prima, parsed));
     }
+    // Revisione v7: la parola della CTA si ricontrolla sul contenuto finito
+    // («Commenta DIETA» su post che parlavano di carico).
+    if (!avviso) {
+      const parolaFinale = parolaCoerente(parola, parsed, paroleEvitare);
+      if (parolaFinale !== parola) {
+        ctaFinale = ctaDecisa({ parola: parolaFinale, persona, avviso, ctaKit: cta });
+        correzioni.push(`CTA cambiata da «Commenta ${parola}» a «${ctaFinale.bottone}»: il contenuto finito parla d'altro.`);
+      }
+    }
     // Una sola CTA, la stessa nella slide finale e nella caption.
     parsed = unaSolaCta(parsed, ctaFinale, !avviso);
 
@@ -650,6 +679,25 @@ Riscrivi il JSON completo, stessa struttura.`;
     const rifinito = rifinisci(parsed, { sanitario: metodo.sanitario, avviso, tema, oggi });
     parsed = rifinito.copia;
     correzioni.push(...rifinito.correzioni.filter((x) => !correzioni.includes(x)));
+
+    // Revisione v7: quello che dopo la riscrittura manda ancora fuori il
+    // professionista dello studio si porta dentro qui («Affidati a un
+    // nutrizionista» → «Affidati al nutrizionista del nostro studio»).
+    if (conAltriNelloStudio) {
+      const fuori = professionistaDiFuori(testoDi(parsed), kitTesto, serviziKit).map((v) => v.frase);
+      if (fuori.length > 0) {
+        const fatti: Array<{ da: string; a: string }> = [];
+        parsed = suOgniTesto(parsed, (t: string) => {
+          const r = frasiAlloStudio(t, fuori, suffissoStudio);
+          fatti.push(...r.cambi);
+          return r.testo;
+        });
+        for (const x of fatti) {
+          const frase = `Ho corretto «${x.da}» in «${x.a}»: il professionista è fra i servizi del tuo studio.`;
+          if (!correzioni.includes(frase)) correzioni.push(frase);
+        }
+      }
+    }
 
     // Hashtag dallo stesso filtro dei testi: «postura» fra le cose da non dire
     // rientrava come #postura (note revisione v4).
