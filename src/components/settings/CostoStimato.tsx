@@ -7,7 +7,7 @@ import React from 'react';
 import { Coins } from 'lucide-react';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useSaldoCrediti } from '@/hooks/useSaldoCrediti';
-import { costoStimato } from '@/lib/costiImmagini';
+import { costoStimato, testoCosto } from '@/lib/costiImmagini';
 import { avvisoSaldo } from '@/lib/crediti';
 
 interface Props {
@@ -27,7 +27,7 @@ const CostoStimato: React.FC<Props> = ({ immagini, className, almassimo }) => {
     <>
       <span className={`inline-flex items-center gap-1 text-[11px] ${className || ''}`} style={{ color: 'var(--ink3)' }}>
         <Coins className="h-3 w-3" aria-hidden="true" />
-        Costo stimato: {costo.testo}
+        Costo stimato: {testoCosto(costo)}
       </span>
       {avviso && (
         <span

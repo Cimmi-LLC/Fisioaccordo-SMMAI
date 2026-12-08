@@ -56,6 +56,27 @@ export function testoCrediti(c: Pick<CostoStimato, 'crediti'>): string {
 }
 
 /**
+ * Il costo scritto in un modo solo, dappertutto (revisione v7, 08/12/2026:
+ * «In Impostazioni i costi sono ancora scritti in due modi»): euro e crediti
+ * insieme, «6 immagini × 0,10 € = 0,60 € (6 crediti)», oppure «gratis».
+ */
+export function testoCosto(c: Pick<CostoStimato, 'crediti' | 'testo'>): string {
+  return c.crediti > 0 ? `${c.testo} (${testoCrediti(c)})` : 'gratis';
+}
+
+/** Il prezzo di un motore, come nelle voci del Generatore di immagini: «0,30 € a immagine (3 crediti)» o «Gratis». */
+export function prezzoDelMotore(motore: unknown): string {
+  const crediti = motoreValido(motore) ? CREDITI_PER_IMMAGINE[motore] : CREDITI_PER_IMMAGINE[MOTORE_PREDEFINITO];
+  return crediti > 0 ? `${inEuro(crediti * EURO_PER_CREDITO)} a immagine (${testoCrediti({ crediti })})` : 'Gratis';
+}
+
+/** «1 credito = 0,10 €», sempre col simbolo dell'euro. */
+export const CREDITO_IN_EURO = `1 credito = ${inEuro(EURO_PER_CREDITO)}`;
+
+/** Perché le foto di repertorio non costano. */
+export const PERCHE_GRATIS_REPERTORIO = 'le foto di repertorio non usano crediti';
+
+/**
  * Revisione v4: «costo in crediti prima di generare». Il costo si calcola; il
  * saldo dei crediti nei dati non c'è ancora, e la pagina lo dice invece di
  * inventarlo.
@@ -91,7 +112,7 @@ export const PERCHE_GRATIS = 'le slide le disegna lo strumento con le foto dello
  */
 export function fraseCostoPost(costo: Pick<CostoStimato, 'crediti' | 'testo'>, fraseSaldo?: string | null): string {
   return costo.crediti > 0
-    ? `Costo stimato: ${costo.testo} (${testoCrediti(costo)}). ${fraseSaldo || SALDO_NON_DISPONIBILE}`
+    ? `Costo stimato: ${testoCosto(costo)}. ${fraseSaldo || SALDO_NON_DISPONIBILE}`
     : `Costo stimato: gratis, perché ${PERCHE_GRATIS}.`;
 }
 
@@ -116,6 +137,10 @@ export function costiPerImpostazioni(brand: BrandCosto): Array<{ cosa: string; t
   return GENERAZIONI_CON_COSTO.map((g) => {
     const immagini = g.slide ? immaginiAPagamento(brand, g.immagini) : g.immagini;
     const costo = costoStimato(brand?.image_model, immagini);
-    return { cosa: g.cosa, testo: costo.crediti > 0 ? costo.testo : `gratis, perché ${PERCHE_GRATIS}` };
+    // Revisione v7: euro e crediti insieme, come sotto «Genera»; e il motivo
+    // giusto del «gratis» (con le foto di repertorio le storie dicevano «le
+    // slide le disegna lo strumento»).
+    if (costo.crediti > 0) return { cosa: g.cosa, testo: testoCosto(costo) };
+    return { cosa: g.cosa, testo: `gratis, perché ${immagini > 0 ? PERCHE_GRATIS_REPERTORIO : PERCHE_GRATIS}` };
   });
 }

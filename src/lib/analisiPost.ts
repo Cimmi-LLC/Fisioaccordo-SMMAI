@@ -7,6 +7,8 @@
 // reel da 35 MB uscito dal telefono rifiutato («Max 20 MB») e l'errore tecnico
 // in inglese sul file finto, che spariva dopo pochi secondi.
 
+import { VOCI_DEL_PUNTEGGIO, puntiDellaVoce } from '@/lib/brand/criteriPunteggio';
+
 /** Limite del file che si carica (il bucket ne tiene 25: margine per l'involucro). */
 export const MAX_VIDEO_MB = 20;
 export const MAX_VIDEO_BYTES = MAX_VIDEO_MB * 1024 * 1024;
@@ -169,15 +171,14 @@ export interface VocePunteggio {
   motivo: string;
 }
 
-/** Le voci del punteggio: la somma dei massimi fa 100. Uguali nel prompt della funzione. */
-export const VOCI_PUNTEGGIO: { chiave: string; voce: string; max: number; misura: string }[] = [
-  { chiave: 'gancio', voce: 'Gancio', max: 25, misura: 'se i primi 3 secondi fermano lo scorrimento (parole, immagine, testo a schermo)' },
-  { chiave: 'chiarezza', voce: 'Chiarezza del messaggio', max: 20, misura: 'se si capisce subito di cosa parla e cosa ci guadagna chi guarda' },
-  { chiave: 'ritmo', voce: 'Ritmo e montaggio', max: 20, misura: 'tagli, cambi di inquadratura, pause: se tiene l\'attenzione fino alla fine' },
-  { chiave: 'testi_audio', voce: 'Testi a schermo e audio', max: 15, misura: 'se si segue anche senza audio e se voce e musica si sentono bene' },
-  { chiave: 'chiusura', voce: 'Chiusura', max: 10, misura: 'se alla fine dice una cosa sola da fare (commentare, salvare, scrivere)' },
-  { chiave: 'credibilita', voce: 'Credibilità', max: 10, misura: 'se chi parla è credibile: esempi concreti, niente promesse esagerate' },
-];
+/**
+ * Le voci del punteggio: la somma dei massimi fa 100. Le stesse del prompt
+ * della funzione, con i criteri fissi per livello (revisione v7,
+ * src/lib/brand/criteriPunteggio.ts).
+ */
+export const VOCI_PUNTEGGIO: { chiave: string; voce: string; max: number; misura: string }[] = VOCI_DEL_PUNTEGGIO.map(
+  ({ chiave, voce, max, misura }) => ({ chiave, voce, max, misura }),
+);
 
 export const COSA_MISURA = 'Misura quanto il reel è costruito per farsi guardare fino in fondo e far fare un\'azione: gancio, chiarezza, ritmo, testi e audio, chiusura, credibilità.';
 
@@ -206,7 +207,9 @@ export function spiegazionePunteggio(risultato: unknown): { voci: VocePunteggio[
       return k === piana(def.chiave) || k === piana(def.voce) || k.startsWith(piana(def.voce).split(' ')[0]);
     });
     if (!g) continue;
-    const p = numero(g.punti);
+    // Revisione v7: i punti dal livello (A-D), se c'è; altrimenti il numero.
+    const criteri = VOCI_DEL_PUNTEGGIO.find((v) => v.chiave === def.chiave);
+    const p = criteri ? puntiDellaVoce(criteri, g as { livello?: unknown; punti?: unknown }) : numero(g.punti);
     if (p === null) continue;
     voci.push({
       voce: def.voce,

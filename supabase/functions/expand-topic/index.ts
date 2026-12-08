@@ -3,6 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveProfession, professionPromptBlock, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { FORMATI, REGOLA_CLAIM, formatoPerId, pubblicoDelBrand, regolaCoseDelBrand, senzaClaim, type Pubblico } from "../_shared/brand/metodoCopy.ts";
+import { regolaCampoDelloStudio } from "../_shared/brand/semaforo.ts";
+import { regolaServiziDelloStudio } from "../_shared/brand/serviziDelloStudio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -43,6 +45,8 @@ serve(async (req) => {
     // scelta nel brand kit, altrimenti rilevata dal brand e dal topic.
     let brandHint = "";
     let coseDelBrand = "";
+    // Revisione v7 (08/12/2026): professionisti e servizi dello studio.
+    let regoleStudio = "";
     let prof: ResolvedProfession = resolveProfession(null, topic);
     let pubblico: Pubblico = "B2C";
     const authHeader = req.headers.get("authorization");
@@ -72,6 +76,10 @@ serve(async (req) => {
               ? senzaClaim(brand.vantaggi_competitivi).tenute
               : (brand.vantaggi_competitivi || []).filter(Boolean);
             coseDelBrand = regolaCoseDelBrand(brand.parole_da_evitare);
+            if (pubblico === "B2C" && prof.id !== "altro" && prof.id !== "nutrizionista" && prof.id !== "psicologo") {
+              const servizi = Array.isArray(brand.servizi) ? brand.servizi : [];
+              regoleStudio = [regolaCampoDelloStudio(topic, prof.label, servizi), regolaServiziDelloStudio(servizi)].filter(Boolean).join("\n\n");
+            }
             brandHint = `
 CONTESTO BRAND
 - Chi pubblica: ${brand.nome_business || prof.label} (${prof.label})
@@ -104,7 +112,7 @@ REGOLE
 - Il lettore è ${lettore}.
 - Mai prove, numeri, casi o studi inventati: solo quelli del contesto brand.${pubblico === "B2C" && prof.id !== "altro" ? "\n- Nessuna idea deve far capire che si può fare a meno del professionista o dello studio." : ""}
 - Mai «sbloccare». Niente «sapevi che», «la verità su», «non sottovalutare», «X cose che non sai».
-${prof.id !== "altro" ? "\n" + REGOLA_CLAIM + "\n" : ""}${coseDelBrand ? "\n" + coseDelBrand + "\n" : ""}
+${prof.id !== "altro" ? "\n" + REGOLA_CLAIM + "\n" : ""}${coseDelBrand ? "\n" + coseDelBrand + "\n" : ""}${regoleStudio ? "\n" + regoleStudio + "\n" : ""}
 FORMAT DISPONIBILI (id: punto di partenza)
 ${FORMATI.map((f) => `- ${f.id}: ${f.partenza}`).join("\n")}
 

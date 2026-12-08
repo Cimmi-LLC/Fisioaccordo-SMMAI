@@ -62,6 +62,10 @@ export function caroselloDaRisposta(raw: any, titoloRiserva: string): CarouselDa
     hashtag_suggeriti: raw?.hashtag_suggeriti || [],
     da_rivedere: Array.isArray(raw?.da_rivedere) ? raw.da_rivedere.filter((x: unknown) => typeof x === 'string') : [],
     correzioni: Array.isArray(raw?.correzioni) ? raw.correzioni.filter((x: unknown) => typeof x === 'string' && x.trim()) : [],
+    // Revisione v7: la tesi serve a «Già detto» (stesso tema e stessa tesi di un carosello di qualche giorno prima).
+    brief: raw?.brief && typeof raw.brief === 'object'
+      ? { contrarian_take: typeof raw.brief.contrarian_take === 'string' ? raw.brief.contrarian_take : null, formato: typeof raw.brief.formato === 'string' ? raw.brief.formato : null }
+      : null,
   };
 }
 

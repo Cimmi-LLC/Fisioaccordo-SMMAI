@@ -5,6 +5,7 @@ import { Copy, RefreshCw, Loader2, Hash, Clock, Film } from 'lucide-react';
 import type { RigaSemaforo } from '@/lib/brand/semaforo';
 import type { ReelScript } from '@/types/reel';
 import { SECTION_COLORS } from '@/types/reel';
+import { TEMPO_COPIONE_REEL } from '@/lib/tempiAttesa';
 
 interface ReelScriptPreviewProps {
   script: ReelScript | null;
@@ -42,7 +43,7 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
           <div className="py-12 text-center">
             <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4" style={{ color: 'var(--viola)' }} />
             <p className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>
-              Sto scrivendo il tuo script... (da 30 secondi a un minuto e mezzo)
+              Sto scrivendo il tuo script... ({TEMPO_COPIONE_REEL})
             </p>
             <p className="text-[11px] mt-1" style={{ color: 'var(--ink3)' }}>
               Ci vorrà qualche secondo

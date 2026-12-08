@@ -1,0 +1,96 @@
+// Il logo preso dal sito dello studio, copiato come immagine (revisione v7,
+// 08/12/2026).
+//
+// Note v7: «Prima della sostituzione su tutte le slide c'era ancora il logo
+// dello studio collegato prima, che nel Kit era un collegamento a un file su
+// un sito esterno. […] Sulle storie il logo non esce.» Le slide si disegnano
+// sul server, che scarica il logo da qualunque sito; le storie si disegnano
+// nel browser, che da un altro sito può disegnare un'immagine sulla tela solo
+// se quel sito lo permette (CORS), e quasi nessun sito di studio lo fa. In più
+// le storie non disegnavano il logo per niente.
+//
+// Qui: quale logo va copiato (logoEsterno), il tipo dell'immagine dai primi
+// byte e il data URL da salvare nel Kit (scrape-website lo manda insieme al
+// link, e fa da tramite per i loghi esterni già salvati).
+//
+// Modulo puro. Lo specchio in supabase/functions/_shared/brand/logoDaSito.ts
+// è identico (src/lib/brand/__tests__/mirrorSync.test.ts).
+
+/** Un logo più pesante di così non si copia (resta il link). */
+export const LOGO_MAX_BYTE = 1_500_000;
+
+/**
+ * Vero se il logo è un link a un altro sito: da copiare prima di disegnarlo
+ * nel browser. Falso per i data URL, per lo storage di Supabase (che permette
+ * il disegno) e per i link relativi della pagina stessa.
+ */
+export function logoEsterno(url: unknown): boolean {
+  const u = String(url ?? '').trim();
+  if (!/^https?:\/\//i.test(u)) return false;
+  try {
+    const host = new URL(u).hostname.toLowerCase();
+    return !/(?:^|\.)supabase\.co$/.test(host) && !/(?:^|\.)supabase\.in$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Vero se il link porta a un sito pubblico: http o https, niente indirizzi
+ * della rete interna. Il server scarica solo questi (scrape-website).
+ */
+export function linkPubblico(url: unknown): boolean {
+  let u: URL;
+  try {
+    u = new URL(String(url ?? '').trim());
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  if (u.username || u.password) return false;
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
+  if (/^(?:0|10|127)\./.test(h) || /^169\.254\./.test(h) || /^192\.168\./.test(h) || /^172\.(?:1[6-9]|2\d|3[01])\./.test(h)) return false;
+  if (/^\d+$/.test(h)) return false;
+  if (h.includes(':')) return false; // IPv6: i siti degli studi hanno un nome
+  return true;
+}
+
+/** Il tipo dell'immagine dai primi byte (PNG, JPEG, GIF, WebP, SVG), o null. */
+export function tipoImmagine(b: Uint8Array | null | undefined): string | null {
+  if (!b || b.length < 4) return null;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif';
+  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46
+    && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  // SVG: testo che comincia (dopo spazi, BOM o dichiarazione XML) con <svg.
+  const inizio = new TextDecoder().decode(b.subarray(0, Math.min(b.length, 512))).replace(/^﻿/, '').trimStart();
+  if (/^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(inizio)) return 'image/svg+xml';
+  return null;
+}
+
+function base64(b: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Il logo come data URL, se i byte sono un'immagine e non pesa troppo; altrimenti null. */
+export function logoComeDataUrl(b: Uint8Array | null | undefined): string | null {
+  if (!b || b.length === 0 || b.length > LOGO_MAX_BYTE) return null;
+  const tipo = tipoImmagine(b);
+  return tipo ? `data:${tipo};base64,${base64(b)}` : null;
+}
+
+/**
+ * Il logo da proporre per il Kit: la copia (data URL) se c'è ed è quella del
+ * logo scelto, altrimenti il link scelto.
+ */
+export function logoDaProporre(scelto: unknown, letto: { logoUrl?: unknown; logoDataUrl?: unknown } | null | undefined): string {
+  const link = String(scelto ?? '').trim();
+  const copia = String(letto?.logoDataUrl ?? '');
+  const linkLetto = String(letto?.logoUrl ?? '').trim();
+  if (/^data:image\//.test(copia) && (!link || link === linkLetto)) return copia;
+  return link || linkLetto;
+}

@@ -90,3 +90,16 @@ describe('costiImmagini', () => {
     expect(inEuro(0.5)).toBe('0,50 €');
   });
 });
+
+describe('costi scritti in un modo solo (revisione v7, 08/12/2026)', () => {
+  it('testoCosto, prezzoDelMotore e CREDITO_IN_EURO', async () => {
+    const { testoCosto, prezzoDelMotore, CREDITO_IN_EURO, costoStimato: costo } = await import('@/lib/costiImmagini');
+    expect(testoCosto(costo('nano-2', 6))).toBe('6 immagini × 0,10 € = 0,60 € (6 crediti)');
+    expect(testoCosto(costo('nano-pro', 1))).toBe('1 immagine × 0,30 € = 0,30 € (3 crediti)');
+    expect(testoCosto(costo('stock', 6))).toBe('gratis');
+    expect(prezzoDelMotore('nano-2')).toBe('0,10 € a immagine (1 credito)');
+    expect(prezzoDelMotore('gpt-2')).toBe('0,50 € a immagine (5 crediti)');
+    expect(prezzoDelMotore('stock')).toBe('Gratis');
+    expect(CREDITO_IN_EURO).toBe('1 credito = 0,10 €');
+  });
+});

@@ -8,19 +8,26 @@ import { messaggioErrore } from '@/lib/errors';
 import { fraseScriptInArchivio, fraseScriptNonUsciti, fraseScriptNonUscitiBreve } from '@/lib/frasiScript';
 import { archiveContent } from '@/services/archiveService';
 import {
-  doppioneDi, doppioniNelLotto, pezziDelloScript, testoReelPerArchivio, titoliDiversi, type AngoloReel, type PezziScript,
+  avvisiConRichiesta, contraddizioniCon, daRiscrivereNelLotto, doppioneDi, pezziDelloScript, scriptDaRiprovare, testoReelPerArchivio,
+  titoliDiversi, type AngoloReel, type PezziScript,
 } from '@/lib/brand/copioneReel';
+import { brandSanitario } from '@/lib/semaforoBrand';
 import type { ContenutoPrecedente } from '@/lib/brand/semaforo';
 import type { DomandaReel, ReelScript } from '@/types/reel';
 
 type Durata = 30 | 45 | 60;
-export type FaseReel = 'angoli' | 'script' | 'doppioni' | 'salvataggio' | null;
+export type FaseReel = 'angoli' | 'script' | 'riprova' | 'doppioni' | 'salvataggio' | null;
 
 interface Richiesta { topic: string; qty: number; durata: Durata }
 
-/** Pezzi da non ripetere, presi dagli angoli scelti. */
+/** Pezzi da non ripetere, presi dagli angoli scelti. Revisione v7: con l'idea dell'angolo, da non contraddire. */
 function pezziDaAngolo(a: AngoloReel): PezziScript {
-  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '' };
+  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '' };
+}
+
+/** Il parlato intero di uno script, per confrontare le tesi del lotto. */
+function parlatoDi(s: ReelScript): string {
+  return (Array.isArray(s?.sezioni) ? s.sezioni : []).map((x) => String(x?.testo || '')).join(' ');
 }
 
 export const useReelScript = () => {
@@ -45,6 +52,11 @@ export const useReelScript = () => {
   const [ultimi, setUltimi] = useState<ContenutoPrecedente[]>([]);
   /** Il tema non sembra del mestiere: si aspetta la conferma di chi scrive. */
   const [domandaTema, setDomandaTema] = useState<(DomandaReel & Richiesta) | null>(null);
+  /**
+   * Revisione v7: quanti script non sono arrivati al primo tentativo e sono
+   * stati chiesti di nuovo (la pagina lo dice mentre si aspetta).
+   */
+  const [riprove, setRiprove] = useState(0);
   const ultimaRichiesta = useRef<Richiesta | null>(null);
 
   const generateScripts = useCallback(async (topic: string, qty: number = 1, durata: Durata = 45, opz: { confermaTema?: boolean } = {}) => {
@@ -62,6 +74,7 @@ export const useReelScript = () => {
     setAvvisi([]);
     setErrore(null);
     setDomandaTema(null);
+    setRiprove(0);
     setProgress({ done: 0, total: count });
 
     // Angoli e copioni sono una generazione sola nella coda della scheda.
@@ -73,6 +86,24 @@ export const useReelScript = () => {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       return data;
+    };
+    // Revisione v7: uno script vuoto o non letto si chiede di nuovo da solo,
+    // fino a `volte` volte (uno da solo: una; nel lotto: due), dicendolo a chi
+    // aspetta. Non con le troppe richieste, il tempo scaduto o il tema da
+    // confermare (scriptDaRiprovare).
+    const chiamaScript = async (corpo: Record<string, unknown>, volte: number): Promise<ReelScript | DomandaReel> => {
+      for (let prova = 0; ; prova++) {
+        try {
+          const data = await chiama(corpo);
+          if (data?.codice === 'TEMA_FUORI_MESTIERE' || Array.isArray(data?.sezioni)) return data;
+          if (prova >= volte) throw new Error('Lo script è arrivato vuoto anche dopo un nuovo tentativo: riprova tra un minuto.');
+        } catch (e) {
+          if (prova >= volte || !scriptDaRiprovare(e)) throw e;
+          console.warn('[reel] script non arrivato, lo chiedo di nuovo:', e);
+        }
+        setRiprove((n) => n + 1);
+        if (count === 1) setFase('riprova');
+      }
     };
 
     try {
@@ -100,16 +131,16 @@ export const useReelScript = () => {
       // 2. Uno script per angolo, in parallelo: ognuno sa cosa usano gli altri.
       setFase('script');
       const altriDi = (i: number) => angoli.filter((_, j) => j !== i).map(pezziDaAngolo);
-      const promises = Array.from({ length: count }, (_, i) => chiama({
+      const promises = Array.from({ length: count }, (_, i) => chiamaScript({
         variante: i,
         totale: count,
         angolo: angoli[i],
         altri: angoli[i] ? altriDi(i) : [],
         // Il tema l'ha già controllato la scelta degli angoli.
         confermaTema: confermaTema || angoli.length > 0,
-      }).then((data) => {
+      }, count === 1 ? 1 : 2).then((data) => {
         setProgress((p) => ({ ...p, done: p.done + 1 }));
-        return data as ReelScript | DomandaReel;
+        return data;
       }));
       const results = await Promise.allSettled(promises);
       const domanda = results.find((r): r is PromiseFulfilledResult<DomandaReel> =>
@@ -127,12 +158,15 @@ export const useReelScript = () => {
       }
 
       // 3. Controllo dopo: se due script hanno gancio, azione o chiusura quasi
-      // uguali, quello che viene dopo si riscrive una volta.
-      const doppi = doppioniNelLotto(lotto.map((x) => pezziDelloScript(x.s.sezioni)));
-      if (doppi.length > 0) {
+      // uguali, o se uno smentisce un altro (revisione v7: «il cuscino non
+      // c'entra» contro «la scelta del cuscino»), quello che viene dopo si
+      // riscrive una volta, con le tesi degli altri da non contraddire.
+      const daRifare = daRiscrivereNelLotto(lotto.map((x) => pezziDelloScript(x.s.sezioni)), lotto.map((x) => parlatoDi(x.s)));
+      if (daRifare.length > 0) {
         setFase('doppioni');
-        await Promise.all(doppi.map(async ({ indice }) => {
-          const altri = lotto.filter((_, k) => k !== indice).map((x) => pezziDelloScript(x.s.sezioni));
+        await Promise.all(daRifare.map(async ({ indice }) => {
+          const altriScript = lotto.filter((_, k) => k !== indice);
+          const altri = altriScript.map((x) => pezziDelloScript(x.s.sezioni));
           try {
             const nuovo = await chiama({
               variante: lotto[indice].i,
@@ -142,11 +176,15 @@ export const useReelScript = () => {
               confermaTema: true,
               rifai: true,
             }) as ReelScript;
-            if (Array.isArray(nuovo?.sezioni) && doppioneDi(pezziDelloScript(nuovo.sezioni), altri).length === 0) {
+            if (
+              Array.isArray(nuovo?.sezioni) &&
+              doppioneDi(pezziDelloScript(nuovo.sezioni), altri).length === 0 &&
+              contraddizioniCon(parlatoDi(nuovo), altriScript.map((x) => ({ testo: parlatoDi(x.s) }))).length === 0
+            ) {
               lotto[indice] = { ...lotto[indice], s: nuovo };
             }
           } catch (e) {
-            console.warn('[reel] riscrittura del doppione non riuscita:', e);
+            console.warn('[reel] riscrittura nel lotto non riuscita:', e);
           }
         }));
       }
@@ -159,11 +197,13 @@ export const useReelScript = () => {
       setScripts(finiti);
       setTema(tema);
       setUltimi(finiti.find((s) => Array.isArray(s.ultimi))?.ultimi || []);
-      setAvvisi([...new Set([
+      // Revisione v7: «Ho riscritto la tua richiesta: …» quando la richiesta
+      // è stata cambiata, anche se il server non l'ha mandata.
+      setAvvisi(avvisiConRichiesta([
         ...avvisiLotto,
         ...finiti.flatMap((s) => s.avvisi || []),
         ...(falliti > 0 ? [fraseScriptNonUsciti(falliti, count)] : []),
-      ])]);
+      ], tema, brandSanitario(activeBrand)));
 
       // 4. Si salvano in Archivio (scheda «Non pubblicato», etichetta Reel):
       // prima cambiando pagina si perdevano.
@@ -192,7 +232,7 @@ export const useReelScript = () => {
       setGenerating(false);
       setFase(null);
     }
-  }, [toast, activeBrandId]);
+  }, [toast, activeBrandId, activeBrand]);
 
   /** Il tema fuori mestiere va bene lo stesso: si genera. */
   const confermaTema = useCallback(() => {
@@ -246,6 +286,7 @@ export const useReelScript = () => {
     generating,
     progress,
     fase,
+    riprove,
     avvisi,
     errore,
     tema,

@@ -10,7 +10,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { ArrowRight } from 'lucide-react';
 import type { BrandProfile } from '@/types/brand';
-import { vociDelConfronto, modificheDalleVoci, ETICHETTA_PERSONA, type SiteAnalysis, type ChiaveVoce, type VoceConfronto } from '@/lib/analisiSito';
+import { vociDelConfronto, vociSoloRiformulate, modificheDalleVoci, ETICHETTA_PERSONA, type SiteAnalysis, type ChiaveVoce, type VoceConfronto } from '@/lib/analisiSito';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -67,6 +67,8 @@ const ConfrontoVoce: React.FC<{ voce: VoceConfronto }> = ({ voce }) => {
 
 const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onApply, avviso }) => {
   const available = useMemo(() => vociDelConfronto(result, current), [result, current]);
+  // Revisione v7: voci che il sito dice come il Kit, con altre parole.
+  const riformulate = useMemo(() => vociSoloRiformulate(result, current), [result, current]);
 
   const [checked, setChecked] = useState<Partial<Record<ChiaveVoce, boolean>>>({});
   useEffect(() => {
@@ -100,6 +102,12 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
         {result.siteColors.length === 0 && (
           <p className="text-[11px] p-2 rounded-lg" style={{ backgroundColor: 'rgba(245,158,11,0.1)', color: '#b45309' }}>
             Il sito non permette di leggerne la grafica: i colori non sono stati trovati e restano quelli attuali.
+          </p>
+        )}
+
+        {riformulate.length > 0 && (
+          <p className="text-[11px]" style={{ color: 'var(--ink3)' }} data-testid="voci-riformulate">
+            {riformulate.join(', ')}: il sito dice le stesse cose del Brand Kit, con altre parole. Non te {riformulate.length === 1 ? 'la' : 'le'} ripropongo.
           </p>
         )}
 

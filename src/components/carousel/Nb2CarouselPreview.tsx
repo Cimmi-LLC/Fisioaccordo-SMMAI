@@ -7,7 +7,7 @@
 // calcolato sul testo di adesso (slide e caption, anche dopo le modifiche a
 // mano), e lo stesso controllo davanti a Copia, Scarica e Programma.
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import MinimalProgressBar from '@/components/carousel/MinimalProgressBar';
@@ -30,6 +30,9 @@ import { conMinacce } from '@/lib/brand/postCaroselli';
 import { brandSanitario } from '@/lib/semaforoBrand';
 import { scaricaInFila } from '@/lib/scaricaSlide';
 import { messaggioErrore } from '@/lib/errors';
+import { tempoSlide } from '@/lib/tempiAttesa';
+import { genomaDelPilota, isLayoutId } from '@/lib/brand/layouts';
+import { notaRigaFoto, vociVoltiGenerati, voltiNelleSlide } from '@/lib/fotoCarosello';
 
 type Modifica = { title?: string; body?: string };
 
@@ -113,14 +116,40 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
   // Programma, perché è quello che si pubblica.
   const temaFoto = tema || carousel.titolo_carosello || '';
   const copertina = slides.find((s) => s.role === 'cover') || slides[0];
+
+  // Revisione v7 (08/12/2026), riga Foto: le slide le disegna lo strumento coi
+  // layout (foto dello studio o solo testo); solo per il brand del pilota le
+  // disegna il modello delle immagini, e lì si cercano i volti: una persona
+  // creata dall'AI diventa una voce gialla, come nelle storie.
+  const generate = genomaDelPilota(genome) && !isLayoutId((genome as { layout?: unknown } | null)?.layout);
+  const [volti, setVolti] = useState<Record<number, boolean>>({});
+  const daGuardare = generate
+    ? slides.filter((s) => !s.foto && s.imageUrl).map((s) => `${s.index}:${s.path || s.imageUrl}`).join('|')
+    : '';
+  useEffect(() => {
+    if (!daGuardare) { setVolti({}); return; }
+    let fermo = false;
+    const carica = (url: string) => new Promise<HTMLImageElement | null>((res) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => res(img);
+      img.onerror = () => res(null);
+      img.src = url;
+    });
+    void voltiNelleSlide(slides, carica).then((v) => { if (!fermo) setVolti(v); });
+    return () => { fermo = true; };
+    // slides cambia a ogni giro di polling: si riguarda solo se cambiano le immagini.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [daGuardare]);
+  const notaFoto = notaRigaFoto(slides, generate);
   const extra = useMemo(() => ({
     richiesta: tema,
     ultimi: ultimi && ultimi.length ? ultimi : undefined,
     nuovo: ultimi && ultimi.length
-      ? { titolo: carousel.titolo_carosello, gancio: (modifiche[copertina?.index ?? 0]?.title ?? copertina?.title) || null, cta: carousel.cta_finale || null }
+      ? { titolo: carousel.titolo_carosello, gancio: (modifiche[copertina?.index ?? 0]?.title ?? copertina?.title) || null, cta: carousel.cta_finale || null, tesi: carousel.brief?.contrarian_take || null, tema: tema || null, formato: 'post' as const }
       : undefined,
-    foto: vociFotoCarosello(slides, temaFoto),
-  }), [tema, ultimi, carousel.titolo_carosello, carousel.cta_finale, modifiche, copertina, slides, temaFoto]);
+    foto: [...vociFotoCarosello(slides, temaFoto), ...vociVoltiGenerati(slides, volti, generate)],
+  }), [tema, ultimi, carousel.titolo_carosello, carousel.cta_finale, modifiche, copertina, slides, temaFoto, volti, generate]);
   const parti = useMemo(() => partiDelCarosello(slides, caption, modifiche), [slides, caption, modifiche]);
   const testoAttuale = useMemo(() => parti.map((p) => p.testo).join('\n\n'), [parti]);
   // Le minacce per far prenotare sono una regola del modulo Post
@@ -228,7 +257,8 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
           <div className="mb-4 space-y-1.5">
             <MinimalProgressBar current={chiuse} total={slides.length || 1} label="Genero le slide" />
             <p className="text-[11px]" style={{ color: 'var(--ink3)' }}>
-              Circa 20-40 secondi a slide. Puoi restare qui: si aggiornano da sole, non ricaricare la pagina.
+              {/* Revisione v7: coi layout le slide arrivano in pochi secondi (era «Circa 20-40 secondi a slide» per tutti). */}
+              {tempoSlide(slides.length || 1, !!genome?.layout).replace(/^c/, 'C')}. Puoi restare qui: si aggiornano da sole, non ricaricare la pagina.
             </p>
           </div>
         )}
@@ -395,6 +425,7 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
           onCambiaTesto={correggi}
           brandId={(activeBrand as { id?: string } | null)?.id ?? null}
           className="mt-4"
+          noteVerdi={notaFoto ? { foto: notaFoto } : undefined}
         />
 
         {/* Azioni */}

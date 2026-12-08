@@ -87,6 +87,12 @@ describe('stima dei tempi sul numero chiesto (non più «20-60 secondi» per tut
     expect(trenta.max).toBeLessThanOrEqual(90);
     expect(sei.testo).toMatch(/secondi/);
   });
+
+  it('revisione v7: 6 e 18 storie arrivano in circa 5 secondi', () => {
+    expect(stimaTempo(6).testo).toBe('5-15 secondi');
+    expect(stimaTempo(18).testo).toBe('5-20 secondi');
+    expect(stimaTempo(1).testo).toBe('5-10 secondi');
+  });
 });
 
 describe('risposta del modello', () => {

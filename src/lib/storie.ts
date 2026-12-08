@@ -386,13 +386,15 @@ export function contaContenuti(storie: Array<{ cardType?: string | null }>): num
 /**
  * Tempo d'attesa stimato sul numero chiesto: i blocchi vanno insieme, quindi
  * conta il blocco più grande più un po' per ogni blocco in più.
+ * Revisione v7 (08/12/2026): misurate 6 storie in 5 secondi e 18 storie (21
+ * card) in 5 secondi; la stima di prima diceva 30-55 secondi per 6.
  */
 export function stimaTempo(qty: number): { min: number; max: number; testo: string } {
   const misure = dividiInBlocchi(qty);
   const grande = Math.max(...misure);
   const tondo = (x: number) => Math.max(5, Math.round(x / 5) * 5);
-  const min = tondo(10 + grande * 3);
-  const max = tondo(20 + grande * 6 + (misure.length - 1) * 6);
+  const min = 5;
+  const max = Math.max(10, tondo(8 + grande + (misure.length - 1) * 2));
   const testo = max < 90 ? `${min}-${max} secondi` : `${Math.max(1, Math.round(min / 60))}-${Math.ceil(max / 60)} minuti`;
   return { min, max, testo };
 }

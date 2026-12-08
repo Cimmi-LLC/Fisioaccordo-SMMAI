@@ -86,7 +86,7 @@ describe('costo in crediti prima di generare (revisione v4)', () => {
 
 describe('tempi veri (revisione v4: «tempi reali nel tour»)', () => {
   it('le slide di un carosello da 5 in 10-30 secondi, come misurato dall\'01/12', () => {
-    expect(intervalloTempo(stimaTempi(1, 5).slide)).toBe('10-30 secondi');
+    expect(intervalloTempo(stimaTempi(1, 5).slide)).toBe('5-20 secondi');
     expect(intervalloTempo([30, 90])).toBe('30 secondi-2 minuti');
     expect(intervalloTempo([120, 180])).toBe('2-3 minuti');
   });

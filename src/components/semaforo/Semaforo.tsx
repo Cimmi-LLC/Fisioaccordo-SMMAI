@@ -23,10 +23,16 @@ export interface SemaforoPannelloProps {
   titolo?: string;
   compatto?: boolean;
   className?: string;
+  /**
+   * Revisione v7 (08/12/2026): cosa dice una riga verde al posto di «a posto»
+   * muto, per id della riga (es. la riga Foto dei caroselli: «slide solo testo,
+   * nessuna foto»). Senza nota resta «a posto».
+   */
+  noteVerdi?: Partial<Record<string, string>>;
 }
 
 export const SemaforoPannello: React.FC<SemaforoPannelloProps> = ({
-  righe, testo = '', onCambiaTesto, brandId, titolo = 'Semaforo prima di pubblicare', compatto = false, className = '',
+  righe, testo = '', onCambiaTesto, brandId, titolo = 'Semaforo prima di pubblicare', compatto = false, className = '', noteVerdi,
 }) => {
   const gialli = quantiGialli(righe);
   const [aperto, setAperto] = useState<boolean>(!compatto || gialli > 0);
@@ -82,7 +88,9 @@ export const SemaforoPannello: React.FC<SemaforoPannelloProps> = ({
                   aria-label={r.verde ? 'verde' : 'giallo'}
                 />
                 <span className="font-semibold">{r.nome}</span>
-                <span style={{ color: 'var(--ink2)' }}>{r.verde ? 'a posto' : `${r.voci.length} da rivedere`}</span>
+                <span style={{ color: 'var(--ink2)' }} data-testid={`semaforo-stato-${r.id}`}>
+                  {r.verde ? (noteVerdi?.[r.id] ? `a posto: ${noteVerdi[r.id]}` : 'a posto') : `${r.voci.length} da rivedere`}
+                </span>
               </div>
               {!r.verde && (
                 <ul className="mt-1 ml-4 space-y-1.5">

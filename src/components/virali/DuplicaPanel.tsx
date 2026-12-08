@@ -150,7 +150,7 @@ const DuplicaPanel: React.FC<{
         <div className="rounded-2xl p-4 space-y-3" style={{ backgroundColor: 'var(--viola-dim)', border: '1px solid var(--viola)' }}>
           <div className="font-black" style={{ color: 'var(--ink)' }}>Duplica questo video</div>
           <p className="text-sm" style={{ color: 'var(--ink3)' }}>
-            Rifacciamo lo stesso video per {nomeBrand}: stessa struttura e stesso hook, applicati all'argomento che scegli tu.
+            Rifacciamo lo stesso video per {nomeBrand}: stessa struttura e stesso gancio, applicati all'argomento che scegli tu.
           </p>
           <div>
             <label htmlFor={idArgomento} className="block text-xs font-bold mb-1" style={{ color: 'var(--ink)' }}>
@@ -178,7 +178,7 @@ const DuplicaPanel: React.FC<{
             </Button>
           </div>
           <p className="text-xs" style={{ color: 'var(--ink3)' }}>
-            Esatta: cambia solo l'argomento. Vicina: cambia anche l'angolo e l'hook o la chiamata all'azione.
+            Esatta: cambia solo l'argomento. Vicina: cambia anche l'angolo e il gancio o la chiamata all'azione.
           </p>
           {occupato && (
             <div role="status" className="flex items-center gap-2 text-sm" style={{ color: 'var(--ink)' }}>
@@ -198,7 +198,7 @@ const DuplicaPanel: React.FC<{
       {analisi && !copione && (
         <div className="space-y-2 text-sm" style={{ color: 'var(--ink)' }}>
           <div className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--ink3)' }}>Perché funziona</div>
-          <div><span className="font-semibold">Format:</span> <InlineMarkdown testo={senzaNomiDiCampo(analisi.format)} /> · <span className="font-semibold">Hook:</span> <InlineMarkdown testo={senzaNomiDiCampo(analisi.hook.tipo_parlato)} /></div>
+          <div><span className="font-semibold">Format:</span> <InlineMarkdown testo={senzaNomiDiCampo(analisi.format)} /> · <span className="font-semibold">Gancio:</span> <InlineMarkdown testo={senzaNomiDiCampo(analisi.hook.tipo_parlato)} /></div>
           {analisi.hook.parlato && <div><span className="font-semibold">Prima frase:</span> «<InlineMarkdown testo={analisi.hook.parlato} />»</div>}
           {/* Il modello scrive spesso «**Titolo:** motivo»: il grassetto si rende, non si vedono gli asterischi. */}
           <ul className="list-disc pl-5 space-y-1">{analisi.perche_funziona.map((p, i) => <li key={i}><InlineMarkdown testo={senzaNomiDiCampo(p)} /></li>)}</ul>

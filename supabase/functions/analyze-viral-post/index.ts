@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { VOCI_DEL_PUNTEGGIO, criteriPerIlPrompt, livelloDa, puntiDellaVoce, voceDelPunteggio } from "../_shared/brand/criteriPunteggio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -18,15 +19,11 @@ function errore(stato: number, messaggio: string, cosaFare = ""): Response {
   });
 }
 
-/** Le voci del punteggio: uguali a VOCI_PUNTEGGIO in src/lib/analisiPost.ts. */
-const VOCI = [
-  { chiave: "gancio", voce: "Gancio", max: 25 },
-  { chiave: "chiarezza", voce: "Chiarezza del messaggio", max: 20 },
-  { chiave: "ritmo", voce: "Ritmo e montaggio", max: 20 },
-  { chiave: "testi_audio", voce: "Testi a schermo e audio", max: 15 },
-  { chiave: "chiusura", voce: "Chiusura", max: 10 },
-  { chiave: "credibilita", voce: "Credibilità", max: 10 },
-];
+/**
+ * Le voci del punteggio, con i criteri fissi (revisione v7: _shared/brand/
+ * criteriPunteggio.ts, le stesse di src/lib/analisiPost.ts).
+ */
+const VOCI = VOCI_DEL_PUNTEGGIO;
 
 /** Oltre questa misura il video non va dentro la richiesta (base64 +33%) ma col caricamento dei file. */
 const INLINE_MAX_BYTES = 14 * 1024 * 1024;
@@ -71,15 +68,19 @@ async function caricaSuGemini(buf: Uint8Array, mime: string, chiave: string): Pr
   return { uri, nome };
 }
 
-/** Il punteggio è la somma delle voci, nei massimi dichiarati. */
+/**
+ * Il punteggio è la somma delle voci. Revisione v7: i punti di ogni voce
+ * vengono dal livello scelto (A-D, criteri fissi); il numero del modello vale
+ * solo se il livello manca.
+ */
 function conPunteggioDaVoci(p: Record<string, unknown>): Record<string, unknown> {
   const voci = Array.isArray(p.punteggio_voci) ? p.punteggio_voci as Record<string, unknown>[] : [];
   const pulite = VOCI.map((d) => {
-    const v = voci.find((x) => String(x?.chiave ?? "").toLowerCase() === d.chiave || String(x?.voce ?? "").toLowerCase() === d.voce.toLowerCase());
+    const v = voci.find((x) => voceDelPunteggio(x?.chiave)?.chiave === d.chiave || voceDelPunteggio(x?.voce)?.chiave === d.chiave);
     if (!v) return null;
-    const n = Math.round(Number(v.punti));
-    if (!Number.isFinite(n)) return null;
-    return { chiave: d.chiave, voce: d.voce, max: d.max, punti: Math.max(0, Math.min(d.max, n)), motivo: String(v.motivo ?? "").trim() };
+    const punti = puntiDellaVoce(d, v as { livello?: unknown; punti?: unknown });
+    if (punti === null) return null;
+    return { chiave: d.chiave, voce: d.voce, max: d.max, livello: livelloDa(v.livello), punti, motivo: String(v.motivo ?? "").trim() };
   }).filter(Boolean) as Array<{ punti: number }>;
   if (pulite.length === VOCI.length) {
     return { ...p, punteggio_voci: pulite, score: pulite.reduce((s, v) => s + v.punti, 0) };
@@ -235,7 +236,7 @@ serve(async (req) => {
     const videoFields = hasVideo
       ? `,\n  "visual_analysis": "analisi delle inquadrature, composizione, colori, transizioni, testi a schermo, ritmo dei tagli",\n  "audio_analysis": "analisi dell'audio: musica o voce fuori campo, energia, sincronia con le immagini"`
       : '';
-    const vociPrompt = VOCI.map((v) => `    {"chiave": "${v.chiave}", "voce": "${v.voce}", "punti": 0-${v.max}, "motivo": "perché questi punti e, se ne mancano, cosa li ha tolti, citando il reel"}`).join(",\n");
+    const vociPrompt = VOCI.map((v) => `    {"chiave": "${v.chiave}", "voce": "${v.voce}", "livello": "A|B|C|D", "motivo": "perché questo livello e, se non è A, cosa manca per il livello sopra, citando il reel"}`).join(",\n");
 
     const prompt = `${promptHeader}
 
@@ -247,7 +248,10 @@ ISTRUZIONI:
 - Cita elementi concreti (frasi, frame, parole chiave) dal materiale reale.
 ${hasVideo ? '- Considera immagini, audio e didascalia come un unico sistema.' : '- Analizza testo, gancio, struttura del racconto e chiusura.'}
 - Scrivi TUTTO in italiano semplice. Niente parole inglesi del gergo social: non scrivere hook, takeaway, trigger, voiceover, visual stopper, call to action, storytelling, engagement, b-roll, on-screen; scrivi gancio, lezione, leva, voce fuori campo, immagine che ferma lo scorrimento, invito all'azione, racconto, coinvolgimento, immagini di copertura, a schermo. «CTA» e «hashtag» vanno bene.
-- Il punteggio è la SOMMA delle voci di "punteggio_voci", ognuna entro il suo massimo. Sii severo e onesto: un reel medio prende 55-70. Per ogni voce sotto il massimo, il motivo dice cosa ha tolto i punti.
+- Il punteggio lo conta il sistema dai livelli di "punteggio_voci" (lascia "score" a 0). Per ogni voce sotto il livello A, il motivo dice cosa manca.
+
+${criteriPerIlPrompt()}
+
 - "cosa_migliorare": 2 o 3 cose concrete e diverse da cambiare in QUESTO reel, ognuna con il punto preciso (secondo, frase o inquadratura) e come rifarla.
 
 Rispondi SOLO con un JSON valido:
@@ -292,7 +296,9 @@ ${vociPrompt}
           system_instruction: { parts: [{ text: "Sei un esperto italiano di contenuti social. Analizzi reel e post e spieghi cosa li fa guardare, cosa togliere e cosa migliorare. Basa l'analisi SOLO sul contenuto reale fornito (testo, video, audio). Scrivi in italiano, senza gergo inglese. Rispondi SOLO con JSON valido." }] },
           contents: [{ role: "user", parts: userParts }],
           generationConfig: {
-            temperature: 0.7,
+            // Revisione v7 (08/12/2026): lo stesso video aveva preso 9 il 3/12 e
+            // 6 l'8/12. Temperatura bassa e livelli fissi per voce.
+            temperature: 0.1,
             responseMimeType: "application/json",
           },
         }),

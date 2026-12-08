@@ -32,6 +32,8 @@ export interface CarouselData {
   da_rivedere?: string[];
   /** Correzioni fatte dal server dopo la stesura, dette a chi pubblica («Ho corretto «X» in «Y»…»). */
   correzioni?: string[];
+  /** Il brief del metodo (formato, tesi…), come lo restituisce generate-content. */
+  brief?: { contrarian_take?: string | null; formato?: string | null } | null;
 }
 
 export interface SlideRenderConfig {

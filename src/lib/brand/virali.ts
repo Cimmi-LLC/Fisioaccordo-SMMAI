@@ -19,8 +19,9 @@
 // l'estensione .ts: così serve uguale a Vite e a Deno.
 
 import { claimSanitari } from './metodoCopy.ts';
-import { FRASE_CAUTELA, autotestSenzaCautela, promozioniSanitarie, type RigaSemaforo, type Voce } from './semaforo.ts';
+import { FRASE_CAUTELA, alSingolare, autotestSenzaCautela, promozioniSanitarie, type RigaSemaforo, type Voce } from './semaforo.ts';
 import { azionePerIlPaziente, tempiDaParole, contaParole } from './copioneReel.ts';
+import { alPluraleDelloStudio, alTu, correggiForme, primaPersonaSingolare, senzaTelefonoDetto, telefoniDetti, telefoniInCifre, vociAlVoi } from './parlato.ts';
 
 export type Piattaforma = 'instagram' | 'tiktok';
 export type Paese = 'IT' | 'US' | 'ALTRO';
@@ -941,7 +942,23 @@ export function senzaNomiDiCampo(t: string): string {
     const conArticolo = new RegExp(String.raw`(?:\b(?:il|lo|la|i|gli|le)\s+|\b[lL]['’]\s?)?` + re.source.replace(/\[_ \]/g, '_'), 'gi');
     s = s.replace(conArticolo, (m) => (/^[A-Z]/.test(m) ? it.charAt(0).toUpperCase() + it.slice(1) : it));
   }
-  return s.replace(/(^|[^#@\w])([a-z]+(?:_[a-z]+)+)\b/g, (_m, prima: string, campo: string) => prima + campo.replace(/_/g, ' '));
+  s = s.replace(/(^|[^#@\w])([a-z]+(?:_[a-z]+)+)\b/g, (_m, prima: string, campo: string) => prima + campo.replace(/_/g, ' '));
+  return gancioNonHook(s);
+}
+
+/**
+ * Revisione v7 (08/12/2026): nella scheda «Perché funziona» c'era ancora
+ * «Hook». In italiano è il gancio: «l'hook» → «il gancio», «dell'hook» →
+ * «del gancio», «gli hook» → «i ganci», «Hook:» → «Gancio:».
+ */
+export function gancioNonHook(t: string): string {
+  const conMaiuscola = (m: string, it: string) => (/^\p{Lu}/u.test(m) ? it.charAt(0).toUpperCase() + it.slice(1) : it);
+  return String(t || '')
+    .replace(/(?<![\p{L}#@])(dell|nell|all|sull|dall)['’]\s?hooks?(?![\p{L}])/giu, (m, p: string) => conMaiuscola(m, `${p.slice(0, -1).toLowerCase()} gancio`))
+    .replace(/(?<![\p{L}#@])l['’]\s?hooks?(?![\p{L}])/giu, (m) => conMaiuscola(m, 'il gancio'))
+    .replace(/(?<![\p{L}#@])gli\s+hooks?(?![\p{L}])/giu, (m) => conMaiuscola(m, 'i ganci'))
+    .replace(/(?<![\p{L}#@])hooks(?![\p{L}])/giu, (m) => conMaiuscola(m, 'ganci'))
+    .replace(/(?<![\p{L}#@])hook(?![\p{L}])/giu, (m) => conMaiuscola(m, 'gancio'));
 }
 
 // ── Copione «Duplica questo video» ──────────────────────────────────────
@@ -1013,7 +1030,7 @@ export function testoDelCopione(c: Copione): string {
 }
 
 export const SISTEMA_COPIONE = `Sei l'autore dei video brevi di FisioAccordo. Rifai video che hanno già funzionato (outlier) per un professionista sanitario italiano, col metodo Short Form Academy di Kallaway: si copia il video, cambiando solo i mattoncini richiesti.
-Scrivi in italiano parlato, come si parla a una persona sola davanti a te: frasi di circa 8 parole, niente subordinate né incisi, livello prima media, «tu» e non «io».
+Scrivi in italiano parlato, come si parla a una persona sola davanti a te: frasi di circa 8 parole, niente subordinate né incisi, livello prima media. A chi guarda dai sempre del «tu», mai del «voi», e il video parla di lui, non di chi parla.
 Rispondi solo con JSON valido.`;
 
 export function promptCopione(input: {
@@ -1079,6 +1096,9 @@ REGOLE
 - Una sola CTA in tutto il video, nativa, estensione del video: frasi, testi a schermo e didascalia invitano alla stessa cosa. Se la CTA è «commenta PAROLA», da nessuna parte modulo, sito, link, telefono o WhatsApp; se è una CTA del brand, niente «commenta PAROLA». Un lead magnet (guida, pdf, video, scheda) SOLO se compare scritto nei dati del brand qui sopra: mai inventare guide, programmi o materiali che lo studio non ha. Se non c'è, la CTA è «commenta PAROLA e ti rispondo sul tuo caso» oppure una delle CTA del brand, e "lead_magnet" resta vuoto. Mai «scrivimi in DM» automatico ai nuovi follower.
 - ${origine.paese === 'IT' ? 'Il video è italiano: non riusare le sue frasi, riscrivile con parole tue.' : 'Il video è straniero: non tradurre, adatta al pubblico italiano (modi di dire, sistema sanitario, esempi).'}
 - Niente nomi, marchi o prodotti del video originale. Niente diagnosi, niente promesse di guarigione. Mai la parola «sbloccare»: si dice aiutare, risolvere in meno tempo, più risultati.${regolaContenuti}
+- ${regolaPersona(brand.persona_scrittura)}
+- Se dell'originale tieni un esercizio, una sequenza o dei passi, scrivili TUTTI nelle frasi, uno per frase, con posizione, movimento e tempi o ripetizioni: mai «segui il resto della sequenza», «prova questa sequenza», «continua così» o «e così via» senza i passi detti. Se i passi non ci stanno, tieni un esercizio solo e dillo per intero.
+- Dello studio dici solo quello che c'è scritto qui sopra in «PER CHI È IL NUOVO VIDEO» e nei Fatti dello studio: niente indirizzo, sito, modulo, parcheggio, orari, prezzi o servizi che lì non ci sono. Il numero di telefono non si dice mai a voce: se serve, va in un testo a schermo.
 - Frasi pulite, scritte per essere dette: niente intercalari né sintassi parlata dell'originale («quindi», «allora», «ok», «ancora una volta», «diciamo»), niente frasi tradotte parola per parola.
 - La chiusura invita a commentare o a scrivere: mai «se seguirai questo profilo…», «seguimi e starai meglio» o altre promesse legate al seguire.
 - Se proponi un esercizio, un gesto o un autotest, nelle frasi c'è anche la frase di cautela, detta prima dell'invito finale.
@@ -1107,6 +1127,21 @@ JSON:
   "semplice": true,
   "cosa_serve": ["solo telefono e voce"]
 }`;
+}
+
+/**
+ * Revisione v7 (08/12/2026): il copione parlava al singolare («voglio che
+ * inizi», «Posso dirti») col Kit al plurale. La persona del Kit decide come
+ * parla lo studio; chi guarda è sempre «tu».
+ */
+export function regolaPersona(persona: unknown): string {
+  const p = String(persona ?? '').trim().toLocaleLowerCase('it');
+  const studio = p === 'noi'
+    ? 'Lo studio parla al plurale: «noi valutiamo», «nel nostro studio», «scrivici», «ti rispondiamo»; mai «io», «voglio», «posso dirti», «scrivimi»'
+    : p === 'io'
+    ? 'Chi parla è il professionista, al singolare: «io valuto», «nel mio studio», «scrivimi», «ti rispondo»'
+    : 'Chi parla resta coerente dall\'inizio alla fine (o sempre «io» o sempre «noi»)';
+  return `CHI PARLA E CHI ASCOLTA: ${studio}. Chi guarda è sempre «tu» («ti svegli», «prova», «scrivi»), mai «voi» («vi svegliate», «provate», «scrivete»).`;
 }
 
 export function leggiCopione(raw: string, tipo: TipoCopia): Copione {
@@ -1354,6 +1389,92 @@ export function copioneConCautela(c: Copione, sanitario = true): Copione {
   frasi.splice(Math.max(frasi.length - 1, 0), 0, FRASE_CAUTELA);
   const durata = durataDalleFrasi(frasi);
   return { ...c, frasi, durata_stimata_s: durata, come_girarlo: durataComeLeFrasi(c.come_girarlo || [], durata) };
+}
+
+// ── Il parlato del copione (revisione v7, 08/12/2026) ─────────────────
+//
+// Note v7, copione da un video nuovo: parlava al singolare («voglio che
+// inizi», «Posso dirti») col Kit al plurale; diceva «Poi segui il resto della
+// sequenza» e «Prova questa sequenza» senza la sequenza; il telefono, negli
+// script, era detto a voce. Stesse regole degli script reel (parlato.ts).
+
+/**
+ * Il copione con chi guarda al «tu», lo studio nella persona del Kit, le
+ * forme sbagliate corrette e il numero di telefono a schermo invece che a
+ * voce. Durata e «Come girarlo» si ricalcolano.
+ */
+export function parlatoDelCopione(c: Copione, opz: { persona?: string | null; kit?: string } = {}): Copione {
+  const persona = String(opz.persona ?? '').trim().toLocaleLowerCase('it');
+  const sistema = (t: string) => {
+    const x = correggiForme(alTu(String(t ?? '')));
+    return persona === 'noi' ? alPluraleDelloStudio(x) : persona === 'io' ? alSingolare(x) : x;
+  };
+  let numero = '';
+  const detto = (t: string) => {
+    const r = senzaTelefonoDetto(sistema(t), { kit: opz.kit });
+    if (r.numero && !numero) numero = r.numero;
+    return r.testo;
+  };
+  const frasi = c.frasi.map(detto);
+  let testi = c.testi_a_schermo.map((t) => ({ ...t, testo: sistema(t.testo) }));
+  let girarlo = c.come_girarlo.map((r) => alTu(r));
+  if (numero) {
+    const cifre = numero.replace(/\D/g, '');
+    if (!testi.some((t) => t.testo.replace(/\D/g, '').includes(cifre))) testi = [...testi, { quando: 'con l\'invito finale', testo: `Tel. ${numero}` }];
+    girarlo = [...girarlo, 'Il numero di telefono si legge a schermo: non dirlo a voce.'];
+  }
+  return ripulisciCopione({
+    ...c,
+    titolo: sistema(c.titolo),
+    testo_in_alto: sistema(c.testo_in_alto),
+    hook_parlato: detto(c.hook_parlato),
+    hook_visivo: alTu(c.hook_visivo),
+    frasi,
+    cta: detto(c.cta),
+    testi_a_schermo: testi,
+    come_girarlo: girarlo,
+    didascalia: telefoniInCifre(sistema(c.didascalia), { kit: opz.kit }),
+  });
+}
+
+// «Poi segui il resto della sequenza», «e così via»: passi annunciati e non detti.
+const PASSI_NON_DETTI = /(?:^|[^\p{L}])(?:(?:segui|fai|continua|completa|ripeti|finisci)\s+(?:con\s+)?(?:il\s+resto|tutto\s+il\s+resto|tutta\s+la\s+(?:sequenza|routine|serie))(?:\s+(?:della|del|degli)\s+\p{L}+)?|e\s+così\s+via|eccetera|continua\s+così(?!\s+per\s+\p{L}))(?![\p{L}])/iu;
+// «Prova questa sequenza», «fai questi esercizi»: vale se i passi ci sono.
+const PASSI_ANNUNCIATI = /(?:^|[^\p{L}])(?:prova|fai|segui|ripeti)\s+(?:questa|questa\s+breve|la\s+mia|la\s+nostra)\s+(?:sequenza|routine|serie)|(?:prova|fai|segui)\s+questi\s+(?:esercizi|passi|movimenti)(?![\p{L}])/iu;
+
+/**
+ * Le voci di «Durata e forma» sul parlato del copione: «voi» rimasto, studio
+ * al singolare col Kit al plurale, telefono detto a voce, sequenza annunciata
+ * senza i passi.
+ */
+export function vociParlatoDelCopione(c: Partial<Pick<Copione, 'frasi' | 'cta' | 'testo_in_alto' | 'didascalia' | 'testi_a_schermo'>>, opz: { persona?: string | null } = {}): Voce[] {
+  const frasi = Array.isArray(c.frasi) ? c.frasi : [];
+  const pezzi = [String(c.testo_in_alto || ''), ...frasi, ...(Array.isArray(c.testi_a_schermo) ? c.testi_a_schermo.map((t) => String(t?.testo || '')) : []), ...String(c.didascalia || '').split('\n')]
+    .map((x) => x.trim()).filter(Boolean);
+  const out: Voce[] = [];
+  for (const f of pezzi) {
+    const voi = vociAlVoi(f);
+    if (voi.length) {
+      out.push({ tipo: 'forma', frase: f, perche: `Qui si parla a più persone («${voi.slice(0, 3).join('», «')}»): chi guarda è sempre «tu».`, proposta: 'Riscrivila al «tu».', sostituzione: alTu(f) });
+    }
+  }
+  if (String(opz.persona ?? '').trim().toLocaleLowerCase('it') === 'noi') {
+    for (const f of frasi) {
+      const io = primaPersonaSingolare(f);
+      if (io.length) out.push({ tipo: 'forma', frase: f, perche: `Nel Brand Kit lo studio parla al plurale, qui al singolare («${io.slice(0, 3).join('», «')}»).`, proposta: 'Riscrivila al plurale («noi»).', sostituzione: alPluraleDelloStudio(f) });
+    }
+  }
+  for (const f of frasi) {
+    if (telefoniDetti(f).length) out.push({ tipo: 'forma', frase: f, perche: 'Il numero di telefono detto a voce non si capisce e non si ricorda.', proposta: 'Di\' «il numero che vedi sullo schermo» e mettilo nei testi a schermo.', sostituzione: senzaTelefonoDetto(f).testo });
+  }
+  const conPassi = frasiConAzione(frasi).length;
+  for (const f of frasi) {
+    const annunciati = PASSI_ANNUNCIATI.test(f) && frasiConAzione(frasi.filter((x) => x !== f)).length < 2;
+    if (PASSI_NON_DETTI.test(f) || annunciati) {
+      out.push({ tipo: 'forma', frase: f, perche: 'Annuncia una sequenza di passi che nel video non c\'è.', proposta: conPassi > 0 ? 'Scrivi i passi uno per frase, oppure togli questa frase.' : 'Scrivi i passi uno per frase (posizione, movimento, tempi), oppure tieni un esercizio solo.' });
+    }
+  }
+  return out;
 }
 
 // Promesse secche che restano anche senza «segui»: «Starai meglio.»,

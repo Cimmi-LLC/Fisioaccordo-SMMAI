@@ -18,6 +18,7 @@
 import { claimSanitari, coseDelBrandTrovate } from './metodoCopy.ts';
 import { campoDiAltraProfessione, consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
 import { argomentoVideo, senzaDoppioni, type AnalisiVideo } from './virali.ts';
+import { DISTRETTI, distrettiIn } from './fotoStorie.ts';
 
 /** I campi del Brand Kit che servono qui (riga di `brands` letta con select('*')). */
 export type KitPerIdee = {
@@ -323,11 +324,37 @@ export const REGOLA_IDEE = `=== IDEE CHE UN SANITARIO PUÒ PUBBLICARE ===
 - Niente voucher, buoni regalo, pacchetti o idee regalo; niente collaborazioni con marchi, prodotti consigliati o codici sconto.
 - Niente «metodo esclusivo» o «proprietario», niente «sollievo rapido», «risultati veloci» o «rapido ed efficace».`;
 
+// Revisione v7 (08/12/2026): «Un carosello curato dal nutrizionista dello
+// studio» va bene solo se la nutrizione è nel Kit. Il professionista come
+// autore o come parte dello studio; il campo per chiedere al semaforo se lo
+// studio ce l'ha (campoDiAltraProfessione, coi servizi del Kit).
+const PROFESSIONISTI_DELLO_STUDIO: Array<[RegExp, string]> = [
+  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)\p{L}*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:biolog\p{L}*\s+)?(?:nutrizionist|dietist|dietolog)\p{L}*|\b(?:nutrizionist|dietist|dietolog)\p{L}*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:nutrizionist|dietist|dietolog)\p{L}*/iu, 'dieta'],
+  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)\p{L}*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:psicolog|psicoterapeut)\p{L}*|\b(?:psicolog|psicoterapeut)\p{L}*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:psicolog|psicoterapeut)\p{L}*/iu, 'psicologo'],
+];
+
+/**
+ * L'idea mette nello studio un professionista che nel Kit non c'è («curato
+ * dal nutrizionista dello studio» senza la nutrizione fra i servizi): il
+ * campo, o null. `kit` è il testo del Kit col mestiere; `servizi` la lista.
+ */
+export function professionistaInventato(testo: string, kit: string, servizi?: unknown): string | null {
+  const t = String(testo || '');
+  for (const [re, campo] of PROFESSIONISTI_DELLO_STUDIO) {
+    if (!re.test(t)) continue;
+    const manca = campoDiAltraProfessione(campo, String(kit || ''), servizi);
+    if (manca) return manca;
+  }
+  return null;
+}
+
 /**
  * Il motivo per cui un'idea non si propone a un professionista sanitario,
  * o null se va bene. Per chi non è sanitario non si scarta niente.
+ * `kit` e `servizi` (revisione v7): senza, il controllo sul professionista
+ * dello studio non si fa.
  */
-export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaNonDire?: unknown }): string | null {
+export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown }): string | null {
   const t = String(testo || '');
   // Note revisione v5: «Il ruolo della postura della testa in avanti» con
   // «postura» fra le cose che il brand non dice (anche «posturali», #postura).
@@ -340,11 +367,15 @@ export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaN
   if (MARCHI.test(t)) return 'promuove prodotti o marchi';
   if (METODO.test(t)) return 'presenta un metodo «esclusivo»';
   if (consigliAssoluti(t).length > 0) return 'dà un consiglio assoluto su farmaci o presidi';
+  if (opz.kit !== undefined) {
+    const campo = professionistaInventato(t, opz.kit, opz.servizi);
+    if (campo) return `mette nello studio un professionista di ${campo.replace(/\s*\(.*\)$/u, '')} che nel tuo Brand Kit non c'è`;
+  }
   return null;
 }
 
 /** Divide una lista di idee fra quelle che restano e quelle tolte, col motivo. */
-export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean; coseDaNonDire?: unknown }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
+export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
   const tenute: T[] = [];
   const tolte: Array<{ voce: T; motivo: string }> = [];
   for (const v of Array.isArray(voci) ? voci : []) {
@@ -388,6 +419,34 @@ function testaDelVideo(v: VideoPerEsempio): string {
 }
 
 /**
+ * La parte del corpo di cui parla per prima un testo (la più vicina
+ * all'inizio), o null. Revisione v7 (08/12/2026): sotto «compensazioni
+ * posturali», cercando «mal di schiena e cervicale», c'erano due video sulla
+ * caviglia che nominavano anche la schiena.
+ */
+export function zonaPrincipale(testo: unknown): string | null {
+  const t = String(testo ?? '');
+  let meglio: { nome: string; i: number } | null = null;
+  for (const [nome, re] of DISTRETTI) {
+    const m = re.exec(t);
+    if (m && (!meglio || m.index < meglio.i)) meglio = { nome, i: m.index };
+  }
+  return meglio ? meglio.nome : null;
+}
+
+/**
+ * Vero se il video parla per primo di una parte del corpo che né il tema né
+ * la nicchia nominano. Se tema e nicchia non nominano parti del corpo
+ * («Vertigini posizionali»), non si toglie niente.
+ */
+function fuoriZona(testaVideo: string, tema: string, nicchia: string): boolean {
+  const zone = distrettiIn(`${tema}\n${nicchia}`);
+  if (zone.size === 0) return false;
+  const z = zonaPrincipale(testaVideo);
+  return !!z && !zone.has(z);
+}
+
+/**
  * Uno o due video della libreria Video virali che parlano dello stesso tema,
  * i più sopra la media del loro canale per primi. Vuoto se nessuno ne parla.
  * Prova dal vivo del 01/12/2026, su 300 video di fisioterapia: un video vale
@@ -408,6 +467,7 @@ export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 
     .map((v) => {
       const testa = new Set(radici(testaDelVideo(v)));
       if (N.length > 0 && !N.some((r) => testa.has(r))) return { v, punti: 0, inTesta: false };
+      if (fuoriZona(testaDelVideo(v), tema, nicchia)) return { v, punti: 0, inTesta: false };
       const resto = new Set(radici([v.didascalia, String(v.trascrizione || '').slice(0, 600)].join(' ')));
       let punti = 0;
       let inTesta = false;
@@ -442,11 +502,13 @@ export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 
  * regola di esempiPerTema, sull'argomento del video). Serve per le ricerche
  * già salvate e finché la funzione dei Trend non è aggiornata.
  */
-export function esempiInTema<E extends { argomento?: string | null }>(esempi: E[] | null | undefined, nicchia: string): E[] {
+export function esempiInTema<E extends { argomento?: string | null }>(esempi: E[] | null | undefined, nicchia: string, tema = ''): E[] {
   const N = radici(nicchia);
   const lista = Array.isArray(esempi) ? esempi : [];
-  if (N.length === 0) return lista;
-  return lista.filter((e) => {
+  // Revisione v7: anche la parte del corpo (col tema dell'idea, se c'è).
+  const inZona = lista.filter((e) => !fuoriZona(String(e?.argomento || ''), tema, nicchia));
+  if (N.length === 0) return inZona;
+  return inZona.filter((e) => {
     const A = new Set(radici(e?.argomento));
     return N.some((r) => A.has(r));
   });

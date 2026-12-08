@@ -14,6 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { messaggioErrore } from '@/lib/errors';
+import { tempoSlide } from '@/lib/tempiAttesa';
 import { slideDaCopy } from '@/lib/brand/postCaroselli';
 import { CAROSELLI_AGGIORNATI, caroselloDaTesto, daRiprendere } from '@/lib/carouselText';
 
@@ -74,7 +75,8 @@ const CreaSlideButton: React.FC<CreaSlideButtonProps> = ({ titolo, testo, classN
       window.dispatchEvent(new Event(CAROSELLI_AGGIORNATI));
       toast({
         title: 'Preparo le slide',
-        description: 'Ci vuole circa un minuto a slide. Puoi anche chiudere la pagina: le ritrovi in «Caroselli prodotti».',
+        // Revisione v7: le slide coi layout arrivano in pochi secondi (era «circa un minuto a slide»).
+        description: `Ci vogliono ${tempoSlide(Array.isArray(carosello.slides) ? carosello.slides.length : 5, true)}. Puoi anche chiudere la pagina: le ritrovi in «Caroselli prodotti».`,
       });
     } catch (e) {
       toast({ title: 'Le slide non sono partite', description: messaggioErrore(e), variant: 'destructive' });

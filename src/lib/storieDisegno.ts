@@ -19,7 +19,8 @@ export type Elemento =
   | { tipo: 'linea'; x1: number; x2: number; y: number; colore: string; spessore: number; alfa: number; sfumata: boolean }
   | { tipo: 'foto'; x: number; y: number; w: number; h: number; raggio: number }
   | { tipo: 'riquadro'; x: number; y: number; w: number; h: number; raggio: number; colore: string; alfa: number }
-  | { tipo: 'card'; x: number; y: number; w: number; h: number; sfondo: string; barra: [string, string]; barraW: number };
+  | { tipo: 'card'; x: number; y: number; w: number; h: number; sfondo: string; barra: [string, string]; barraW: number }
+  | { tipo: 'logo'; x: number; y: number; w: number; h: number };
 
 export type Impaginato = {
   elementi: Elemento[];
@@ -61,6 +62,26 @@ export function luminanza(hex: string): number {
 /** Sposta in verticale tutti gli elementi. */
 function sposta(elementi: Elemento[], dy: number): Elemento[] {
   return elementi.map((e) => ({ ...e, y: e.y + dy }));
+}
+
+/**
+ * Il riquadro del logo nelle storie senza template: in alto al centro, sotto
+ * la barra del profilo di Instagram, al massimo 300×110 a 1080×1920, con le
+ * proporzioni del logo. Revisione v7 (08/12/2026): «Sulle storie il logo non
+ * esce» (le slide lo avevano, le storie non lo disegnavano).
+ */
+export function riquadroLogoStoria(W: number, H: number, logo: { w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  const maxW = Math.round(W * (300 / 1080)), maxH = Math.round(H * (110 / 1920));
+  const lw = Math.max(1, logo.w || 1), lh = Math.max(1, logo.h || 1);
+  const scala = Math.min(maxW / lw, maxH / lh);
+  const w = Math.max(1, Math.round(lw * scala)), h = Math.max(1, Math.round(lh * scala));
+  return { x: Math.round((W - w) / 2), y: Math.round(H * 0.105), w, h };
+}
+
+/** Il logo nelle storie senza template caricato (il template ha già il suo). */
+function logoDellaStoria(W: number, H: number, logo: { w: number; h: number } | null | undefined, conTemplate: boolean): Extract<Elemento, { tipo: 'logo' }> | null {
+  if (!logo || conTemplate || !(logo.w > 0) || !(logo.h > 0)) return null;
+  return { tipo: 'logo', ...riquadroLogoStoria(W, H, logo) };
 }
 
 /** Inizio del blocco: al centro della zona, mai sopra il suo bordo alto. */
@@ -117,6 +138,8 @@ export type OpzioniStoria = {
   accento?: string;
   /** Carattere dei titoli (di serie `font`), es. «'Fraunces', serif» col suo peso. */
   fontTitolo?: { famiglia: string; peso: number } | null;
+  /** Misure del logo del brand (revisione v7): senza template va in alto e il testo scende. */
+  logo?: { w: number; h: number } | null;
 };
 
 /** Altezza dello spazio lasciato all'adesivo quiz di Instagram. */
@@ -144,7 +167,8 @@ export function ricuciFrasi(testo: string): string {
 export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Impaginato {
   const { W, H, font: fn, primary, secondary, misura } = o;
   const accento = o.accento || primary;
-  const alto = o.conTemplate ? Math.round(H * 0.25) : Math.round(H * 0.12);
+  const logo = logoDellaStoria(W, H, o.logo, o.conTemplate);
+  const alto = o.conTemplate ? Math.round(H * 0.25) : Math.max(Math.round(H * 0.12), logo ? logo.y + logo.h + 40 : 0);
   const basso = o.conTemplate ? Math.round(H * 0.88) : Math.round(H * 0.92);
   const PAD = 90, cW = W - PAD * 2, cx = W / 2;
   const isAnswer = storia.cardType === 'quiz_risposta';
@@ -244,7 +268,7 @@ export function impaginaStoria(storia: StoriaDaImpaginare, o: OpzioniStoria): Im
   }
 
   const inizio = inizioCentrato(fondo, alto, basso);
-  return { elementi: sposta(el, inizio), zona: { alto, basso }, blocco: { alto: inizio, basso: inizio + fondo } };
+  return { elementi: [...(logo ? [logo] : []), ...sposta(el, inizio)], zona: { alto, basso }, blocco: { alto: inizio, basso: inizio + fondo } };
 }
 
 export type Recensione = { name?: string | null; text?: string | null; stars?: number | null };
@@ -264,6 +288,8 @@ export type OpzioniRecensioni = {
   senzaNome?: string;
   /** Titolo della storia (vedi titoloRecensioni). */
   titolo?: string;
+  /** Misure del logo del brand (revisione v7), come nelle storie. */
+  logo?: { w: number; h: number } | null;
 };
 
 /**
@@ -279,7 +305,9 @@ export function titoloRecensioni(persona: unknown): string {
 export function impaginaRecensioni(lista: Recensione[], o: OpzioniRecensioni): Impaginato {
   const { W, H, font: fn, misura, colori } = o;
   const n = Math.max(1, lista.length);
-  const SAFE_TOP = o.conTemplate ? Math.round(H * 0.25) : 120;
+  const logo = logoDellaStoria(W, H, o.logo, o.conTemplate);
+  // Con il logo il titolo (che si disegna sopra SAFE_TOP, alto 52) parte 30 px sotto il logo.
+  const SAFE_TOP = o.conTemplate ? Math.round(H * 0.25) : Math.max(120, logo ? logo.y + logo.h + 30 + 52 : 0);
   const SAFE_BOT = H - 60;
   const AVAIL = SAFE_BOT - SAFE_TOP;
   const PAD = 56, CARD_W = W - PAD * 2, cx = W / 2;
@@ -351,7 +379,7 @@ export function impaginaRecensioni(lista: Recensione[], o: OpzioniRecensioni): I
     cy += cH + (ri < lista.length - 1 ? GAP : 0);
   });
 
-  return { elementi: el, zona: { alto: zonaAlto, basso: SAFE_BOT }, blocco: { alto: inizio, basso: inizio + altezzaBlocco } };
+  return { elementi: logo ? [logo, ...el] : el, zona: { alto: zonaAlto, basso: SAFE_BOT }, blocco: { alto: inizio, basso: inizio + altezzaBlocco } };
 }
 
 // ── Disegno ─────────────────────────────────────────────────────────────
@@ -419,7 +447,7 @@ const alfaHex = (a: number) => Math.round(Math.min(1, Math.max(0, a)) * 255).toS
 type Immagine = CanvasImageSource & { width: number; height: number };
 
 /** Disegna gli elementi impaginati. Tutti i testi sono centrati sulla loro x. */
-export function dipingi(ctx: CanvasRenderingContext2D, elementi: Elemento[], foto?: Immagine | null, opz: { fuoco?: Fuoco | null } = {}): void {
+export function dipingi(ctx: CanvasRenderingContext2D, elementi: Elemento[], foto?: Immagine | null, opz: { fuoco?: Fuoco | null; logo?: Immagine | null } = {}): void {
   for (const e of elementi) {
     ctx.save();
     if (e.tipo === 'testo') {
@@ -453,6 +481,8 @@ export function dipingi(ctx: CanvasRenderingContext2D, elementi: Elemento[], fot
         rettangoloTondo(ctx, e.x, e.y, e.w, e.h, e.raggio); ctx.clip();
         ctx.drawImage(foto, sx, sy, sw, sh, e.x, e.y, e.w, e.h);
       }
+    } else if (e.tipo === 'logo') {
+      if (opz.logo && opz.logo.width && opz.logo.height) ctx.drawImage(opz.logo, e.x, e.y, e.w, e.h);
     } else if (e.tipo === 'riquadro') {
       ctx.globalAlpha = e.alfa; ctx.strokeStyle = e.colore; ctx.lineWidth = 4; ctx.setLineDash([22, 16]);
       rettangoloTondo(ctx, e.x, e.y, e.w, e.h, e.raggio); ctx.stroke();

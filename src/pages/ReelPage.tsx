@@ -20,6 +20,8 @@ const QTY_OPTIONS = [1, 2, 5, 10] as const;
 /** Cosa sta facendo l'app, detto a chi aspetta. */
 function testoFase(fase: FaseReel, done: number, total: number): string {
   if (fase === 'angoli') return `Scelgo ${total} angoli diversi sul tema…`;
+  // Revisione v7: lo script non è arrivato al primo tentativo.
+  if (fase === 'riprova') return 'Lo script non è arrivato: lo chiedo di nuovo…';
   if (fase === 'doppioni') return 'Riscrivo gli script troppo simili…';
   if (fase === 'salvataggio') return 'Salvo in Archivio…';
   return total > 1 ? `${done}/${total} script…` : 'Scrivo lo script…';
@@ -40,7 +42,7 @@ const ReelPage = () => {
   const [durata, setDurata] = useState<30 | 45 | 60>(45);
   const [activeIndex, setActiveIndex] = useState(0);
   const {
-    scripts, generating, progress, fase, avvisi, errore, tema, ultimi, activeBrand, activeBrandId, aggiornaScript,
+    scripts, generating, progress, fase, riprove, avvisi, errore, tema, ultimi, activeBrand, activeBrandId, aggiornaScript,
     domandaTema, confermaTema, annullaTema, generateScripts, copyScript, copyCaption,
   } = useReelScript();
   const [publishOpen, setPublishOpen] = useState(false);
@@ -244,6 +246,12 @@ const ReelPage = () => {
                     Ci vuole {stimaTempoLotto(progress.total)}.
                     {progress.total > 1 && fase === 'script' ? ` ${progress.done}/${progress.total} completati.` : ''}
                   </p>
+                  {riprove > 0 && progress.total > 1 && (
+                    // Revisione v7: prima uno script mancante si scopriva solo alla fine.
+                    <p className="text-[11px] mt-1" style={{ color: 'var(--ink2)' }} role="status">
+                      {riprove === 1 ? 'Uno script non è arrivato al primo tentativo: lo sto chiedendo di nuovo.' : 'Alcuni script non sono arrivati al primo tentativo: li sto chiedendo di nuovo.'}
+                    </p>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -382,7 +390,11 @@ const ReelPage = () => {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {domandaTema?.motivo === 'altra_professione' ? 'Il tema è di un\'altra professione' : 'Il tema c\'entra col tuo lavoro?'}
+              {domandaTema?.motivo === 'altra_professione'
+                ? 'Il tema è di un\'altra professione'
+                : domandaTema?.motivo === 'fuori_regole'
+                ? 'Il tema è di medicina estetica'
+                : 'Il tema c\'entra col tuo lavoro?'}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {domandaTema?.messaggio || `«${domandaTema?.topic || ''}» non sembra legato al tuo lavoro: vuoi generarlo lo stesso?`}

@@ -11,7 +11,7 @@ import React from 'react';
 import { Coins } from 'lucide-react';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useSaldoCrediti } from '@/hooks/useSaldoCrediti';
-import { EURO_PER_CREDITO, GENERAZIONI_CON_COSTO, costiPerImpostazioni, inEuro } from '@/lib/costiImmagini';
+import { CREDITO_IN_EURO, GENERAZIONI_CON_COSTO, costiPerImpostazioni } from '@/lib/costiImmagini';
 import { SALDO_IN_CARICAMENTO, creditiRimasti, nCrediti, testoSaldo, type StatoSaldo } from '@/lib/crediti';
 import { IMAGE_MODELS } from './ImageModelCard';
 
@@ -59,13 +59,13 @@ export const SaldoCreditiVista: React.FC<{ brand?: BrandCosto; saldo?: StatoSald
             {spiegazioneSaldo(saldo)}
           </p>
           <p className="text-[12px] mb-2" style={{ color: 'var(--ink3)' }}>
-            Quanto costa ogni generazione con il motore di immagini di questo studio ({scelto.label}, 1 credito = {inEuro(EURO_PER_CREDITO)}):
+            Quanto costa ogni generazione con il motore di immagini di questo studio ({scelto.label}, {CREDITO_IN_EURO}):
           </p>
         </>
       ) : (
         <p className="text-[12px] mb-2" style={{ color: 'var(--ink3)' }}>
           Oggi lo strumento non tiene ancora il conto dei crediti usati, quindi qui non vedi un numero. Intanto ecco quanto costa ogni generazione
-          con il motore di immagini di questo studio ({scelto.label}, 1 credito = {inEuro(EURO_PER_CREDITO)}):
+          con il motore di immagini di questo studio ({scelto.label}, {CREDITO_IN_EURO}):
         </p>
       )}
       <ul className="text-[12px] space-y-0.5" style={{ color: 'var(--ink)' }}>
