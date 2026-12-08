@@ -39,8 +39,10 @@ import {
   testoDelCopione,
   testoPerSemaforo,
   urlInserzione,
+  parlatoDelCopione,
   vociDelCopione,
   vociFormaDelCopione,
+  vociParlatoDelCopione,
   type AnalisiVideo,
   type BrandPerCopione,
   type Copione,
@@ -371,12 +373,20 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
   // dell'invito finale (revisione v6: la stessa regola dei reel,
   // azionePerIlPaziente; prima valeva solo per autotest ed esercizi a chi ha
   // vertigini, formicolii, dolore che scende).
-  const conFraseDiCautela = (c: Copione): Copione => copioneConCautela(c, sanitario);
+  // Revisione v7 (08/12/2026): chi guarda sempre al «tu», lo studio nella
+  // persona del Kit («voglio che inizi» col Kit al plurale), forme sbagliate
+  // corrette, il telefono a schermo e non a voce. Prima della cautela, così
+  // la durata conta tutto.
+  const persona = typeof g.persona_scrittura === "string" ? g.persona_scrittura : null;
+  const conFraseDiCautela = (grezzo: Copione): Copione => {
+    const c = parlatoDelCopione(grezzo, { persona, kit: fonti });
+    return copioneConCautela(c, sanitario);
+  };
   // Rev8: una sola CTA (riga «Durata e forma») e «Già detto» col formato.
   const righeDi = (c: Copione): RigaSemaforo[] => conVociInPiu(semaforo(testoPerSemaforo(c), {
     ...opz,
     nuovo: { titolo: c.argomento || c.titolo, gancio: c.hook_parlato || c.frasi[0] || null, cta: c.cta || null, formato: "copione" },
-    forma: vociFormaDelCopione(c),
+    forma: [...vociFormaDelCopione(c), ...vociParlatoDelCopione(c, { persona })],
   }), vociDelCopione(c, { kit: fonti, sanitario }));
   const vietateDi = (c: Copione) => paroleVietateIn(testoDelCopione(c), brand.parole_da_evitare || []);
   const problemiDi = (c: Copione) => quantiGialli(righeDi(c)) + vietateDi(c).length;

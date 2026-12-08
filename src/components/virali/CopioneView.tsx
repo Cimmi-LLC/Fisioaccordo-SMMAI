@@ -5,6 +5,7 @@ import { Copy, Smartphone, Clapperboard } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import {
   applicaAlCopione, conVociInPiu, copioneDaLeggere, ripulisciCopione, senzaNomiDiCampo, testoPerSemaforo, vociDelCopione, vociFormaDelCopione,
+  vociParlatoDelCopione,
   type Copione,
 } from '@/lib/brand/virali';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
@@ -90,8 +91,13 @@ const CopioneView: React.FC<{ copione: Copione; brand?: Partial<BrandProfile> | 
       ...(copione.argomento ? { richiesta: copione.argomento } : { senzaRichiesta: true }),
       ultimi,
       nuovo: { titolo: copione.argomento || copione.titolo, gancio: copione.hook_parlato || copione.frasi[0] || null, cta: copione.cta || null, formato: 'copione' },
-      // Rev8: una sola CTA, nella riga «Durata e forma».
-      forma: vociFormaDelCopione(copione),
+      // Rev8: una sola CTA, nella riga «Durata e forma». Revisione v7: anche
+      // «voi», studio al singolare col Kit al plurale, telefono detto a voce,
+      // sequenza annunciata senza i passi.
+      forma: [
+        ...vociFormaDelCopione(copione),
+        ...vociParlatoDelCopione(copione, { persona: (brand as { persona_scrittura?: string | null } | null | undefined)?.persona_scrittura }),
+      ],
     }),
     // Revisione v6: anche qui la cautela segue la regola dei reel (ogni gesto
     // chiesto al paziente), solo per i profili sanitari come il semaforo.
