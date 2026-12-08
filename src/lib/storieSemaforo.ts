@@ -21,7 +21,7 @@ import { giudicaFoto } from './brand/fotoStorie';
 import { etichettaTipo, titoloConPromessa } from './storie';
 import {
   avvisiDoppioni, conCautelaStoria, diagnosiNelQuiz, eSanitario, frasiCheScelgono, fuoriNicchia, opzioniDelQuiz, senzaCommenti,
-  testoDelKit, tipoCheCombacia, type ClienteStorie,
+  serviziDelCliente, testoDelKit, tipoCheCombacia, titoloSenzaEtichetta, type ClienteStorie,
 } from './storiePrompt';
 import { riquadroFotoStoria, voltoTagliato, type Fuoco } from './storieDisegno';
 
@@ -161,6 +161,9 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
     ultimi: ctx.ultimi || [],
     nuovo: titolo && storia?.cardType !== 'quiz_risposta' ? { titolo, formato: 'storie' } : undefined,
     foto: extra.foto || [],
+    // Revisione v7: coi servizi del Kit il semaforo dice quando il
+    // nutrizionista dello studio è mandato fuori o un servizio è l'errore.
+    servizi: serviziDelCliente(cliente),
   });
 
   // Promesse: il titolo che promette un esito.
@@ -193,6 +196,20 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
       proposta: extra.tipi && extra.tipi.length && !extra.tipi.includes(tipo)
         ? 'Rigenera la storia: la tipologia giusta non è fra quelle che hai scelto.'
         : 'Rigenera la storia o cambia il titolo.',
+    });
+  }
+  // Revisione v7: il titolo che ripete l'etichetta («Lo sapevi che...» sotto
+  // «Lo Sapevi Che?»). Dopo la generazione si corregge da solo
+  // (rifinisciStorie); qui resta se il titolo è stato scritto a mano così o se
+  // non c'era niente con cui sostituirlo.
+  const senzaEtichetta = titoloSenzaEtichetta(storia || {});
+  if (senzaEtichetta !== null) {
+    aggiungi(righe, 'fatti', {
+      tipo: 'fatto',
+      frase: titolo,
+      perche: `Il titolo ripete l'etichetta «${etichettaTipo(storia)}», che la grafica mette già sopra.`,
+      proposta: senzaEtichetta ? `Scrivi direttamente il contenuto: «${senzaEtichetta}».` : 'Scrivi nel titolo il dato, la convinzione o il gesto della storia.',
+      ...(senzaEtichetta ? { sostituzione: senzaEtichetta } : {}),
     });
   }
   for (const f of frasiDi(testo)) {

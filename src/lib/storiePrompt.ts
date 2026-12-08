@@ -15,9 +15,10 @@
 import { REGOLA_CLAIM, regolaCoseDelBrand, senzaClaim } from './brand/metodoCopy';
 import {
   FRASE_CAUTELA, REGOLA_SEMAFORO, autotestSenzaCautela, avvisiSemaforo, esitiInRecensione, haAzionePerIlPaziente,
-  recensioneSenzaEsiti as recensioneSenzaEsitiNucleo, regolaData, regolaFattiStudio, regolaUltimiContenuti,
+  recensioneSenzaEsiti as recensioneSenzaEsitiNucleo, regolaCampoDelloStudio, regolaData, regolaFattiStudio, regolaUltimiContenuti,
   type ContenutoPrecedente,
 } from './brand/semaforo';
+import { regolaServiziDelloStudio } from './brand/serviziDelloStudio';
 import { distrettiIn } from './brand/fotoStorie';
 import { TIPI_STORIA, etichettaTipo, limitaEsclamativi, titoloConPromessa } from './storie';
 
@@ -224,6 +225,13 @@ export type OpzioniPrompt = {
   richiestaRiscritta?: string | null;
   /** Regola per un tema di un'altra professione confermato (regolaAltraProfessione del nucleo). */
   regolaTema?: string;
+  /**
+   * Revisione v7 (08/12/2026): i titoli delle storie dei lotti precedenti
+   * dello stesso brand (titoliDeiLotti). I lotti si ripetevano da una
+   * settimana all'altra («Mobilità della spalla», «Dove avverti più tensione
+   * posturale?»).
+   */
+  titoliUsati?: string[];
 };
 
 /** Cosa deve essere una storia di ogni tipologia: l'etichetta deve combaciare col contenuto. */
@@ -232,7 +240,9 @@ const COSA_E: Record<string, string> = {
   curiosita: 'un fatto interessante sul corpo o sul disturbo',
   mito_verita: 'parte da una convinzione diffusa e dice come stanno le cose',
   consiglio: 'un consiglio pratico per la giornata',
-  sapevi_che: 'un dato o un meccanismo poco conosciuto, che inizia con «Lo sapevi che…»',
+  // Revisione v7: il titolo non ripete l'etichetta («Lo sapevi che...» sotto
+  // «Lo Sapevi Che?»): l'etichetta la mette già la grafica.
+  sapevi_che: 'un dato o un meccanismo poco conosciuto; il titolo dice il dato, non «Lo sapevi che…»',
   domanda_aperta: 'una domanda a chi guarda, che risponde alla storia',
   mini_esercizio: 'un gesto da fare in pochi passi',
   cosa_succede_visita: 'racconta un momento della visita (cosa chiedi, cosa guardi, cosa spieghi); non smonta miti e non dà consigli',
@@ -241,6 +251,104 @@ const COSA_E: Record<string, string> = {
 /** Le zone del corpo nominate nel Brand Kit, per tenere gli esercizi in nicchia. */
 function zoneDelKit(c: ClienteStorie): string[] {
   return [...distrettiIn(testoDelKit(c))];
+}
+
+/** I servizi del Kit (o, senza Kit, quelli letti dal sito). */
+export function serviziDelCliente(c: ClienteStorie | null | undefined): string[] {
+  const k = lista(c?.kit?.servizi);
+  return k.length ? k : lista(c?.clientInfo?.services);
+}
+
+/**
+ * Revisione v7 (08/12/2026), come nei post: il nutrizionista fra i servizi
+ * del Kit è «il nutrizionista del nostro studio» (regolaCampoDelloStudio del
+ * semaforo) e un servizio del Kit non è mai l'errore. Chi è già nutrizionista
+ * o psicologo non rimanda a sé stesso.
+ */
+export function regoleDelloStudio(c: ClienteStorie | null | undefined, tema = ''): string {
+  const servizi = serviziDelCliente(c);
+  if (servizi.length === 0) return '';
+  const proprio = /nutrizionist|dietist|dietolog|psicolog|psicoterap/iu.test(`${c?.profession?.label || ''} ${c?.focus || ''}`);
+  return [proprio ? '' : regolaCampoDelloStudio(tema, testoDelKit(c), servizi), regolaServiziDelloStudio(servizi)].filter(Boolean).join('\n\n');
+}
+
+type LottoArchiviato = { source_type?: unknown; created_at?: unknown; stories?: unknown };
+
+/**
+ * I titoli delle storie dei lotti precedenti dello stesso brand, dal più
+ * recente, senza doppioni: al massimo `lotti` lotti e `massimo` titoli. Fuori
+ * le seconde card dei quiz («Risposta: A», «Cosa ne pensiamo»), che hanno un
+ * titolo fisso per costruzione.
+ */
+export function titoliDeiLotti(archivio: LottoArchiviato[] | null | undefined, lotti = 8, massimo = 60): string[] {
+  const visti = new Set<string>();
+  const out: string[] = [];
+  const ordinati = (Array.isArray(archivio) ? archivio : [])
+    .filter((b) => b && (b.source_type === undefined || b.source_type === 'topic'))
+    .sort((a, b) => (Date.parse(String(b.created_at || '')) || 0) - (Date.parse(String(a.created_at || '')) || 0))
+    .slice(0, lotti);
+  for (const b of ordinati) {
+    for (const st of Array.isArray(b.stories) ? b.stories : []) {
+      const x = (st || {}) as { headline?: unknown; cardType?: unknown };
+      if (x.cardType === 'quiz_risposta') continue;
+      const h = testo(x.headline);
+      const k = h.toLocaleLowerCase('it').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      if (!k || visti.has(k)) continue;
+      visti.add(k);
+      out.push(h);
+      if (out.length >= massimo) return out;
+    }
+  }
+  return out;
+}
+
+// ── Titolo uguale all'etichetta (revisione v7) ──────────────────────────
+//
+// «Lo sapevi che...» sotto l'etichetta «Lo Sapevi Che?», «Mito o Verità sulla
+// cervicale» sotto «Mito o Verità?»: la grafica mette già l'etichetta sopra.
+
+const PREFISSI_ETICHETTA: Record<string, RegExp> = {
+  sapevi_che: /^\s*(?:lo\s+)?sapevi\s+che(?![\p{L}])[\s.…:,!?–-]*/iu,
+  mito_verita: /^\s*(?:mito\s+o\s+verit[àa]|vero\s+o\s+falso|falso\s+mito)(?![\p{L}])\s*[?:,–-]?\s*/iu,
+  curiosita: /^\s*(?:una\s+)?curiosit[àa](?![\p{L}])\s*[:,–-]\s*/iu,
+  consiglio: /^\s*(?:il\s+)?consiglio(?:\s+del\s+giorno)?(?![\p{L}])\s*[:,–-]\s*/iu,
+  domanda_aperta: /^\s*domanda(?:\s+aperta)?(?![\p{L}])\s*[:,–-]\s*/iu,
+  mini_esercizio: /^\s*(?:mini[\s-]+)?esercizio(?![\p{L}])\s*[:,–-]\s*/iu,
+  cosa_succede_visita: /^\s*cosa\s+succede\s+in\s+visita(?![\p{L}])\s*[?:,–-]?\s*/iu,
+};
+// «sulla cervicale» resta «la cervicale».
+const SU_ARTICOLO: Array<[RegExp, string]> = [
+  [/^sull['’]\s*/iu, "l'"], [/^sulla\s+/iu, 'la '], [/^sullo\s+/iu, 'lo '], [/^sul\s+/iu, 'il '],
+  [/^sugli\s+/iu, 'gli '], [/^sulle\s+/iu, 'le '], [/^sui\s+/iu, 'i '], [/^su\s+/iu, ''], [/^di\s+/iu, ''],
+];
+
+const normale = (t: string): string => t.toLocaleLowerCase('it').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * Il titolo senza l'etichetta della tipologia davanti, o null se non la
+ * ripete. Se dopo l'etichetta resta poco (meno di 16 caratteri: «la
+ * cervicale»), il titolo viene dalla prima frase
+ * del testo (al massimo 50 caratteri); se neanche quella va, '' (da segnalare).
+ */
+export function titoloSenzaEtichetta(s: { type?: unknown; cardType?: unknown; headline?: unknown; text?: unknown; typeLabel?: unknown }): string | null {
+  if (s.cardType === 'quiz_domanda' || s.cardType === 'quiz_risposta') return null;
+  const tipo = testo(s.type);
+  const h = testo(s.headline);
+  if (!h) return null;
+  const etichetta = TIPI_STORIA.find((x) => x.id === tipo)?.label || testo(s.typeLabel);
+  const uguale = !!etichetta && normale(h) === normale(etichetta);
+  const re = PREFISSI_ETICHETTA[tipo];
+  if (!uguale && !(re && re.test(h))) return null;
+  let resto = uguale ? '' : h.replace(re!, '').trim();
+  for (const [da, a] of SU_ARTICOLO) if (da.test(resto)) { resto = resto.replace(da, a); break; }
+  resto = resto.replace(/^[\s.…:,–-]+/u, '').replace(/[\s.…]+$/u, '').trim();
+  // «Lo sapevi che il collo pesa 5 kg?»: tolta l'etichetta, non è più una domanda.
+  if (tipo === 'sapevi_che') resto = resto.replace(/\?+$/u, '').trim();
+  if (resto.length >= 16) return resto.charAt(0).toLocaleUpperCase('it') + resto.slice(1);
+  const primaFrase = (testo(s.text).replace(PREFISSI_ETICHETTA.sapevi_che, '').match(/^[^.!?\n]+[.!?]?/u) || [''])[0].replace(/[.]+$/u, '').trim();
+  if (primaFrase.length >= 12 && primaFrase.length <= 50) return primaFrase.charAt(0).toLocaleUpperCase('it') + primaFrase.slice(1);
+  if (resto.length >= 4) return resto.charAt(0).toLocaleUpperCase('it') + resto.slice(1);
+  return '';
 }
 
 /** Prompt per scrivere un blocco di storie (o una sola, per «rigenera»). */
@@ -272,6 +380,7 @@ export function promptBlocco(o: OpzioniPrompt): string {
   const photoHint = prof?.photoExamples?.length ? `\n- Esempi coerenti con la professione: ${prof.photoExamples.slice(0, 3).join(' | ')}` : '';
   const sanitario = eSanitario(c);
   const coseBrand = regolaCoseDelBrand(c.coseDaNonDire || []);
+  const studio = sanitario ? regoleDelloStudio(c, tema) : '';
 
   return `Crea ESATTAMENTE ${o.compiti.length} storie Instagram per "${nomeCliente}"${c.city ? ', ' + c.city : ''}.${blocco}
 Tono: ${c.tone || 'amichevole'}.${c.focus ? '\nFocus dello studio: ' + c.focus : ''}${profBlock}
@@ -298,6 +407,10 @@ TITOLI (headline):
 - Mai un esito o una promessa: vietati «Sollievo rapido…», «Addio al mal di…», «Risolvi…», «Via il dolore», «in pochi minuti», «subito».
 - Niente punti esclamativi (al massimo uno in tutto il blocco).
 - Massimo 50 caratteri.
+- Il titolo non ripete l'etichetta della tipologia, che la grafica mette già sopra: niente «Lo sapevi che…» sotto «Lo Sapevi Che?», niente «Mito o verità sulla cervicale» sotto «Mito o Verità?», niente «Curiosità:» o «Consiglio:» davanti. Scrivi direttamente il dato, la convinzione, il gesto.${o.titoliUsati && o.titoliUsati.length ? `
+
+=== TITOLI GIÀ USATI NELLE STORIE DI QUESTO BRAND (non riusarli, nemmeno con parole quasi uguali: trova un altro lato del tema) ===
+${o.titoliUsati.map((t) => `- ${t}`).join('\n')}` : ''}
 
 LIMITI TESTO (il testo sta in un template 1080x1920):
 - text: massimo 200 caratteri, frasi corte e dirette, niente paragrafi lunghi.
@@ -330,7 +443,7 @@ Il campo "type" è uno tra: ${tipiUsati.join(', ')}. Per i quiz "type" è "quiz"
 NO CTA commerciali. NO prezzi. NO numeri di telefono.
 ${regolaData(o.oggi)}
 
-${regolaFattiStudio(c.kit?.fatti_studio)}${sanitario ? '\n\n' + REGOLA_CLAIM + '\n\n' + REGOLA_SEMAFORO : ''}${coseBrand ? '\n\n' + coseBrand : ''}${o.richiestaRiscritta ? `\n\n=== LA RICHIESTA VA RISCRITTA ===\nLa richiesta contiene una promessa o una promozione: non ripeterla in nessuna storia. Scrivi cosa fai, per chi e come, senza esiti, tempi, sedute, prezzi o scadenze.` : ''}${o.regolaTema ? '\n\n' + o.regolaTema : ''}${o.extra ? '\n\n' + o.extra : ''}`;
+${regolaFattiStudio(c.kit?.fatti_studio)}${sanitario ? '\n\n' + REGOLA_CLAIM + '\n\n' + REGOLA_SEMAFORO : ''}${coseBrand ? '\n\n' + coseBrand : ''}${studio ? '\n\n' + studio : ''}${o.richiestaRiscritta ? `\n\n=== LA RICHIESTA VA RISCRITTA ===\nLa richiesta contiene una promessa o una promozione: non ripeterla in nessuna storia. Scrivi cosa fai, per chi e come, senza esiti, tempi, sedute, prezzi o scadenze.` : ''}${o.regolaTema ? '\n\n' + o.regolaTema : ''}${o.extra ? '\n\n' + o.extra : ''}`;
 }
 
 type StoriaGrezza = { type?: unknown; cardType?: unknown; typeLabel?: unknown; emoji?: unknown; headline?: unknown; text?: unknown; photoQuery?: unknown; sondaggio?: unknown };
@@ -667,6 +780,12 @@ export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: Cli
     }
     const cauto = conCautelaStoria(s, sanitario);
     if (cauto !== String(s.text || '').trim()) { s.text = cauto; nota(s, 'Aggiunta la frase di cautela: la storia propone un gesto da fare.'); }
+    // Revisione v7: il titolo non ripete l'etichetta.
+    const senza = titoloSenzaEtichetta(s);
+    if (senza) {
+      nota(s, `Il titolo «${s.headline}» ripeteva l'etichetta «${etichettaTipo(s)}»: ora è «${senza}».`);
+      s.headline = senza;
+    }
   }
 
   for (let i = 0; i < out.length; i++) {
