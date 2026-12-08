@@ -236,6 +236,20 @@ export function somiglianzaParole(a: unknown, b: unknown): number {
   return comuni / Math.min(A.size, B.size);
 }
 
+// Prova dal vivo dell'08/12/2026 sera (lotto di 5 reel sulla cervicale): la
+// frase di cautela, uguale in ogni AZIONE, faceva sembrare «quasi uguali»
+// «Da seduto, inclina l'orecchio verso la spalla» e «Osserva il tuo respiro
+// da seduto». Nei confronti conta solo il gesto.
+const RIMANDO_AL_MEDICO = /(?:^|[^\p{L}])(?:medic[oi]|professionist\p{L}*|specialist\p{L}*|pronto\s+soccorso)(?![\p{L}])/iu;
+
+/** Il gesto dell'azione, senza le frasi di cautela (quella fissa e quelle scritte dal modello che rimandano al medico). */
+export function gestoDellAzione(azione: unknown): string {
+  const t = String(azione ?? '').split(FRASE_CAUTELA).join(' ').split(FRASE_MEDICO_FARMACI).join(' ');
+  return (t.match(/[^.!?\n]+[.!?]*/gu) || [])
+    .filter((f) => !RIMANDO_AL_MEDICO.test(f))
+    .join(' ').replace(/\s+/g, ' ').trim();
+}
+
 // ── Angoli del lotto ──
 
 /**
@@ -251,6 +265,14 @@ export interface AngoloReel {
   gancio: string;
   /** La cosa che la persona non sa, in una frase. */
   idea: string;
+  /**
+   * Prova dal vivo dell'08/12/2026 sera: perché succede, il meccanismo che la
+   * SPIEGAZIONE racconta. Diverso per ogni angolo: con idee diverse, tre
+   * script su cinque spiegavano lo stesso («i muscoli restano contratti tutta
+   * la notte»). Vuoto se il modello non l'ha dato o se ripete quello di un
+   * altro angolo: allora lo script ne sceglie uno diverso da quelli degli altri.
+   */
+  perche: string;
   /** Solo per il gancio «Errore da evitare»: l'errore concreto, da dire subito. */
   errore: string;
   /** Il gesto da provare da soli. */
@@ -288,7 +310,9 @@ export function sistemaAngoli(raw: unknown, quanti: number): AngoloReel[] {
     if (!v || typeof v !== 'object') continue;
     const a = v as Record<string, unknown>;
     const gancio = testo(a.gancio, 200);
-    const azione = testo(a.azione);
+    // Il modello scrive la cautela anche nell'azione dell'angolo: la si toglie
+    // (lo script la rimette dove serve), così non rende «uguali» due gesti diversi.
+    const azione = gestoDellAzione(testo(a.azione));
     if (!gancio || !azione) continue;
     if (out.some((o) => somiglianzaParole(o.gancio, gancio) >= 0.7 || somiglianzaParole(o.azione, azione) >= 0.7)) continue;
     if (tipiUsati.size >= TIPI_GANCIO.length) tipiUsati = new Set();
@@ -298,11 +322,14 @@ export function sistemaAngoli(raw: unknown, quanti: number): AngoloReel[] {
     let parola = parolaMaiuscola(a.parola_cta);
     if (paroleUsate.has(parola)) parola = '';
     if (parola) paroleUsate.add(parola);
+    let perche = testo(a.perche);
+    if (perche && out.some((o) => o.perche && somiglianzaParole(o.perche, perche) >= 0.6)) perche = '';
     out.push({
       titolo: testo(a.titolo, 120) || gancio,
       tipo_gancio: tipo,
       gancio,
       idea: testo(a.idea),
+      perche,
       errore: tipo === 'negativo' ? testo(a.errore) : '',
       azione,
       parola_cta: parola,
@@ -323,6 +350,13 @@ export interface PezziScript {
    * «Il tuo cuscino forse non c'entra nulla»).
    */
   tesi?: string;
+  /**
+   * Prova dal vivo dell'08/12/2026 sera: il «perché succede» dell'angolo,
+   * passato agli altri script del lotto perché non spieghino con lo stesso
+   * meccanismo. Va confrontato dal modello: lo stesso perché detto con altre
+   * parole ha in comune due parole su nove, quanto due perché diversi.
+   */
+  perche?: string;
 }
 
 interface SezioneTesto { nome?: unknown; testo?: unknown }
@@ -439,12 +473,21 @@ export function doppioneDi(nuovo: PezziScript, altri: PezziScript[]): string[] {
     if (nuovo.gancio && a.gancio && giaDetto({ gancio: nuovo.gancio }, [{ gancio: a.gancio }]).length > 0) {
       perche.push(`il gancio è quasi uguale a «${a.gancio}»`);
     }
-    if (nuovo.azione && a.azione && somiglianzaParole(nuovo.azione, a.azione) >= 0.6) {
-      perche.push(`l'azione è quasi uguale a «${a.azione}»`);
+    // Solo il gesto: la frase di cautela è la stessa in ogni azione.
+    const gesto = gestoDellAzione(nuovo.azione);
+    const gestoAltro = gestoDellAzione(a.azione);
+    if (gesto && gestoAltro && somiglianzaParole(gesto, gestoAltro) >= 0.6) {
+      perche.push(`l'azione è quasi uguale a «${gestoAltro}»`);
     }
+    // Prova dal vivo dell'08/12/2026: «Scrivi SPALLA nei commenti e ti spiego
+    // cosa fare» era «la stessa chiusura» di «Scrivi COLLO…». Con due parole
+    // diverse da commentare la chiusura è diversa: il resto della frase si
+    // confronta solo quando una delle due non ha la parola.
     const p = parolaDellaCta(nuovo.cta);
-    if ((p && p === parolaDellaCta(a.cta)) || (nuovo.cta && a.cta && giaDetto({ cta: nuovo.cta }, [{ cta: a.cta }]).length > 0)) {
-      perche.push(`la chiusura è la stessa di «${a.cta}»${p ? ` (parola ${p})` : ''}`);
+    const pa = parolaDellaCta(a.cta);
+    const stessaFrase = (!p || !pa) && !!nuovo.cta && !!a.cta && giaDetto({ cta: nuovo.cta }, [{ cta: a.cta }]).length > 0;
+    if ((p && p === pa) || stessaFrase) {
+      perche.push(`la chiusura è la stessa di «${a.cta}»${p && p === pa ? ` (parola ${p})` : ''}`);
     }
   }
   return [...new Set(perche)];

@@ -16,7 +16,7 @@ import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shar
 import {
   PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente,
   captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
-  ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, hashtagDiNicchia,
+  ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, gestoDellAzione, hashtagDiNicchia,
   istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
   tempiDaParole, temaChiedeFattiStudio, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
@@ -64,6 +64,8 @@ function pezziDalBody(v: unknown): PezziScript[] {
     cta: str(x?.cta, 200),
     // Revisione v7: la tesi degli altri script, per non contraddirla.
     tesi: str(x?.tesi, 400),
+    // Prova dal vivo dell'08/12: il loro «perché succede», da non usare.
+    perche: str(x?.perche),
   })).filter((x) => x.gancio || x.azione || x.cta || x.tesi);
 }
 
@@ -274,6 +276,7 @@ Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "tipo_gancio": quello indicato sotto, nell'ordine;
 - "titolo": l'angolo in una riga;
 - "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA);
+- "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con i muscoli che restano contratti per ore, nessun altro usa questa spiegazione);
 - "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre errori»): il reel ne spiega una sola;
 - "errore": solo per «negativo», l'errore concreto in parole semplici (es. «girare il collo di scatto appena sveglio»), che il reel dirà subito; altrimenti "";
 - "azione": UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento);
@@ -283,7 +286,7 @@ Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa 
 Tipi di gancio, nell'ordine:
 ${tipi.map((t, i) => `${i + 1}. ${t.id} (${t.nome}): ${t.istruzione}`).join("\n")}
 
-Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","gancio":"…","errore":"…","azione":"…","parola_cta":"…"}]}`;
+Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche":"…","gancio":"…","errore":"…","azione":"…","parola_cta":"…"}]}`;
       const r = await callGeminiWithRetry({
         apiKey: GEMINI_API_KEY,
         maxRetries: 2,
@@ -349,13 +352,14 @@ DURATA: ${durata} secondi = ${P.obiettivo} parole in tutto (tra ${P.min} e ${P.m
 TIPO DI GANCIO: ${gancio.nome}, cioè ${gancio.istruzione}.${angolo ? `
 ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: seguilo):
 - Idea: ${angolo.idea || angolo.titolo}
+- Perché succede (la SPIEGAZIONE racconta questo meccanismo, con parole tue, e non quello degli altri script): ${angolo.perche || "scegline uno diverso da quelli degli altri script del lotto"}
 - Gancio da cui partire: «${angolo.gancio}» (puoi limarlo, non cambiarne l'idea)${angolo.errore ? `
 - L'errore da DIRE entro la frase dopo il gancio, con parole concrete: ${angolo.errore}` : ""}
 - Azione da far provare: ${angolo.azione}
 - Parola della CTA: ${(altraProfessione && ctaSulCampoAltrui(angolo.parola_cta) ? "" : angolo.parola_cta) || "scegline una legata a questo angolo"}` : quanti > 1 ? `
 Questo è lo script ${Number(variante) + 1} di ${quanti}: gli altri usano altri tipi di gancio. Scegli anche un angolo tuo sul tema (una causa, un errore, un segnale, un falso mito), non il più ovvio.` : ""}${altri.length ? `
-GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (gancio, azione e parola della CTA devono essere diversi):
-${altri.map((a) => `- gancio «${a.gancio}» · azione «${a.azione}» · chiusura «${a.cta}»`).join("\n")}${altri.some((a) => a.tesi) ? `
+GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (gancio, azione, parola della CTA e perché succede devono essere diversi: la SPIEGAZIONE di questo script non racconta il meccanismo di un altro, nemmeno con altre parole):
+${altri.map((a) => `- gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · chiusura «${a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}`).join("\n")}${altri.some((a) => a.tesi) ? `
 E dicono queste cose: lo script è diverso ma NON le contraddice (se un altro mette il cuscino fra le cause, questo non dice che il cuscino non c'entra, e viceversa):
 ${altri.filter((a) => a.tesi).map((a) => `- «${a.tesi}»`).join("\n")}` : ""}` : ""}
 
