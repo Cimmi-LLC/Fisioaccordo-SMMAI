@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useSaldoCrediti } from '@/hooks/useSaldoCrediti';
 import { messaggioErrore } from '@/lib/errors';
 
-import { EURO_PER_CREDITO, costiPerImpostazioni, immaginiAPagamento, inEuro } from '@/lib/costiImmagini';
+import { CREDITO_IN_EURO, costiPerImpostazioni, immaginiAPagamento, prezzoDelMotore } from '@/lib/costiImmagini';
 
 export const IMAGE_MODELS = [
   {
@@ -133,7 +133,8 @@ const ImageModelCard: React.FC = () => {
                     )}
                   </span>
                   <span className="text-[11px] font-bold whitespace-nowrap" style={{ color: active ? 'var(--rosa)' : 'var(--ink3)' }}>
-                    {opt.credits === 0 ? 'Gratis' : opt.credits + (opt.credits === 1 ? ' credito' : ' crediti') + ' · ' + inEuro(opt.credits * EURO_PER_CREDITO) + ' a immagine'}
+                    {/* Revisione v7: lo stesso modo di scrivere i costi del riquadro sopra (euro, poi crediti). */}
+                    {prezzoDelMotore(opt.value)}
                   </span>
                 </span>
                 <span className="block text-[11px] mt-1" style={{ color: 'var(--ink3)' }}>
@@ -145,8 +146,8 @@ const ImageModelCard: React.FC = () => {
         </div>
         <p className="text-[11px] mt-4" style={{ color: 'var(--ink3)' }}>
           {immaginiAPagamento(activeBrand as { genome?: unknown } | null, 6) > 0
-            ? '1 credito = 0,10 euro. Un carosello da 6 slide consuma 6 volte i crediti del motore scelto. Con il template approvato le slide usano Nano Banana: con GPT Image 2 e Foto di repertorio le slide si fanno comunque con Nano Banana 2, per ora.'
-            : '1 credito = 0,10 euro. Le slide di post e caroselli le disegna lo strumento con le foto dello studio: non usano crediti. Il motore scelto qui crea le immagini generate, per esempio quelle delle storie.'}
+            ? `${CREDITO_IN_EURO}. Un carosello da 6 slide consuma 6 volte i crediti del motore scelto. Con il template approvato le slide usano Nano Banana: con GPT Image 2 e Foto di repertorio le slide si fanno comunque con Nano Banana 2, per ora.`
+            : `${CREDITO_IN_EURO}. Le slide di post e caroselli le disegna lo strumento con le foto dello studio: non usano crediti. Il motore scelto qui crea le immagini generate, per esempio quelle delle storie.`}
         </p>
       </CardContent>
     </Card>
