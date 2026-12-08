@@ -30,6 +30,7 @@ import { conMinacce } from '@/lib/brand/postCaroselli';
 import { brandSanitario } from '@/lib/semaforoBrand';
 import { scaricaInFila } from '@/lib/scaricaSlide';
 import { messaggioErrore } from '@/lib/errors';
+import { tempoSlide } from '@/lib/tempiAttesa';
 
 type Modifica = { title?: string; body?: string };
 
@@ -228,7 +229,8 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
           <div className="mb-4 space-y-1.5">
             <MinimalProgressBar current={chiuse} total={slides.length || 1} label="Genero le slide" />
             <p className="text-[11px]" style={{ color: 'var(--ink3)' }}>
-              Circa 20-40 secondi a slide. Puoi restare qui: si aggiornano da sole, non ricaricare la pagina.
+              {/* Revisione v7: coi layout le slide arrivano in pochi secondi (era «Circa 20-40 secondi a slide» per tutti). */}
+              {tempoSlide(slides.length || 1, !!genome?.layout).replace(/^c/, 'C')}. Puoi restare qui: si aggiornano da sole, non ricaricare la pagina.
             </p>
           </div>
         )}

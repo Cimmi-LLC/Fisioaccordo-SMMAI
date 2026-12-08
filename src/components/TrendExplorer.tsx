@@ -13,6 +13,7 @@ import { avvisoDopoRisultati, avvisoTema, esempiInTema, nicchiaDelKit, testoDelK
 import { chiaveUltima, ricercaDelSito, sitoDellaRicerca } from '@/services/trendUltima';
 import { numeroBreve } from '@/lib/brand/virali';
 import SviluppaIdea from '@/components/SviluppaIdea';
+import { TEMPO_TREND } from '@/lib/tempiAttesa';
 
 interface TrendExplorerProps {
   onUseTrend?: (topic: string) => void;
@@ -242,7 +243,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
         )}
         {searching && (
           <p role="status" className="text-xs text-muted-foreground">
-            Cerco i temi e i video di esempio nella libreria: ci vogliono 30-60 secondi, resta su questa pagina.
+            Cerco i temi e i video di esempio nella libreria: ci vogliono {TEMPO_TREND}, resta su questa pagina.
           </p>
         )}
         {!searching && trends.length > 0 && lastNiche && quando && (
@@ -326,7 +327,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
             </button>
             {searching && (
               <p className="text-xs text-muted-foreground text-center">
-                Ci vogliono 30-60 secondi, resta su questa pagina.
+                Ci vogliono {TEMPO_TREND}, resta su questa pagina.
               </p>
             )}
           </div>

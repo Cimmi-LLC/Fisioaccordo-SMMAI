@@ -475,12 +475,17 @@ export function copertinaTroppoLunga(titolo: unknown): boolean {
  * dall'01/12/2026, quando le disegna il server: 5 slide in 8-27 secondi, 10
  * slide in 33, 1 slide in 2-7 (revisione v4: «tempi reali»). I 150 secondi
  * del 27/11 erano il giorno del database fermo, non il tempo normale.
+ * Revisione v7 (08/12/2026), misure nuove: testo di un carosello in 22
+ * secondi (dal 29/11 al 08/12 fra 11 e 61, a metà 20); 5 slide in 6-8
+ * secondi dopo il testo. Con 4 post resta la misura del 27/11 (fino a 127
+ * secondi). La stima di prima (30-90 secondi il testo di un post, «circa
+ * 20-40 secondi a slide») era molto più del tempo reale.
  */
 export function stimaTempi(post: number, slide: number): { testo: [number, number]; slide: [number, number]; frase: string } {
   const n = Math.max(1, Math.min(4, Math.round(post) || 1));
   const s = Math.max(1, Math.min(10, Math.round(slide) || 1));
-  const testoS: [number, number] = [30 + 10 * (n - 1), 90 + 12 * (n - 1)];
-  const slideS: [number, number] = [Math.max(5, 2 * s), 10 + 4 * s];
+  const testoS: [number, number] = [10 + 5 * (n - 1), 40 + 30 * (n - 1)];
+  const slideS: [number, number] = [Math.max(4, s), 5 + 3 * s];
   const frase = `Il testo arriva in ${intervalloTempo(testoS)}; poi le slide grafiche, circa ${intervalloTempo(slideS)}${n > 1 ? ' per ogni post (i post vanno avanti insieme)' : ''}. Le slide le prepara il server: puoi anche chiudere la pagina e ritrovarle in «Caroselli prodotti».`;
   return { testo: testoS, slide: slideS, frase };
 }

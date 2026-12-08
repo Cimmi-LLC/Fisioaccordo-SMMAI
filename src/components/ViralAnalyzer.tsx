@@ -13,6 +13,7 @@ import { messaggioErrore } from '@/lib/errors';
 import { senzaMarkdown } from '@/lib/testoMarkdown';
 import { MAX_VIDEO_MB, controllaFile, inItaliano, linkScriptDaAnalisi, punteggioDelRisultato, tipoDelFile, titoloAnalisi } from '@/lib/analisiPost';
 import { ErroreVideo, comprimiVideo, ispezionaVideo, puoComprimere } from '@/lib/comprimiVideo';
+import { tempoAnalisiVideo } from '@/lib/tempiAttesa';
 
 /** Un errore che resta a schermo (v5: il messaggio spariva dopo pochi secondi). */
 interface ErroreAVista { titolo: string; messaggio: string }
@@ -330,7 +331,7 @@ const ViralAnalyzer: React.FC = () => {
               {busy ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  {compressione !== null ? 'Riduco il video…' : uploading && !analyzing ? 'Carico il video…' : 'Analizzo… (30-90 secondi)'}
+                  {compressione !== null ? 'Riduco il video…' : uploading && !analyzing ? 'Carico il video…' : `Analizzo… (${tempoAnalisiVideo(videoFile ? videoFile.size / 1048576 : null)})`}
                 </>
               ) : (
                 'Analizza video'

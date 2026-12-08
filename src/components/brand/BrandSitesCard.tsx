@@ -12,6 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { messaggioErrore } from '@/lib/errors';
 import { listSites, addSite, setPrimary, removeSite, renameSite, type BrandSite } from '@/services/brandSites';
 import { normalizeWebsiteUrl } from '@/utils/url';
+import { TEMPO_SITO } from '@/lib/tempiAttesa';
 
 interface Props {
   brandId: string;
@@ -135,7 +136,7 @@ const BrandSitesCard: React.FC<Props> = ({ brandId, userId, onPrimaryChange, onA
                   className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg disabled:opacity-50"
                   style={{ backgroundColor: 'var(--viola)', color: '#fff', border: 'none', cursor: 'pointer' }}>
                   {analyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                  {analyzing ? 'Leggo il sito… (fino a un minuto)' : s.last_analyzed_at ? 'Rianalizza' : 'Analizza'}
+                  {analyzing ? `Leggo il sito… (${TEMPO_SITO})` : s.last_analyzed_at ? 'Rianalizza' : 'Analizza'}
                 </button>
                 {!s.is_primary && (
                   <button type="button" disabled={busy}
