@@ -18,6 +18,7 @@
 import { claimSanitari, coseDelBrandTrovate } from './metodoCopy.ts';
 import { campoDiAltraProfessione, consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
 import { argomentoVideo, senzaDoppioni, type AnalisiVideo } from './virali.ts';
+import { DISTRETTI, distrettiIn } from './fotoStorie.ts';
 
 /** I campi del Brand Kit che servono qui (riga di `brands` letta con select('*')). */
 export type KitPerIdee = {
@@ -418,6 +419,34 @@ function testaDelVideo(v: VideoPerEsempio): string {
 }
 
 /**
+ * La parte del corpo di cui parla per prima un testo (la più vicina
+ * all'inizio), o null. Revisione v7 (08/12/2026): sotto «compensazioni
+ * posturali», cercando «mal di schiena e cervicale», c'erano due video sulla
+ * caviglia che nominavano anche la schiena.
+ */
+export function zonaPrincipale(testo: unknown): string | null {
+  const t = String(testo ?? '');
+  let meglio: { nome: string; i: number } | null = null;
+  for (const [nome, re] of DISTRETTI) {
+    const m = re.exec(t);
+    if (m && (!meglio || m.index < meglio.i)) meglio = { nome, i: m.index };
+  }
+  return meglio ? meglio.nome : null;
+}
+
+/**
+ * Vero se il video parla per primo di una parte del corpo che né il tema né
+ * la nicchia nominano. Se tema e nicchia non nominano parti del corpo
+ * («Vertigini posizionali»), non si toglie niente.
+ */
+function fuoriZona(testaVideo: string, tema: string, nicchia: string): boolean {
+  const zone = distrettiIn(`${tema}\n${nicchia}`);
+  if (zone.size === 0) return false;
+  const z = zonaPrincipale(testaVideo);
+  return !!z && !zone.has(z);
+}
+
+/**
  * Uno o due video della libreria Video virali che parlano dello stesso tema,
  * i più sopra la media del loro canale per primi. Vuoto se nessuno ne parla.
  * Prova dal vivo del 01/12/2026, su 300 video di fisioterapia: un video vale
@@ -438,6 +467,7 @@ export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 
     .map((v) => {
       const testa = new Set(radici(testaDelVideo(v)));
       if (N.length > 0 && !N.some((r) => testa.has(r))) return { v, punti: 0, inTesta: false };
+      if (fuoriZona(testaDelVideo(v), tema, nicchia)) return { v, punti: 0, inTesta: false };
       const resto = new Set(radici([v.didascalia, String(v.trascrizione || '').slice(0, 600)].join(' ')));
       let punti = 0;
       let inTesta = false;
@@ -472,11 +502,13 @@ export function esempiPerTema(tema: string, video: VideoPerEsempio[], massimo = 
  * regola di esempiPerTema, sull'argomento del video). Serve per le ricerche
  * già salvate e finché la funzione dei Trend non è aggiornata.
  */
-export function esempiInTema<E extends { argomento?: string | null }>(esempi: E[] | null | undefined, nicchia: string): E[] {
+export function esempiInTema<E extends { argomento?: string | null }>(esempi: E[] | null | undefined, nicchia: string, tema = ''): E[] {
   const N = radici(nicchia);
   const lista = Array.isArray(esempi) ? esempi : [];
-  if (N.length === 0) return lista;
-  return lista.filter((e) => {
+  // Revisione v7: anche la parte del corpo (col tema dell'idea, se c'è).
+  const inZona = lista.filter((e) => !fuoriZona(String(e?.argomento || ''), tema, nicchia));
+  if (N.length === 0) return inZona;
+  return inZona.filter((e) => {
     const A = new Set(radici(e?.argomento));
     return N.some((r) => A.has(r));
   });

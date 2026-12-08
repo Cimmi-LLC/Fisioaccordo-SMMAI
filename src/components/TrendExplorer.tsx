@@ -283,10 +283,10 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
 
                 {/* 1-2 video della libreria Video virali che parlano di questo tema. */}
                 {/* Revisione v6: la riga c'è solo se un video parla davvero del tema cercato. */}
-                {esempiInTema(trend.esempi, lastNiche).length > 0 && (
+                {esempiInTema(trend.esempi, lastNiche, trend.topic).length > 0 && (
                   <div className="space-y-1">
                     <div className="text-[10px] font-semibold" style={{ color: 'var(--ink3)' }}>Ne parlano nella libreria Video virali:</div>
-                    {esempiInTema(trend.esempi, lastNiche).map((e) => (
+                    {esempiInTema(trend.esempi, lastNiche, trend.topic).map((e) => (
                       <a
                         key={e.id}
                         href={e.url}
