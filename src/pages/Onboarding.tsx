@@ -18,6 +18,7 @@ import { BrandProfile, EMPTY_BRAND, TONO_OPTIONS, PERSONA_OPTIONS, categorieOpti
 import { detectProfession, isProfessionId } from '@/lib/brand/profession';
 import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
 import { risultatoAnalisi, ETICHETTA_PERSONA } from '@/lib/analisiSito';
+import { analizzaIlBrand } from '@/services/siteAnalysis';
 import logo from '@/assets/logo-fisioaccordo.png';
 import SinglePhotoUpload from '@/components/brand/SinglePhotoUpload';
 import ProfessionSelect from '@/components/brand/ProfessionSelect';
@@ -329,9 +330,8 @@ const Onboarding = () => {
     const daInstagram = scrapeData?.source === 'instagram';
     // Analyze (la foto profilo in base64 resta qui: all'AI non serve)
     const { logoDataUrl, ...scrapedForAi } = scrapeData;
-    const { data: analyzeData, error: analyzeErr } = await supabase.functions.invoke('analyze-brand', {
-      body: { scrapedData: scrapedForAi }
-    });
+    // Revisione v7: se il sito non è cambiato, la stessa analisi di prima.
+    const { data: analyzeData, error: analyzeErr } = await analizzaIlBrand(scrapedForAi);
 
     if (analyzeErr || analyzeData?.error || !analyzeData?.brandProfile) {
       toast({

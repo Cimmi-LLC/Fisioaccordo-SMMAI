@@ -11,6 +11,7 @@
 // - le modifiche da portare nel modulo per le voci spuntate.
 import { kitSenzaPromesse, frasiDaRiscrivere, CAMPI_TESTO, CAMPI_LISTA, ETICHETTE_CAMPI, type CampoKit, type FraseRiscritta } from '@/lib/brand/kitPulito';
 import { contattiDalSito, fattiDalSito, unisciFatti, personaDalTesto, alPlurale, testoDelSito, type ContattiSito, type DatiGrezziSito } from '@/lib/brand/datiDelSito';
+import { stessaSostanza } from '@/lib/brand/analisiStabile';
 import { siteGroundedColors } from '@/lib/siteColors';
 import type { BrandProfile } from '@/types/brand';
 
@@ -169,7 +170,24 @@ function valoreOra(current: BrandProfile, k: ChiaveVoce): string | string[] {
   }
 }
 
-/** Le voci da proporre: c'è un valore dal sito ed è diverso da quello di adesso. */
+/**
+ * Voci scritte dal modello con parole sue: due analisi dello stesso sito
+ * possono dirle in modo diverso. Revisione v7 (08/12/2026): «due analisi
+ * dello stesso sito danno testi diversi (mission e descrizione riscritte da
+ * capo)»: se dicono le stesse cose di quelle del Kit non si propongono.
+ * Logo, colori, persona, città e fatti dello studio si leggono dal sito senza
+ * modello: lì vale ogni differenza.
+ */
+const VOCI_A_PAROLE: ReadonlyArray<ChiaveVoce> = [
+  'nome_business', 'descrizione', 'servizi', 'target_pazienti', 'vantaggi_competitivi', 'mission', 'temi_chiave', 'cta_suggerite', 'categorie',
+];
+
+/** Vero se la voce ha un valore dal sito diverso solo nelle parole da quello del Kit. */
+function soloRiformulata(chiave: ChiaveVoce, dalSito: string | string[], ora: string | string[]): boolean {
+  return VOCI_A_PAROLE.includes(chiave) && stessaSostanza(dalSito, ora);
+}
+
+/** Le voci da proporre: c'è un valore dal sito ed è diverso davvero da quello di adesso. */
 export function vociDelConfronto(r: SiteAnalysis | null, current: BrandProfile): VoceConfronto[] {
   if (!r) return [];
   const out: VoceConfronto[] = [];
@@ -180,12 +198,26 @@ export function vociDelConfronto(r: SiteAnalysis | null, current: BrandProfile):
       if (!(dalSito as string[]).some((c) => HEX.test(c))) continue;
     } else if (vuoto(dalSito)) continue;
     if (JSON.stringify(dalSito) === JSON.stringify(ora)) continue;
+    if (soloRiformulata(chiave, dalSito, ora)) continue;
     const note = [...(r.note[chiave] || [])];
     if (chiave === 'persona' && r.persona) note.unshift(r.persona.motivo);
     if (chiave === 'fatti_studio' && !vuoto(current.fatti_studio)) note.unshift('Quello che hai già scritto resta: aggiungo solo le righe nuove.');
     out.push({ chiave, etichetta, ora, dalSito, note });
   }
   return out;
+}
+
+/**
+ * Le voci che il sito dice come il Kit, con altre parole: non si propongono,
+ * ma la finestra lo dice (etichette, nell'ordine della finestra).
+ */
+export function vociSoloRiformulate(r: SiteAnalysis | null, current: BrandProfile): string[] {
+  if (!r) return [];
+  return VOCI.filter(({ chiave }) => {
+    const dalSito = valoreDalSito(r, current, chiave);
+    const ora = valoreOra(current, chiave);
+    return !vuoto(dalSito) && JSON.stringify(dalSito) !== JSON.stringify(ora) && soloRiformulata(chiave, dalSito, ora);
+  }).map(({ etichetta }) => etichetta);
 }
 
 /** Le modifiche da portare nel modulo per le voci spuntate. */
