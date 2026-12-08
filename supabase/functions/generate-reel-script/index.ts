@@ -9,21 +9,27 @@ import { resolveProfession, professionPromptBlock, type ResolvedProfession } fro
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
   FRASE_CAUTELA, REGOLA_SEMAFORO, alSingolare, avvisiSemaforo, datiChiestiNonNelKit, regolaAltraProfessione, regolaData, regolaFattiStudio,
-  regolaTono, regolaUltimiContenuti, temaDaConfermare, type ContenutoPrecedente,
+  regolaTono, regolaUltimiContenuti, temaDaConfermare, temaFuoriRegole, type ContenutoPrecedente,
 } from "../_shared/brand/semaforo.ts";
 import {
-  PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente, captionConCautela,
-  captionConRimandoMedico, cautelaNellAzione, citazioniNelParlato, contaParole, ctaSulCampoAltrui, doppioneDi, eSezione,
-  elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, hashtagDiNicchia, istruzioneRichiesta, parolePerDurata,
-  paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli, tempiDaParole, temaChiedeFattiStudio,
-  type AngoloReel, type PezziScript,
+  PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente,
+  captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
+  ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, hashtagDiNicchia,
+  istruzioneRichiesta, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
+  tempiDaParole, temaChiedeFattiStudio, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
+import { AVVISO_TELEFONO, jsonDaTesto, letturaGemini, primaPersonaSingolare, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
 
 // Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
 // studio (note revisione v4, 27/11/2026). Quando mancano solo alcuni dati
 // chiesti (costo, parcheggio) lo dice la riga Fatti del semaforo, sotto lo
 // script (revisione v5).
 const AVVISO_FATTI = "Il tema chiede un fatto dello studio (durata della visita, prezzi, orari, come si prenota) che nel Brand Kit non c'è: compila «Fatti dello studio» nel Brand Kit. Nello script non ho messo numeri sullo studio.";
+
+// Revisione v7: la finestra prima di generare su un tema di medicina estetica.
+function messaggioFuoriRegole(tema: string): string {
+  return `«${tema.trim()}» è un tema di medicina estetica: le regole che conosco valgono per fisioterapia, osteopatia, nutrizione e riabilitazione, e la pubblicità della medicina estetica ne ha di sue. Vuoi generarlo lo stesso? Se sì, prima di pubblicarlo fallo rileggere a chi conosce quelle regole.`;
+}
 
 // Regole cliniche per i reel (test del 27/11/2026: «la colonna è come
 // cuscinetti, l'ernia si sposta», autotest letti come diagnosi). Revisione v5
@@ -53,7 +59,9 @@ function pezziDalBody(v: unknown): PezziScript[] {
     gancio: str(x?.gancio, 200),
     azione: str(x?.azione),
     cta: str(x?.cta, 200),
-  })).filter((x) => x.gancio || x.azione || x.cta);
+    // Revisione v7: la tesi degli altri script, per non contraddirla.
+    tesi: str(x?.tesi, 400),
+  })).filter((x) => x.gancio || x.azione || x.cta || x.tesi);
 }
 
 // Archivio per brand: la colonna brand_id si prova una volta per istanza.
@@ -109,6 +117,7 @@ serve(async (req) => {
     let testoKit = "";
     let kitHashtag: string[] = [];
     let serviziKit: string[] = [];
+    let citta = "";
     let ultimi: ContenutoPrecedente[] = [];
     let prof: ResolvedProfession = resolveProfession(null, topic);
     let resolvedUserId: string | null = null;
@@ -142,6 +151,7 @@ serve(async (req) => {
             resolvedBrandId = brand.id;
             prof = resolveProfession(brand, topic);
             isPlural = brand.persona_scrittura === "noi";
+            citta = typeof brand.citta === "string" ? brand.citta.trim() : "";
             // La CTA del Kit NON entra più: chiudeva un reel sul mal di testa
             // con «Hai vertigini? Scopri il nostro trattamento…» (18/11/2026).
             // La CTA si scrive sul tema del video.
@@ -164,12 +174,12 @@ Professione: ${prof.label}
 Specializzazione: ${(brand.categorie || []).join(", ") || prof.profile.settore}
 Servizi principali: ${(brand.servizi || []).join(", ")}
 Target: ${brand.target_pazienti || "pubblico generale"}
-Persona: ${isPlural ? "PLURALE (noi, offriamo, aiutiamo)" : "SINGOLARE (io, offro, aiuto)"}
+Come parla lo studio: ${isPlural ? "al PLURALE (noi valutiamo, nel nostro studio, scrivici)" : "al SINGOLARE (io valuto, nel mio studio, scrivimi)"}
 ${frasiPazienti.length > 0 ? `Frasi testuali dei pazienti, per sapere come parlano: ${frasiPazienti.map((f: string) => `«${f}»`).join(" · ")}
 Usale SOLO nel GANCIO, riformulate come le diresti tu alla persona (es. «mi si blocca il collo» → «Ti si blocca il collo appena ti svegli?»). Mai tra virgolette, mai incollate dentro una frase tua.` : ""}
 ${convinzione ? `Convinzione del settore da ribaltare quando il tema lo permette: «${convinzione}»` : ""}
 
-REGOLA: Usa SEMPRE la persona ${isPlural ? "plurale" : "singolare"} in tutto lo script.
+REGOLA DI PERSONA (revisione v7): la persona del Kit vale SOLO per chi parla, cioè lo studio (${isPlural ? "«noi valutiamo», «nel nostro studio», «scrivici», «ti rispondiamo»" : "«io valuto», «nel mio studio», «scrivimi», «ti rispondo»"}). Chi ascolta è SEMPRE una persona sola, «tu»: «ti svegli», «prova», «puoi prenotare», «scrivi», mai «vi svegliate», «provate», «potete», «scrivete».
 La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video resta sul tema chiesto e non devia verso la nicchia dello studio.`;
           }
 
@@ -192,8 +202,16 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // feste», farmaci, psicologia) si genera solo dopo la conferma. Il codice
     // resta TEMA_FUORI_MESTIERE per le pagine già aperte; `motivo` dice quale.
     const domanda = temaDaConfermare(topic, testoKit, serviziKit);
+    // Revisione v7 (08/12/2026): fili biostimolanti e peeling uscivano senza
+    // nessuna finestra (il Kit dello studio ha la medicina estetica fra i
+    // servizi, quindi non è «un'altra professione»). Un tema fuori dalle
+    // regole che il semaforo conosce chiede conferma come gli altri.
+    const fuoriRegole = sanitario && temaFuoriRegole(topic).length > 0;
     if (!confermaTema && !angolo && domanda) {
       return json({ codice: "TEMA_FUORI_MESTIERE", motivo: domanda.motivo, messaggio: domanda.messaggio });
+    }
+    if (!confermaTema && !angolo && fuoriRegole) {
+      return json({ codice: "TEMA_FUORI_MESTIERE", motivo: "fuori_regole", messaggio: messaggioFuoriRegole(topic) });
     }
     // Tema di un'altra professione confermato: si resta sul proprio campo.
     const regolaAltra = regolaAltraProfessione(topic, testoKit, serviziKit);
@@ -204,6 +222,7 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // dello studio quando il tema li chiede.
     const avvisi: string[] = [...avvisiDellaRichiesta(topic, sanitario)];
     if (altraProfessione) avvisi.push(avvisoAltraProfessione(topic, testoKit, serviziKit));
+    if (fuoriRegole) avvisi.push("Tema di medicina estetica: le mie regole non lo coprono. Prima di pubblicare, fai rileggere lo script a chi conosce le regole della pubblicità in medicina estetica.");
     // Costo, parcheggio, orari… chiesti e non nei Fatti li dice la riga Fatti
     // del semaforo sotto lo script; qui solo quello che quella riga non copre.
     if (temaChiedeFattiStudio(topic) && !fattiStudio && datiChiestiNonNelKit(topic, fattiStudio).length === 0) avvisi.push(AVVISO_FATTI);
@@ -244,6 +263,7 @@ Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "errore": solo per «negativo», l'errore concreto in parole semplici (es. «girare il collo di scatto appena sveglio»), che il reel dirà subito; altrimenti "";
 - "azione": UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento);
 - "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (non tutte la stessa zona del corpo).
+Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa non c'entra (il cuscino, la postura, il materasso), nessun altro la mette fra le cause, e viceversa.
 
 Tipi di gancio, nell'ordine:
 ${tipi.map((t, i) => `${i + 1}. ${t.id} (${t.nome}): ${t.istruzione}`).join("\n")}
@@ -262,10 +282,11 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","gancio
         },
       });
       let angoli: AngoloReel[] = [];
-      const t = r.ok ? r.data?.candidates?.[0]?.content?.parts?.[0]?.text : null;
-      if (t) {
-        try { angoli = sistemaAngoli(JSON.parse(t.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim()), n); } catch { angoli = []; }
-      }
+      // Revisione v7: tutte le parti della risposta, non solo la prima.
+      const lettura = r.ok ? letturaGemini(r.data) : null;
+      const grezzo = lettura ? jsonDaTesto(lettura.testo, "angoli") : null;
+      if (grezzo) angoli = sistemaAngoli(grezzo, n);
+      else if (lettura) console.warn("generate-reel-script: angoli non letti", { motivo: lettura.motivo, blocco: lettura.blocco, lunghezza: lettura.testo.length });
       // Tema di un'altra professione: niente parola della CTA come DIETA.
       if (altraProfessione) angoli = angoli.map((a) => (ctaSulCampoAltrui(a.parola_cta) ? { ...a, parola_cta: "" } : a));
       // Gli angoli mancanti li sceglie ogni script da sé (tipo di gancio a rotazione).
@@ -277,10 +298,13 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","gancio
 
 PARLATO NATURALE:
 - Scrivi come si PARLA, non come si titola. Frasi intorno alle 8-12 parole, legate tra loro: una conversazione con UNA persona («tu»), non slogan staccati.
-- VIETATO il ritmo a stacchi di 3-4 parole. Esempio SBAGLIATO: "Non la causa. Io cerco l'origine. Valuto il tuo corpo." Esempio GIUSTO: "Io non mi fermo al punto dove ti fa male: cerco da dove parte, e per farlo guardo come si muove tutto il corpo."
+- Chi ascolta è sempre UNA persona: «tu» («ti svegli», «prova», «puoi prenotare», «scrivi»), MAI «voi» («vi svegliate», «provate», «potete», «scrivete»), qualunque sia la persona dello studio.
+- VIETATO il ritmo a stacchi di 3-4 parole. Esempio SBAGLIATO: "Non la causa. ${isPlural ? "Cerchiamo l'origine. Valutiamo il tuo corpo." : "Io cerco l'origine. Valuto il tuo corpo."}" Esempio GIUSTO: "${isPlural ? "Non ci fermiamo al punto dove ti fa male: cerchiamo da dove parte, e per farlo guardiamo come si muove tutto il corpo." : "Io non mi fermo al punto dove ti fa male: cerco da dove parte, e per farlo guardo come si muove tutto il corpo."}"
 - Livello prima media, zero gergo non spiegato, mai linguaggio aziendale.
 - Chi parla è sicuro di quello che dice: VIETATE le frasi di permesso o di comprensione come «Forse ci dici», «Magari senti», «Magari ti capita», «Noi capiamo bene», «Sappiamo quanto sia», «Non preoccuparti». Si dice la cosa e basta.
 - Niente frasi tra virgolette nel parlato: le parole dei pazienti, riformulate, stanno solo nel GANCIO.
+- Mai un numero di telefono nel parlato, né in cifre né in lettere: si dice «trovi il numero sullo schermo» e il numero va nel TESTO A SCHERMO di quella sezione.
+- Scrivi con parole tue: non copiare frasi dal sito o dal Brand Kit.
 
 LUNGHEZZA (si misura, non si stima):
 - Si parla a ${PAROLE_AL_SECONDO} parole al secondo: ${durata} secondi sono ${P.obiettivo} PAROLE TOTALI (tra ${P.min} e ${P.max}). Sotto ${P.min} il video dura meno di quanto chiesto: non accorciare.
@@ -297,7 +321,7 @@ TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il
 
 INQUADRATURA: per ogni sezione cosa si vede (primo piano, mano sul punto, movimento mostrato, schema). Senza secondi: i tempi li calcola l'app dalle parole.
 
-HASHTAG: 5-8, scelti da questo elenco della nicchia dello studio (o fatti con le sue parole): ${nicchia.join(", ") || prof.label}. Mai parole prese dal titolo, mai generici come «salute», «benessere», «trattamento», «dolori», «terapia» o «manuale».
+HASHTAG: 5-8, come nei post: sul TEMA del video (zona, sintomo, gesto di cui parla)${citta ? ` e sulla città dello studio (${citta})` : ""}. Puoi partire da questo elenco: ${nicchia.join(", ") || prof.label}. Al massimo due sulla professione o sui servizi dello studio, e solo se c'entrano col tema${fuoriRegole ? "; su questo tema NESSUN hashtag della professione (niente #fisioterapia, #osteopatia, #medicinadellosport)" : ""}. Mai parole prese dal titolo, mai generici come «salute», «benessere», «trattamento», «dolori», «terapia» o «manuale».
 ${brandContext}
 
 ${regoleComuni}
@@ -316,7 +340,9 @@ ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: 
 - Parola della CTA: ${(altraProfessione && ctaSulCampoAltrui(angolo.parola_cta) ? "" : angolo.parola_cta) || "scegline una legata a questo angolo"}` : quanti > 1 ? `
 Questo è lo script ${Number(variante) + 1} di ${quanti}: gli altri usano altri tipi di gancio. Scegli anche un angolo tuo sul tema (una causa, un errore, un segnale, un falso mito), non il più ovvio.` : ""}${altri.length ? `
 GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (gancio, azione e parola della CTA devono essere diversi):
-${altri.map((a) => `- gancio «${a.gancio}» · azione «${a.azione}» · chiusura «${a.cta}»`).join("\n")}` : ""}
+${altri.map((a) => `- gancio «${a.gancio}» · azione «${a.azione}» · chiusura «${a.cta}»`).join("\n")}${altri.some((a) => a.tesi) ? `
+E dicono queste cose: lo script è diverso ma NON le contraddice (se un altro mette il cuscino fra le cause, questo non dice che il cuscino non c'entra, e viceversa):
+${altri.filter((a) => a.tesi).map((a) => `- «${a.tesi}»`).join("\n")}` : ""}` : ""}
 
 Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
 {
@@ -328,28 +354,38 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     { "nome": "AZIONE", "testo": "parlato", "testo_a_schermo": "max 7 parole", "inquadratura": "mostra il gesto" },
     { "nome": "CTA", "testo": "parlato", "testo_a_schermo": "Scrivi PAROLA nei commenti", "inquadratura": "Primo piano, tono caldo" }
   ],
-  "caption_instagram": "Gancio\\n\\nParagrafo breve\\n\\nL'azione da provare e la frase di cautela\\n\\n👉 la stessa CTA (niente hashtag qui)",
+  "caption_instagram": "Gancio\\n\\nParagrafo breve\\n\\nL'azione da provare (con la frase di cautela solo se è un gesto col corpo o parla di un sintomo)\\n\\n👉 la stessa CTA (niente hashtag qui)",
   "hashtag_suggeriti": ["5-8 hashtag in minuscolo dall'elenco della nicchia, attaccati senza maiuscole"]
 }`;
 
-    const leggi = (r: any) => {
-      const t = r?.ok ? r.data?.candidates?.[0]?.content?.parts?.[0]?.text : null;
-      if (!t) return null;
-      try {
-        const j = JSON.parse(t.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim());
-        return j && Array.isArray(j.sezioni) && j.sezioni.length > 0 ? j : null;
-      } catch { return null; }
+    // Revisione v7 (08/12/2026): «al primo tentativo lo script non è arrivato e
+    // la pagina non ha detto niente». Nei log dell'8/12 le richieste sulla
+    // prima visita tornavano in 4 s con «Lo script è arrivato incompleto»:
+    // si leggeva solo la prima parte della risposta e il motivo dello stop
+    // (RECITATION, SAFETY, MAX_TOKENS) non finiva da nessuna parte. Ora si
+    // leggono tutte le parti, il JSON si cerca anche dentro una frase, il
+    // motivo va nei log e una risposta che non si legge si chiede fino a due
+    // volte ancora, chiedendo parole proprie (il tema copiava il sito).
+    const leggi = (r: any, dove: string): any => {
+      if (!r?.ok) return null;
+      const l = letturaGemini(r.data);
+      const j = jsonDaTesto(l.testo, "sezioni");
+      if (!j) console.warn("generate-reel-script: risposta non letta", { dove, motivo: l.motivo, blocco: l.blocco, lunghezza: l.testo.length });
+      return j;
     };
-
-    const geminiResult = await callGeminiWithRetry({
+    const ANTI_COPIA = "Scrivi con parole tue: non copiare frasi del sito o del Brand Kit (indirizzo, telefono, descrizioni).";
+    const chiedi = (testoUtente: string, temperatura: number, maxRetries?: number) => callGeminiWithRetry({
       apiKey: GEMINI_API_KEY,
+      ...(maxRetries !== undefined ? { maxRetries } : {}),
       scadenza,
       body: {
         system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: body?.rifai ? 1 : 0.85, responseMimeType: "application/json" },
+        contents: [{ role: "user", parts: [{ text: testoUtente }] }],
+        generationConfig: { temperature: temperatura, responseMimeType: "application/json" },
       },
     });
+
+    const geminiResult = await chiedi(userPrompt, body?.rifai ? 1 : 0.85);
 
     if (!geminiResult.ok) {
       console.error("generate-reel-script: Gemini", geminiResult.status);
@@ -363,22 +399,11 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       return json({ error: userMsg });
     }
 
-    // Una risposta che non si legge si chiede una seconda volta, poi si dice
-    // cosa è successo (revisione v5: «al primo tentativo la pagina è tornata
-    // vuota senza messaggio»).
-    let parsed: any = leggi(geminiResult);
-    if (!parsed) {
-      const ancora = await callGeminiWithRetry({
-        apiKey: GEMINI_API_KEY,
-        maxRetries: 1,
-        scadenza,
-        body: {
-          system_instruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.7, responseMimeType: "application/json" },
-        },
-      });
-      parsed = leggi(ancora);
+    let parsed: any = leggi(geminiResult, "prima risposta");
+    for (let prova = 1; !parsed && prova <= 2; prova++) {
+      const ancora = await chiedi(`${userPrompt}\n\n${ANTI_COPIA}`, prova === 1 ? 0.7 : 1, 1);
+      if (!ancora.ok && ancora.tempo) break;
+      parsed = leggi(ancora, `nuova richiesta ${prova}`);
     }
     if (!parsed) {
       return json({ error: "Lo script è arrivato incompleto e non sono riuscito a leggerlo. Riprova: di solito al secondo tentativo esce." });
@@ -394,6 +419,48 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     const parlato = (p: any) => sezioniDi(p).map((x: any) => String(x?.testo || "")).join(" ");
     const testoScript = (p: any) => [parlato(p), p?.caption_instagram, p?.titolo_reel]
       .filter((x) => typeof x === "string").join("\n");
+
+    // Revisione v7: il testo che si registra si sistema PRIMA dei controlli,
+    // così semaforo e controlli leggono lo script vero. A chi ascolta si dà
+    // del «tu» (lo script sulla prima visita diceva «Ci trovate»), lo studio
+    // parla come dice il Kit, «scrivite» diventa «scrivete», il numero di
+    // telefono passa dal parlato al testo a schermo, la cautela resta solo
+    // dopo un gesto col corpo o un sintomo (non dopo «bevi un bicchiere
+    // d'acqua»), rimando al medico su farmaci e presidi, CTA al singolare
+    // con la persona «io».
+    let numeroSpostato = "";
+    const finalizza = (p: any): any => {
+      const pulite = sezioniDi(p).map((x: any) => ({
+        nome: String(x?.nome || "").toUpperCase().trim() || "CONTENUTO",
+        testo: String(x?.testo || "").trim(),
+        testo_a_schermo: String(x?.testo_a_schermo || "").trim(),
+        inquadratura: String(x?.inquadratura || "").trim(),
+      }));
+      const detto = parlatoDelloScript({
+        sezioni: pulite,
+        caption: String(p?.caption_instagram || "").split("\\n").join("\n").trim(),
+        titolo: String(p?.titolo_reel || ""),
+      }, { plurale: isPlural, kit: testoKit });
+      if (detto.numero) numeroSpostato = detto.numero;
+      let sezioni = detto.sezioni;
+      if (sanitario) sezioni = rimandoMedicoNelloScript(cautelaSoloSeServe(sezioni));
+      const conAzione = sezioni.some((x) => eSezione(x.nome, "AZIONE") && azionePerIlPaziente(x.testo));
+      if (!isPlural) {
+        sezioni = sezioni.map((x) => eSezione(x.nome, "CTA")
+          ? { ...x, testo: alSingolare(x.testo), testo_a_schermo: alSingolare(x.testo_a_schermo) }
+          : x);
+      }
+      let caption = detto.caption;
+      if (!isPlural) {
+        const paragrafi = caption.split(/\n\s*\n/);
+        paragrafi[paragrafi.length - 1] = alSingolare(paragrafi[paragrafi.length - 1]);
+        caption = paragrafi.join("\n\n");
+      }
+      if (sanitario) caption = captionConRimandoMedico(captionCautelaSoloSeServe(caption, { conAzione }));
+      return { ...p, titolo_reel: detto.titolo || p?.titolo_reel, sezioni, caption_instagram: caption };
+    };
+    parsed = finalizza(parsed);
+
     // I numeri dell'AZIONE (es. «per un minuto») sono dosi del gesto, non fatti
     // sullo studio: stanno fra le fonti come il Kit. Rev8 (note v6): la
     // richiesta non sta più fra le fonti, ma a parte, così parcheggio,
@@ -417,13 +484,21 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       });
     };
     const ctaAltrui = (p: any) => (altraProfessione ? ctaSulCampoAltrui(pezziDelloScript(sezioniDi(p)).cta) : "");
+    // Revisione v7: le tesi degli altri script del lotto, per non smentirle.
+    const tesiAltri = altri.map((a) => ({ testo: [a.gancio, a.tesi].filter(Boolean).join(" ") }));
+    const secondiDi = (p: any) => tempiDaParole(sezioniDi(p).map((x: any) => String(x?.testo || ""))).secondi;
     const problemi = (p: any) => {
       const fuori = semaforoDi(p);
       for (const f of frasiInsicure(parlato(p))) fuori.push(`frase che fa sembrare insicuro chi parla: «${f}»`);
       const parole = contaParole(parlato(p));
+      const secondi = secondiDi(p);
       const correggi: string[] = [];
-      if (parole > P.max) correggi.push(`lo script ha ${parole} parole, ${Math.round(parole / PAROLE_AL_SECONDO)} secondi detti: accorcialo a circa ${P.obiettivo} parole (tra ${P.min} e ${P.max}) togliendo frasi, non il senso`);
-      if (parole < P.min) correggi.push(`lo script ha solo ${parole} parole, ${Math.round(parole / PAROLE_AL_SECONDO)} secondi detti invece di ${durata}: allungalo a circa ${P.obiettivo} parole (tra ${P.min} e ${P.max}) spiegando meglio il meccanismo e il gesto`);
+      // Revisione v7: la durata resta entro il 10% di quella scelta (nel lotto
+      // da 45 secondi uno usciva da 50).
+      const lungo = parole > P.max || secondi > durata * 1.1;
+      const corto = parole < P.min || secondi < durata * 0.9;
+      if (lungo) correggi.push(`lo script ha ${parole} parole, ${secondi} secondi detti invece di ${durata}: accorcialo a circa ${P.obiettivo} parole (tra ${P.min} e ${P.max}) togliendo frasi, non il senso`);
+      if (corto) correggi.push(`lo script ha solo ${parole} parole, ${secondi} secondi detti invece di ${durata}: allungalo a circa ${P.obiettivo} parole (tra ${P.min} e ${P.max}) spiegando meglio il meccanismo e il gesto`);
       const g = sezioniDi(p)[0];
       const paroleGancio = contaParole(g?.testo);
       if (paroleGancio > Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO) + 2) correggi.push(`il GANCIO ha ${paroleGancio} parole: deve starne al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)}`);
@@ -431,61 +506,43 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
       for (const d of doppioneDi(pezziDelloScript(sezioniDi(p)), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      for (const c of contraddizioniCon(parlato(p), tesiAltri)) correggi.push(`lo script ${c}: non smentire gli altri script del lotto, scegli un'altra causa o un altro errore`);
+      // Revisione v7: quello che la pulizia non ha potuto sistemare da sola.
+      const voi = vociAlVoi(parlato(p));
+      if (voi.length) correggi.push(`a chi ascolta dai del «voi» (${voi.slice(0, 4).map((v) => `«${v}»`).join(", ")}): dai sempre del «tu» a una persona sola`);
+      const io = isPlural ? primaPersonaSingolare(parlato(p)) : [];
+      if (io.length) correggi.push(`lo studio parla al plurale nel Brand Kit, ma qui dice ${io.slice(0, 4).map((v) => `«${v}»`).join(", ")}: usa «noi» (valutiamo, nel nostro studio, scrivici), a chi ascolta sempre «tu»`);
+      if (telefoniDetti(parlato(p)).length) correggi.push("togli il numero di telefono dal parlato: di' «trovi il numero sullo schermo» e metti il numero nel testo a schermo");
       const w = ctaAltrui(p);
       if (w) correggi.push(`la CTA usa «${w}», che è il lavoro di un'altra professione: chiudi con una parola chiave sul tuo lavoro (movimento, postura, abitudini), senza invito in studio per quella parte`);
-      return { fuori, correggi };
+      return { fuori, correggi, durataFuori: lungo || corto };
     };
+    // Revisione v7: fino a due giri di correzione (prima uno). Una
+    // riscrittura si tiene se non peggiora il semaforo e non aggiunge
+    // problemi; a parità, se rimette la durata nel 10%.
     let esito = problemi(parsed);
-    if (esito.fuori.length + esito.correggi.length > 0) {
-      // Se il tempo finisce si tiene la prima versione.
-      const riscrittura = await callGeminiWithRetry({
-        apiKey: GEMINI_API_KEY,
-        maxRetries: 2,
-        scadenza,
-        body: {
-          system_instruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: `${userPrompt}
+    for (let giro = 1; giro <= 2 && esito.fuori.length + esito.correggi.length > 0; giro++) {
+      // Se il tempo finisce si tiene la versione che c'è.
+      const riscrittura = await chiedi(`${userPrompt}
 
 Hai già scritto questo script:
-${JSON.stringify(parsed)}
+${JSON.stringify({ titolo_reel: parsed.titolo_reel, sezioni: parsed.sezioni, caption_instagram: parsed.caption_instagram, hashtag_suggeriti: parsed.hashtag_suggeriti })}
 
 Riscrivilo, stesso JSON, stesso angolo, correggendo SOLO questo:
-${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- ${a}`).join("\n")}` }] }],
-          generationConfig: { temperature: 0.6, responseMimeType: "application/json" },
-        },
-      });
-      const secondo = leggi(riscrittura);
-      if (secondo) {
-        const esito2 = problemi(secondo);
-        // Si tiene la riscrittura se non peggiora il semaforo e non aggiunge problemi.
-        if (esito2.fuori.length <= esito.fuori.length && esito2.correggi.length <= esito.correggi.length + 1) { parsed = secondo; esito = esito2; }
-      }
+${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- ${a}`).join("\n")}`, 0.6, 2);
+      if (!riscrittura.ok && riscrittura.tempo) break;
+      const grezzo = leggi(riscrittura, `correzione ${giro}`);
+      if (!grezzo) continue;
+      const secondo = finalizza(grezzo);
+      const esito2 = problemi(secondo);
+      const meglio = esito2.fuori.length <= esito.fuori.length && (
+        esito2.correggi.length < esito.correggi.length ||
+        (esito2.correggi.length <= esito.correggi.length + 1 && !(esito2.durataFuori && !esito.durataFuori))
+      );
+      if (meglio) { parsed = secondo; esito = esito2; }
     }
 
-    // Sezioni pulite; cautela aggiunta se manca; CTA al singolare con la persona «io».
-    let sezioni = sezioniDi(parsed).map((x: any) => ({
-      nome: String(x?.nome || "").toUpperCase().trim() || "CONTENUTO",
-      testo: String(x?.testo || "").trim(),
-      testo_a_schermo: String(x?.testo_a_schermo || "").trim(),
-      inquadratura: String(x?.inquadratura || "").trim(),
-    }));
-    // Cautela su ogni AZIONE e rimando al medico se si parla di farmaci o
-    // presidi (revisione v5): si aggiungono qui, qualunque cosa abbia scritto il modello.
-    if (sanitario) sezioni = rimandoMedicoNelloScript(cautelaNellAzione(sezioni));
-    const conAzione = sezioni.some((x) => eSezione(x.nome, "AZIONE") && azionePerIlPaziente(x.testo));
-    if (!isPlural) {
-      sezioni = sezioni.map((x) => eSezione(x.nome, "CTA")
-        ? { ...x, testo: alSingolare(x.testo), testo_a_schermo: alSingolare(x.testo_a_schermo) }
-        : x);
-    }
-    let caption = String(parsed.caption_instagram || "").split("\\n").join("\n").trim();
-    if (!isPlural) {
-      const paragrafi = caption.split(/\n\s*\n/);
-      paragrafi[paragrafi.length - 1] = alSingolare(paragrafi[paragrafi.length - 1]);
-      caption = paragrafi.join("\n\n");
-    }
-    if (sanitario) caption = captionConRimandoMedico(captionConCautela(caption, { conAzione }));
-    parsed.caption_instagram = caption;
+    const sezioni = sezioniDi(parsed);
 
     // Tempi, durata e script completo si ricavano dalle parole vere.
     const { tempi, secondi } = tempiDaParole(sezioni.map((x) => x.testo));
@@ -494,6 +551,8 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
     parsed.script_completo = sezioni.map((x) => x.testo).join("\n\n");
     parsed.tipo_gancio = gancio.nome;
     if (angolo) parsed.angolo = angolo.titolo;
+    // Revisione v7: il numero detto a voce è stato spostato a schermo.
+    if (numeroSpostato && telefoniDetti(parsed.script_completo).length === 0) avvisi.push(AVVISO_TELEFONO);
     parsed.avvisi = avvisi;
     const parolaAltrui = ctaAltrui(parsed);
     parsed.da_rivedere = [
@@ -521,6 +580,10 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       paroleDelTema: domanda?.motivo === "fuori_mestiere",
       // Tema di un'altra professione: niente #dieta o #farmaci.
       campoAltrui: altraProfessione,
+      // Revisione v7: come nei post, tema e città; su un tema di medicina
+      // estetica niente #fisioterapia o #osteopatia dal Kit.
+      citta,
+      fuoriRegole,
     }).hashtag;
 
     if (resolvedUserId) {

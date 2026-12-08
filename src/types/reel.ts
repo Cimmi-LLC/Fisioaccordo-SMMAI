@@ -39,7 +39,8 @@ export interface ReelScript {
  */
 export interface DomandaReel {
   codice: 'TEMA_FUORI_MESTIERE';
-  motivo?: 'fuori_mestiere' | 'altra_professione';
+  /** Revisione v7: «fuori_regole» è un tema di medicina estetica (temaFuoriRegole del semaforo). */
+  motivo?: 'fuori_mestiere' | 'altra_professione' | 'fuori_regole';
   messaggio: string;
 }
 

@@ -23,6 +23,7 @@ MIRRORED.push('archivioConfronto.ts');
 MIRRORED.push('datiDelSito.ts');
 MIRRORED.push('fotoSenzaPersone.ts');
 MIRRORED.push('layoutScelto.ts');
+MIRRORED.push('parlato.ts');
 
 describe('sincronizzazione mirror Vite <-> Deno', () => {
   it.each(MIRRORED)('%s e byte-identico tra src e _shared', (file) => {
