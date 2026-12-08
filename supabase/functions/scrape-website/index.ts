@@ -263,21 +263,59 @@ function extractJsonLd(html: string): any[] {
  */
 async function scaricaLogo(link: string): Promise<string | null> {
   if (!link || !linkPubblico(link)) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    const r = await fetch(link, {
-      headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept": "image/*,*/*;q=0.5" },
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    // Dopo i rinvii, l'indirizzo finale deve essere ancora un sito pubblico.
-    if (!r.ok || (r.url && !linkPubblico(r.url))) return null;
+    // I rinvii si seguono a mano (al massimo 4): ogni indirizzo, prima di
+    // chiederlo, deve essere un sito pubblico, non la rete interna.
+    let indirizzo = link;
+    let r: Response | null = null;
+    for (let salto = 0; salto <= 4; salto++) {
+      r = await fetch(indirizzo, {
+        headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept": "image/*,*/*;q=0.5" },
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (r.status < 300 || r.status >= 400) break;
+      const dove = r.headers.get("location");
+      await r.body?.cancel();
+      if (!dove) return null;
+      const prossimo = new URL(dove, indirizzo).href;
+      if (!linkPubblico(prossimo)) return null;
+      indirizzo = prossimo;
+      r = null;
+    }
+    if (!r || !r.ok || !r.body) return null;
     const lunghezza = Number(r.headers.get("content-length") || 0);
-    if (lunghezza > LOGO_MAX_BYTE) return null;
-    return logoComeDataUrl(new Uint8Array(await r.arrayBuffer()));
+    if (lunghezza > LOGO_MAX_BYTE) {
+      await r.body.cancel();
+      return null;
+    }
+    // Si legge al massimo LOGO_MAX_BYTE + 1 byte: oltre, il logo resta un link.
+    const pezzi: Uint8Array[] = [];
+    let letti = 0;
+    const lettore = r.body.getReader();
+    for (;;) {
+      const { done, value } = await lettore.read();
+      if (done) break;
+      letti += value.length;
+      if (letti > LOGO_MAX_BYTE) {
+        await lettore.cancel();
+        return null;
+      }
+      pezzi.push(value);
+    }
+    const byte = new Uint8Array(letti);
+    let pos = 0;
+    for (const p of pezzi) {
+      byte.set(p, pos);
+      pos += p.length;
+    }
+    return logoComeDataUrl(byte);
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
