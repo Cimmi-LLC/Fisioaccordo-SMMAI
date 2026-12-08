@@ -352,7 +352,8 @@ const Onboarding = () => {
     // persona presa da come parla il sito.
     const analisi = risultatoAnalisi({
       url: websiteUrl,
-      scrape: scrapedForAi,
+      // Dal sito anche il logo copiato (revisione v7); da Instagram è la foto profilo, a parte.
+      scrape: daInstagram ? scrapedForAi : { ...scrapedForAi, logoDataUrl },
       brandProfile: analyzeData.brandProfile,
       testiDalSito: analyzeData.testiDalSito,
       riscritte: analyzeData.riscritte,

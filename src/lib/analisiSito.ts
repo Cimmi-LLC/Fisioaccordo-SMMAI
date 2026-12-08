@@ -12,6 +12,7 @@
 import { kitSenzaPromesse, frasiDaRiscrivere, CAMPI_TESTO, CAMPI_LISTA, ETICHETTE_CAMPI, type CampoKit, type FraseRiscritta } from '@/lib/brand/kitPulito';
 import { contattiDalSito, fattiDalSito, unisciFatti, personaDalTesto, alPlurale, testoDelSito, type ContattiSito, type DatiGrezziSito } from '@/lib/brand/datiDelSito';
 import { stessaSostanza } from '@/lib/brand/analisiStabile';
+import { logoDaProporre } from '@/lib/brand/logoDaSito';
 import { siteGroundedColors } from '@/lib/siteColors';
 import type { BrandProfile } from '@/types/brand';
 
@@ -72,7 +73,7 @@ const lista = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(
  */
 export function risultatoAnalisi(a: {
   url: string;
-  scrape: DatiGrezziSito & { logoUrl?: unknown; cssColors?: unknown };
+  scrape: DatiGrezziSito & { logoUrl?: unknown; logoDataUrl?: unknown; cssColors?: unknown };
   brandProfile: Record<string, any>;
   testiDalSito?: Partial<Record<string, unknown>> | null;
   /** Le frasi che la funzione di analisi ha già riscritto (dalla revisione v6). */
@@ -132,7 +133,10 @@ export function risultatoAnalisi(a: {
   // Colori ancorati al sito; logo dal profilo o, se manca, dalla lettura del sito.
   const siteColors = lista(a.scrape?.cssColors);
   Object.assign(grezzo, siteGroundedColors(grezzo, siteColors, { primario: '', secondario: '', terziario: '' }));
-  if (!grezzo.logo_url && typeof a.scrape?.logoUrl === 'string') grezzo.logo_url = a.scrape.logoUrl;
+  // Revisione v7: il logo copiato dal sito (data URL) al posto del link, se è
+  // lo stesso logo: le storie, disegnate nel browser, non possono disegnare
+  // un'immagine collegata da un altro sito.
+  grezzo.logo_url = logoDaProporre(grezzo.logo_url, a.scrape);
 
   return { url: a.url, profile: grezzo, siteColors, contatti, fatti, persona, professionisti: daTesto.professionisti, note, testiDaRiscrivere };
 }

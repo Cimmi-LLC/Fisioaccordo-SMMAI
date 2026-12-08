@@ -16,6 +16,7 @@ import { avvisoGalleriaVuota, conFotoDiPartenza, fonteConVolto, vociPersoneInFot
 import { SFONDO_COME_I_POST, anteprimaComeIPost, disegnaSfondoComeIPost } from "@/lib/storieComeIPost";
 import { nomeLayout } from "@/lib/layoutDelBrand";
 import { unisciUltimi } from "@/lib/storieUltimi";
+import { caricaLogoStorie, misureLogo } from "@/lib/storieLogo";
 import { esitoLettoValido, righeDelLotto, righeRecensione, storiaDaTesto, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
 import { SemaforoPannello, useControlloSemaforo } from "@/components/semaforo/Semaforo";
 import CostoStimato from "@/components/settings/CostoStimato";
@@ -486,9 +487,11 @@ async function renderJpeg(story, client, photoImg, opz={}){
     disegnaSfondo(ctx,W,H,colors,client.defaultBg);
   }
 
+  // Revisione v7: il logo del Kit in alto (senza template: il template ha il suo).
+  const logo=client.templateDataUrl?null:await caricaLogoStorie(client.logoUrl);
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
-  const { elementi }=impaginaStoria({...story,typeLabel:etichettaTipo(story)},{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura,adesivoQuiz:opz.adesivoQuiz||"guida",accento:stile?.accento,fontTitolo:stile?.fontTitolo||null});
-  dipingi(ctx,elementi,photoImg,{fuoco:opz.fuoco||null});
+  const { elementi }=impaginaStoria({...story,typeLabel:etichettaTipo(story)},{W,H,conTemplate:!!client.templateDataUrl,font:fn,primary,secondary,conFoto:!!photoImg,misura,adesivoQuiz:opz.adesivoQuiz||"guida",accento:stile?.accento,fontTitolo:stile?.fontTitolo||null,logo:misureLogo(logo)});
+  dipingi(ctx,elementi,photoImg,{fuoco:opz.fuoco||null,logo});
   return cv.toDataURL("image/jpeg",0.93);
 }
 
@@ -521,9 +524,10 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn
     disegnaSfondo(ctx,W,H,colors,client.defaultBg);
   }
 
+  const logo=client.templateDataUrl?null:await caricaLogoStorie(client.logoUrl);
   const misura=(t,f)=>{ctx.font=f;return ctx.measureText(t).width;};
   const { elementi }=impaginaRecensioni(pulisciRecensioni(reviewList).map(r=>({...r,name:nomeInGrafica(r.name,soloIn,soloIniziali)})),{
-    W,H,conTemplate:!!client.templateDataUrl,font:fn,misura,
+    W,H,conTemplate:!!client.templateDataUrl,font:fn,misura,logo:misureLogo(logo),
     titolo:titoloRecensioni(client.kit?.persona_scrittura),
     colori:{
       titolo: colorOverrides.titleColor || (bgLight ? darkCol : lightCol),
@@ -535,7 +539,7 @@ async function renderReviewJpeg(reviews_input, client, colorOverrides={}, soloIn
       pillolaTitolo: bgLight ? "rgba(255,255,255,0.88)" : "rgba(0,0,0,0.65)",
     },
   });
-  dipingi(ctx,elementi);
+  dipingi(ctx,elementi,null,{logo});
   return cv.toDataURL("image/jpeg",0.93);
 }
 

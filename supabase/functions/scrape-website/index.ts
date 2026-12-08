@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { coloriDelSito, type BrandColor } from "../_shared/brand/coloriSito.ts";
 import { linkDelSito, pagineDaLeggere, testoTestataPiede, vociDelMenu, whatsappDalHtml } from "../_shared/brand/datiDelSito.ts";
+import { LOGO_MAX_BYTE, linkPubblico, logoComeDataUrl } from "../_shared/brand/logoDaSito.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -254,11 +255,46 @@ function extractJsonLd(html: string): any[] {
   return results;
 }
 
+/**
+ * Il logo copiato come data URL (revisione v7, 08/12/2026): le storie si
+ * disegnano nel browser, che non può disegnare un'immagine presa da un altro
+ * sito senza il suo permesso (CORS). Copiato qui, il logo nel Kit non è più un
+ * collegamento al sito dello studio. null se non si scarica o non è un'immagine.
+ */
+async function scaricaLogo(link: string): Promise<string | null> {
+  if (!link || !linkPubblico(link)) return null;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const r = await fetch(link, {
+      headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "Accept": "image/*,*/*;q=0.5" },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    // Dopo i rinvii, l'indirizzo finale deve essere ancora un sito pubblico.
+    if (!r.ok || (r.url && !linkPubblico(r.url))) return null;
+    const lunghezza = Number(r.headers.get("content-length") || 0);
+    if (lunghezza > LOGO_MAX_BYTE) return null;
+    return logoComeDataUrl(new Uint8Array(await r.arrayBuffer()));
+  } catch {
+    return null;
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { url } = await req.json();
+    const { url, logo } = await req.json();
+
+    // Solo il logo (revisione v7): per i Kit che hanno ancora il logo come
+    // collegamento a un altro sito, le storie lo chiedono qui.
+    if (typeof logo === "string" && !url) {
+      const logoDataUrl = await scaricaLogo(logo);
+      return new Response(JSON.stringify(logoDataUrl ? { success: true, logoDataUrl } : { success: false, error: "logo" }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     if (!url || typeof url !== "string") {
       return new Response(JSON.stringify({ success: false, error: "url_required" }), {
@@ -364,8 +400,12 @@ serve(async (req) => {
     const linkSito = linkDelSito(html, parsedUrl.href);
     const menu = vociDelMenu(linkSito);
     const contattiTesto = testoTestataPiede(html);
-    const lette = (await Promise.all(pagineDaLeggere(linkSito, parsedUrl.href, 4).map(leggiPagina)))
-      .filter((p): p is NonNullable<typeof p> => !!p);
+    // Revisione v7: insieme alle pagine si copia anche il logo.
+    const [pagineLette, logoDataUrl] = await Promise.all([
+      Promise.all(pagineDaLeggere(linkSito, parsedUrl.href, 4).map(leggiPagina)),
+      scaricaLogo(logoUrl),
+    ]);
+    const lette = pagineLette.filter((p): p is NonNullable<typeof p> => !!p);
     const pagine = lette.map(({ url: u, titolo, testo }) => ({ url: u, titolo, testo }));
     // Dalle pagine interne anche dati strutturati e contatti, se la home non li ha.
     for (const p of lette) jsonLd.push(...extractJsonLd(p.html).slice(0, 3));
@@ -400,6 +440,8 @@ serve(async (req) => {
       bodyText,
       ogImage,
       logoUrl,
+      // Il logo copiato (data URL), o null: è quello da salvare nel Kit.
+      logoDataUrl,
       jsonLd,
       phone: phoneMatch?.[1]?.trim() || null,
       email: emailMatch?.[1]?.trim() || null,

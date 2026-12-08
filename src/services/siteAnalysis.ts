@@ -65,7 +65,10 @@ export async function analyzeWebsite(rawUrl: string): Promise<SiteAnalysis> {
   if (scrapeErr || !scrape?.success) {
     throw new Error(SCRAPE_ERRORS[scrape?.error] || 'Non sono riuscito a leggere il sito. Riprova.');
   }
-  const { data: analysis, error: analyzeErr } = await analizzaIlBrand(scrape);
+  // Il logo copiato (revisione v7) non serve al modello: resta per il Kit.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { logoDataUrl: _logo, ...perAnalisi } = scrape;
+  const { data: analysis, error: analyzeErr } = await analizzaIlBrand(perAnalisi);
   if (analyzeErr || analysis?.error || !analysis?.brandProfile) {
     throw new Error('Ho letto il sito ma l\'analisi non è riuscita. Riprova tra un minuto.');
   }
