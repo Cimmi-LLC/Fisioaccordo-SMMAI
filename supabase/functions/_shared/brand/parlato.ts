@@ -258,6 +258,9 @@ const FORME_SBAGLIATE: Array<[RegExp, string]> = [
   [/(?<![\p{L}])propio(?![\p{L}])/giu, 'proprio'],
   [/(?<![\p{L}])pultroppo(?![\p{L}])/giu, 'purtroppo'],
   [/(?<![\p{L}])daccordo(?![\p{L}])/giu, "d'accordo"],
+  // Prova delle 10 generazioni (08/12/2026): a schermo «Prenota telefoni o su
+  // WhatsApp» in 3 reel su 10.
+  [/(^|[^\p{L}])(prenota|prenotate|prenoti|chiama|chiamaci|chiamami)\s+telefon[io](?![\p{L}])/giu, '$1$2 al telefono'],
   [/(?<![\p{L}])E['’](?=\s)/gu, 'È'],
   [/(?<![\p{L}])e['’](?=\s)/gu, 'è'],
 ];
@@ -553,6 +556,11 @@ export function jsonDaTesto(testo: string, chiave = 'sezioni'): Record<string, u
     const b = t.lastIndexOf('}');
     if (a >= 0 && b > a) j = prova(t.slice(a, b + 1));
   }
+  if (j === undefined) {
+    const a = t.indexOf('[');
+    const b = t.lastIndexOf(']');
+    if (a >= 0 && b > a) j = prova(t.slice(a, b + 1));
+  }
   const scegli = (v: unknown, profondita = 0): Record<string, unknown> | null => {
     if (!v || profondita > 2) return null;
     if (Array.isArray(v)) {
@@ -567,5 +575,13 @@ export function jsonDaTesto(testo: string, chiave = 'sezioni'): Record<string, u
     }
     return null;
   };
-  return scegli(j);
+  // Prova dell'08/12 sera: Gemini manda gli angoli come elenco nudo
+  // («[{…},{…}]», 2.744 caratteri, finito con STOP) senza la chiave «angoli».
+  // Prima della revisione v7 JSON.parse li accettava; dopo, ogni lotto partiva
+  // senza angoli e 7 script su 10 davano lo stesso esercizio. Un elenco di
+  // oggetti senza la chiave è l'elenco cercato.
+  const trovato = scegli(j);
+  if (trovato) return trovato;
+  if (Array.isArray(j) && j.length > 0 && j.every((x) => x && typeof x === 'object' && !Array.isArray(x))) return { [chiave]: j };
+  return null;
 }

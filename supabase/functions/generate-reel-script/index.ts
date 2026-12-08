@@ -17,10 +17,11 @@ import {
   PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente,
   captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
   ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, hashtagDiNicchia,
-  istruzioneRichiesta, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
+  istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
   tempiDaParole, temaChiedeFattiStudio, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
 import { AVVISO_TELEFONO, jsonDaTesto, letturaGemini, primaPersonaSingolare, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
+import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
 
 // Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
 // studio (note revisione v4, 27/11/2026). Quando mancano solo alcuni dati
@@ -113,6 +114,7 @@ serve(async (req) => {
     // Load brand kit
     let brandContext = "";
     let isPlural = false;
+    let personaIo = false;
     let coseDaNonDire: string[] = [];
     let tonoVoce: unknown = "";
     let fattiStudio = "";
@@ -153,6 +155,7 @@ serve(async (req) => {
             resolvedBrandId = brand.id;
             prof = resolveProfession(brand, topic);
             isPlural = brand.persona_scrittura === "noi";
+            personaIo = brand.persona_scrittura === "io";
             citta = typeof brand.citta === "string" ? brand.citta.trim() : "";
             // La CTA del Kit NON entra più: chiudeva un reel sul mal di testa
             // con «Hai vertigini? Scopri il nostro trattamento…» (18/11/2026).
@@ -271,7 +274,7 @@ Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "tipo_gancio": quello indicato sotto, nell'ordine;
 - "titolo": l'angolo in una riga;
 - "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA);
-- "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema;
+- "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre errori»): il reel ne spiega una sola;
 - "errore": solo per «negativo», l'errore concreto in parole semplici (es. «girare il collo di scatto appena sveglio»), che il reel dirà subito; altrimenti "";
 - "azione": UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento);
 - "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (non tutte la stessa zona del corpo).
@@ -323,7 +326,7 @@ LUNGHEZZA (si misura, non si stima):
 - Parole per sezione, circa: GANCIO ${B.gancio} (non di più: il contenuto vero parte entro il quinto secondo), RISPOSTA ${B.risposta}, SPIEGAZIONE ${B.spiegazione}, AZIONE ${B.azione}, CTA ${B.cta}. Conta le parole prima di rispondere.
 
 STRUTTURA (5 sezioni, in quest'ordine):
-1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito.
+1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito. Se il gancio promette un numero di cose («due abitudini», «tre errori»), lo script le dice tutte, una per una; meglio un gancio su una cosa sola.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (cosa succede nel corpo e perché), con un'immagine che resta in testa ed è corretta (es. «è un falso allarme: la testa fa male, ma il problema è sotto»). È il meccanismo che convince.
 4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «Prova questo domattina: prima di alzarti, gira piano la testa a destra e a sinistra…»). Deve essere sicura per chiunque: un test di movimento, un'abitudine, un segnale da notare, mai un esercizio rischioso o una cura. Non vale «senti la rigidità del collo»: serve un gesto da fare.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}
@@ -518,6 +521,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       const paroleGancio = contaParole(g?.testo);
       if (paroleGancio > Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO) + 2) correggi.push(`il GANCIO ha ${paroleGancio} parole: deve starne al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)}`);
       if (!sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && contaParole(x?.testo) >= 8)) correggi.push("manca la sezione AZIONE: una cosa concreta che la persona può provare da sola");
+      // Prova delle 10 generazioni: «Due abitudini serali…» con una sola abitudine.
+      const promesso = numeroNonMantenuto(sezioniDi(p));
+      if (promesso) correggi.push(`il gancio promette «${promesso}» ma lo script ne spiega una sola: dille tutte, una per una, oppure riscrivi il gancio su una cosa sola`);
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
       for (const d of doppioneDi(pezziDelloScript(sezioniDi(p)), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
@@ -526,6 +532,10 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       const voi = vociAlVoi(parlato(p));
       if (voi.length) correggi.push(`a chi ascolta dai del «voi» (${voi.slice(0, 4).map((v) => `«${v}»`).join(", ")}): dai sempre del «tu» a una persona sola`);
       const io = isPlural ? primaPersonaSingolare(parlato(p)) : [];
+      // Prova delle 10 generazioni (08/12/2026): con la persona «io» un reel
+      // diceva «Ti spiego come lavoriamo». Lo stesso controllo dei post.
+      const noi = personaIo ? pluraleConIo(parlato(p)) : [];
+      if (noi.length) correggi.push(`hai scelto la persona «io», ma qui c'è il plurale ${noi.slice(0, 3).map((v) => `«${v}»`).join(", ")}: riscrivi con io, mio, verbi al singolare (a chi ascolta sempre «tu»)`);
       if (io.length) correggi.push(`lo studio parla al plurale nel Brand Kit, ma qui dice ${io.slice(0, 4).map((v) => `«${v}»`).join(", ")}: usa «noi» (valutiamo, nel nostro studio, scrivici), a chi ascolta sempre «tu»`);
       if (telefoniDetti(parlato(p)).length) correggi.push("togli il numero di telefono dal parlato: di' «trovi il numero sullo schermo» e metti il numero nel testo a schermo");
       const w = ctaAltrui(p);
