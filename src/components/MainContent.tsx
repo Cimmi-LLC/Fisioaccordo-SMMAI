@@ -275,7 +275,9 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
     () => conMinacce(semaforoDelBrand(testoAttivo, activeBrand, {
       ...(richiestaUsata ? { richiesta: richiestaUsata } : { senzaRichiesta: true }),
       ultimi: ultimiList[activeVariant]?.length ? ultimiList[activeVariant] : undefined,
-      nuovo: attivo ? { titolo: attivo.titolo_carosello, gancio: attivo.slides[0]?.hook || attivo.slides[0]?.titolo || null, cta: attivo.cta_finale || null } : undefined,
+      // Revisione v7: con la tesi e la richiesta «Già detto» vede anche il
+      // carosello che ripete quello di qualche giorno prima con un altro titolo.
+      nuovo: attivo ? { titolo: attivo.titolo_carosello, gancio: attivo.slides[0]?.hook || attivo.slides[0]?.titolo || null, cta: attivo.cta_finale || null, tesi: attivo.brief?.contrarian_take || null, tema: richiestaUsata || null, formato: 'post' } : undefined,
     }), testoAttivo, brandSanitario(activeBrand)),
     [attivo, testoAttivo, activeBrand, richiestaUsata, ultimiList, activeVariant],
   );
