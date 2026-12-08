@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   semaforo, giaDetto, esitiInRecensione, promozioniSanitarie, haAzionePerIlPaziente, autotestSenzaCautela,
   professionistaDiFuori, serviziInCattivaLuce, regolaCampoDelloStudio, regolaUltimiContenuti, type ContenutoPrecedente,
+  storieConEsito, richiestaRiscritta, causeOpposte,
 } from '../semaforo';
 import { claimSanitari } from '../metodoCopy';
 import { motiviPromessa, propostaSenzaPromessa } from '../kitPulito';
@@ -134,5 +135,27 @@ describe('Kit: «Contattaci senza impegno»', () => {
     expect(motiviPromessa('Contattaci senza impegno', 'cta_suggerite').join(' ')).toMatch(/formula da venditore/);
     expect(propostaSenzaPromessa('Contattaci senza impegno', 'cta_suggerite')).toBe('Contattaci');
     expect(gialle('Contattaci senza impegno.')).toContain('promesse');
+  });
+});
+
+describe('dal ramo Reel (revisione v7)', () => {
+  it('«Prova questo: prima di ogni pasto bevi…» non è un gesto, «alzati e cammina, poi annota» sì', () => {
+    expect(haAzionePerIlPaziente("Prova questo: prima di ogni pasto bevi un bicchiere d'acqua e mangia lentamente.")).toBe(false);
+    expect(haAzionePerIlPaziente('Prova questo: alzati dalla sedia e cammina, poi annota come ti senti.')).toBe(true);
+    expect(haAzionePerIlPaziente('Prova questo: tieni un diario dei pasti.')).toBe(false);
+    expect(haAzionePerIlPaziente('Prova questo esercizio: gira la testa e guarda a destra.')).toBe(true);
+  });
+  it('la storia col nome proprio e «tornato in campo»', () => {
+    expect(storieConEsito('Racconta la storia di Marco, 45 anni, con il mal di schiena da anni, e ora sta bene.')).toHaveLength(1);
+    expect(storieConEsito("Il caso di Luca: tornato in campo dopo l'infortunio.")).toHaveLength(1);
+    expect(storieConEsito('La storia di Marco Polo e dei suoi viaggi.')).toEqual([]);
+    expect(richiestaRiscritta("Il caso di Luca: tornato in campo dopo l'infortunio")).toMatch(/il risultato del paziente/);
+  });
+  it('«il tuo cuscino non c\'entra» contro «tra i motivi… la scelta del cuscino»', () => {
+    const prima: ContenutoPrecedente[] = [{ titolo: 'Collo rigido al mattino', tesi: 'I motivi più comuni sono lo stress, la postura al computer e la scelta del cuscino.', formato: 'reel', quando: '2/12' }];
+    expect(causeOpposte('Il tuo cuscino forse non c\'entra nulla.', prima)).toHaveLength(1);
+    const dopo: ContenutoPrecedente[] = [{ titolo: 'Il cuscino', tesi: 'Il tuo cuscino forse non c\'entra nulla.', formato: 'reel' }];
+    expect(causeOpposte('I motivi più comuni sono lo stress e la scelta del cuscino.', dopo)).toHaveLength(1);
+    expect(causeOpposte('Tra le cause non c\'è solo il cuscino.', dopo)).toEqual([]);
   });
 });

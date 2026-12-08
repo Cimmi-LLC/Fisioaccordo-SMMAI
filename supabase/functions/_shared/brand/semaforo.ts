@@ -245,12 +245,16 @@ export function recensioneSenzaEsiti(testo: string): string {
 // modello (REGOLA_CLAIM e giudice).
 
 const PAZIENTE_RACCONTATO = new RegExp(String.raw`(?:^|[^\p{L}])(?:un|una|il|la|lo|l'|quel|quella|questa|questo)\s*(?:nostr[oa]\s+|mi[oa]\s+)?(?:paziente|cliente|assistit\p{L}*|atleta|runner|signor[ae]|ragazz[oa]|uomo|donna|mamma|papà|nonn[oa]|maratonet\p{L}*|calciat\p{L}*|tennist\p{L}*|giocat\p{L}*|impiegat\p{L}*|insegnante|pensionat\p{L}*|sportiv[oa])(?![\p{L}])|\bstoria\s+di\s+(?:un|una)\b|\bnostr[ie]\s+pazient[ie]\b|\bmolt[ie]\s+(?:dei\s+nostri\s+|miei\s+)?pazient[ie]\b`, 'iu');
-const ESITO_RACCONTATO = new RegExp(String.raw`\b(?:ha|hanno)\s+(?:finalmente\s+|così\s+|poi\s+|subito\s+)?(?:ripreso|ricominciato|smesso\s+di\s+(?:avere|soffrire|sentire)|recuperato|risolto|superato|ritrovato|eliminato|perso\s+(?:\p{L}+\s+|\d+\s*)?(?:chil|kg|tagli|centimetr)\p{L}*)|(?:^|[^\p{L}])(?:è|sono)\s+(?:finalmente\s+|poi\s+|subito\s+)?(?:tornat[oaie]|riuscit[oaie])\s+a\b|\bnon\s+(?:ha|hanno|sente|sentono|soffre|soffrono|prende|prendono)\s+più\b|\b(?:ora|oggi|adesso)\s+(?:corre|corrono|cammina|camminano|gioca|giocano|dorme|dormono|lavora|lavorano|si\s+allena|si\s+allenano|sta\s+bene|stanno\s+bene|nuota|scia|balla)\b|\bdi\s+nuovo\s+in\s+(?:campo|pista|palestra|piscina)\b|\bguarit[oaie]\b|\btornat[oaie]\s+come\s+prima\b`, 'iu');
+// Revisione v7 (ramo Reel): «Racconta la storia di Marco, … e ora sta bene»,
+// «Il caso di Luca: tornato in campo»: il paziente col nome proprio. Senza il
+// flag «i», perché \p{Lu} con «i» prende anche le minuscole.
+const PAZIENTE_COL_NOME = /(?:^|[^\p{L}])(?:[Ss]toria|[Cc]aso|[Pp]ercorso)\s+(?:di|del|della)\s+(?:(?:signor[ae]?|sig\.(?:ra)?|dott\.(?:ssa)?)\s+)?\p{Lu}\p{Ll}+/u;
+const ESITO_RACCONTATO = new RegExp(String.raw`\b(?:ha|hanno)\s+(?:finalmente\s+|così\s+|poi\s+|subito\s+)?(?:ripreso|ricominciato|smesso\s+di\s+(?:avere|soffrire|sentire)|recuperato|risolto|superato|ritrovato|eliminato|perso\s+(?:\p{L}+\s+|\d+\s*)?(?:chil|kg|tagli|centimetr)\p{L}*)|(?:^|[^\p{L}])(?:è|sono)\s+(?:finalmente\s+|poi\s+|subito\s+)?(?:tornat[oaie]|riuscit[oaie])\s+a\b|\bnon\s+(?:ha|hanno|sente|sentono|soffre|soffrono|prende|prendono)\s+più\b|\b(?:ora|oggi|adesso)\s+(?:corre|corrono|cammina|camminano|gioca|giocano|dorme|dormono|lavora|lavorano|si\s+allena|si\s+allenano|sta\s+bene|stanno\s+bene|nuota|scia|balla)\b|\bdi\s+nuovo\s+in\s+(?:campo|pista|palestra|piscina)\b|\bguarit[oaie]\b|\btornat[oaie]\s+come\s+prima\b|\b(?:tornat[oaie]|rientrat[oaie])\s+(?:in|a)\s+(?:campo|pista|palestra|piscina|acqua|sella|gara|gareggiare|giocare|correre|allenarsi|lavorare)\b`, 'iu');
 
 /** La frase che racconta un paziente col suo risultato. */
 export function storieConEsito(testo: string): Voce[] {
   return frasiDi(String(testo || ''))
-    .filter((f) => PAZIENTE_RACCONTATO.test(f) && ESITO_RACCONTATO.test(f))
+    .filter((f) => (PAZIENTE_RACCONTATO.test(f) || PAZIENTE_COL_NOME.test(f)) && ESITO_RACCONTATO.test(f))
     .map((frase) => ({
       tipo: 'caso' as const,
       frase,
@@ -488,7 +492,12 @@ const GESTI_TECNICI = String.raw`(?:rotazion|retrazion|flession|estension|inclin
 // bicchiere d'acqua prima di ogni pasto». Se dopo «prova così / questo /
 // adesso» viene un'azione che non è un gesto col corpo (bere, mangiare,
 // annotare, prenotare…), non è un esercizio.
-const NON_GESTO_DOPO = String.raw`(?![^.!?\n]{0,8}?\b(?:bevi|bere|mangia|mangiare|annota|scrivi|segna|osserva|guarda|conta|prenota|chiama|leggi|pensa|chiedi|ricorda|ascolta|cerca|scegli|cambia|prepara|cucina|organizza|pianifica|spegni|stacca|riempi|aggiungi|togli\s+(?:lo\s+zucchero|il\s+sale|lo\s+schermo)|vai\s+a\s+letto|metti\s+da\s+parte|tieni\s+(?:un|il)\s+diario|tieni\s+traccia|usa\s+l'app|scarica|iscriviti)\b)`;
+// Revisione v7 (ramo Reel): «Prova questo: prima di ogni pasto bevi un
+// bicchiere d'acqua» ha il verbo dopo un complemento: si guarda fino al primo
+// verbo della frase (al massimo 50 caratteri), fermandosi a un gesto col corpo
+// («Prova questo: alzati e cammina, poi annota…» resta un esercizio).
+const GESTI_DOPO_PROVA = String.raw`\b(?:gira|girati|ruota|piega|piegati|inclina|abbassa|solleva|alza|alzati|spingi|appoggia|allunga|stendi|stringi|siediti|sdraiati|cammina|corri|salta|respira|inspira|espira|muovi|porta|mantieni|ripeti|esegui|fai|premi|tocca|massaggia|stira)\b`;
+const NON_GESTO_DOPO = String.raw`(?!(?:(?!${GESTI_DOPO_PROVA})[^.!?\n]){0,50}?\b(?:bevi|bere|mangia|mangiare|annota|scrivi|segna|osserva|guarda|conta|prenota|chiama|leggi|pensa|chiedi|ricorda|ascolta|cerca|scegli|cambia|prepara|cucina|organizza|pianifica|spegni|stacca|riempi|aggiungi|togli\s+(?:lo\s+zucchero|il\s+sale|lo\s+schermo)|vai\s+a\s+letto|metti\s+da\s+parte|tieni\s+(?:un|il)\s+diario|tieni\s+traccia|usa\s+l'app|scarica|iscriviti)\b)`;
 const PROVA = new RegExp([
   // Rev8: «Prova ad annotare ogni pasto», «prova a osservare allo specchio»,
   // «prova a prenotare» non sono esercizi: la frase di cautela lì non serve.
@@ -1188,7 +1197,7 @@ function gruppoDi(w: string): number {
 // «la X causa» prenderebbe «prima» e salterebbe il resto.
 const CAUSA_NEGATA: RegExp[] = [
   /(?:^|[^\p{L}])non\s+dipende\s+(?:solo\s+|tanto\s+)?(?:dall'|dalla|dallo|dalle|dagli|dai|dal|da)\s*(?:\p{L}+\s+){0,1}(\p{L}{4,})/giu,
-  /(?:^|[^\p{L}])(?:il|la|lo|l'|i|le|gli)\s*(\p{L}{4,})(?:\s+\p{L}+)?\s+non\s+c'entra(?:no)?/giu,
+  /(?:^|[^\p{L}])(?:il|la|lo|l'|i|le|gli)\s*(?:(?:tuo|tua|tuoi|tue|vostr[oaie]|nostr[oaie]|mio|mia|suo|sua)\s+)?(\p{L}{4,})(?:\s+\p{L}+)?\s+non\s+c'entra(?:no)?/giu,
   /(?:^|[^\p{L}])mito\s*:\s*(?:il\s+|la\s+|lo\s+|l'|i\s+|le\s+|gli\s+)?(\p{L}{4,})/giu,
   /(?:^|[^\p{L}])(\p{L}{4,})\s+(?:è|sono)\s+solo\s+(?:un|una)\s+(?:fattore|scusa|alibi|mito)/giu,
 ];
@@ -1197,6 +1206,26 @@ const CAUSA_AFFERMATA: RegExp[] = [
   /(?:^|[^\p{L}])(?:prima|principale|vera)\s+causa\s*(?:è|:)\s*(?:il\s+|la\s+|lo\s+|l'|i\s+|le\s+|gli\s+)?(\p{L}{4,})/giu,
   /(?:^|[^\p{L}])dipende\s+(?:spesso\s+|soprattutto\s+)?(?:dall'|dalla|dallo|dalle|dai|dal|da)\s*(?:\p{L}+\s+){0,1}(\p{L}{4,})/giu,
 ];
+
+// Revisione v7 (ramo Reel): «I motivi più comuni sono lo stress, la postura e
+// la scelta del cuscino» elenca cause senza un verbo: ogni parola dopo
+// «motivi / cause / fattori / colpevoli» conta come causa affermata (solo se
+// la frase non nega: «tra le cause non c'è solo il cuscino»). Basta che la
+// stessa radice sia negata in un altro contenuto per segnare il contrasto.
+const ELENCO_DI_CAUSE = /(?:^|[^\p{L}])(?:motiv[oi]|caus[ae]|fattor[ei]|colpevol[ei]|responsabil[ei])(?![\p{L}])/iu;
+const PAROLE_DELL_ELENCO = new Set(['sono', 'comuni', 'frequenti', 'principali', 'spesso', 'anche', 'molto', 'tutti', 'tutte', 'quello', 'quella', 'questi', 'queste', 'scelta', 'tipo', 'modo', 'troppo', 'troppa', 'poco', 'cosa', 'cose', 'altro', 'altri', 'nella', 'nelle', 'dalla', 'dalle', 'della', 'delle', 'degli', 'dello', 'sulla', 'sulle', 'come', 'oppure', 'invece', 'possono', 'essere', 'quando', 'mentre', 'dopo', 'prima']);
+function causeElencate(testo: string): { parola: string; frase: string }[] {
+  const out: { parola: string; frase: string }[] = [];
+  for (const frase of frasiDi(String(testo || ''))) {
+    const m = ELENCO_DI_CAUSE.exec(frase);
+    if (!m || /(?:^|[^\p{L}])(?:non|nessun\p{L}*|mai)(?![\p{L}])/iu.test(frase)) continue;
+    const dopo = frase.slice((m.index ?? 0) + m[0].length);
+    for (const w of dopo.match(/\p{L}{4,}/gu) || []) {
+      if (!PAROLE_DELL_ELENCO.has(w.toLocaleLowerCase('it'))) out.push({ parola: w, frase });
+    }
+  }
+  return out;
+}
 
 function causeIn(testo: string, forme: RegExp[]): { parola: string; frase: string }[] {
   const t = String(testo || '');
@@ -1217,14 +1246,14 @@ export function causeOpposte(testoNuovo: string, ultimi: ContenutoPrecedente[] |
   const t = String(testoNuovo || '');
   const voci: Voce[] = [];
   const nuoveNegate = causeIn(t, CAUSA_NEGATA);
-  const nuoveAffermate = causeIn(t, CAUSA_AFFERMATA);
+  const nuoveAffermate = [...causeIn(t, CAUSA_AFFERMATA), ...causeElencate(t)];
   for (const u of Array.isArray(ultimi) ? ultimi : []) {
     const fonte = [u.titolo, u.tesi, u.gancio].filter(Boolean).join('\n');
     const nome = u.titolo || u.gancio || 'un contenuto recente';
     const quando = u.quando ? ` (${u.quando})` : '';
     const coppie: [typeof nuoveNegate, ReturnType<typeof causeIn>, string][] = [
       [nuoveAffermate, causeIn(fonte, CAUSA_NEGATA), 'diceva che non c\'entra'],
-      [nuoveNegate, causeIn(fonte, CAUSA_AFFERMATA), 'la indicava fra le cause'],
+      [nuoveNegate, [...causeIn(fonte, CAUSA_AFFERMATA), ...causeElencate(fonte)], 'la indicava fra le cause'],
     ];
     for (const [qui, la, come] of coppie) {
       const trovata = qui.find((a) => {
