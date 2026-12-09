@@ -10,6 +10,7 @@
 // stanno nel modulo del Brand Kit e si salvano tutti col pulsante della pagina.
 
 import React, { useId, useState } from 'react';
+import { esempioConvinzione } from '@/lib/segnapostoCampi';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Quote, X, Plus } from 'lucide-react';
@@ -23,7 +24,9 @@ const MetodoContenutiCard: React.FC<{
   convinzione: string;
   profilo: string;
   onChange: (campo: Campo, valore: string[] | string) => void;
-}> = ({ frasi, convinzione, profilo, onChange }) => {
+  /** Revisione 16 (note v9): l'esempio della convinzione segue la professione del Kit. */
+  professione?: string | null;
+}> = ({ frasi, convinzione, profilo, onChange, professione }) => {
   const [nuovaFrase, setNuovaFrase] = useState('');
   const id = useId();
 
@@ -83,7 +86,7 @@ const MetodoContenutiCard: React.FC<{
               La convinzione del settore da ribaltare
             </label>
             <p className="text-[11px] mb-2" style={{ color: 'var(--ink3)' }}>
-              Cosa crede la gente che tu sai essere sbagliato (es. «il mal di schiena si cura col riposo»).
+              Cosa crede la gente che tu sai essere sbagliato (es. «{esempioConvinzione(professione)}»).
             </p>
             <Input id={`${id}-convinzione`} value={convinzione} onChange={e => onChange('convinzione_da_ribaltare', e.target.value)} className="text-sm" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 9 }} />
           </div>

@@ -9,7 +9,8 @@ import { assegnaFotoStorie } from "@/lib/brand/fotoStorie";
 import { fuocoSalvato, preparaRiconoscitore, trovaFuoco } from "@/lib/volto";
 import { messaggioErrore } from "@/lib/errors";
 import { BLOCCO_TEMPO_MASSIMO_MS, FOTO_TEMPO_MASSIMO_MS, RIGA_CURSORE, STORIE_CURSORE_MASSIMO, TIPI_CON_FOTO, TIPI_STORIA, coloreLeggibile, conNumero, contaContenuti, creaCercaFoto, dividiInBlocchi, etichettaTipo, fraseSenzaFoto, fraseStorieArrivate, generaABlocchi, leggiArrayStorie, messaggioErroreStorie, nRecensioni, nStorie, nomeInGrafica, pianoFotoStorie, stimaTempo, tipiValidi, unaRecensionePerStoria } from "@/lib/storie";
-import { compitiDelLotto, eSanitario, esitiDellaRecensione, normalizzaBlocco, promptBlocco, recensioneSenzaEsiti, rifinisciLotto, rifinisciStorie, testoDelKit, titoliDeiLotti } from "@/lib/storiePrompt";
+import { chiDelleStorie, compitiDelLotto, eSanitario, normalizzaBlocco, promptBlocco, rifinisciLotto, rifinisciStorie, storieConTitoloUsato, testoDelKit, titoliDeiLotti } from "@/lib/storiePrompt";
+import { segnapostoCampi } from "@/lib/segnapostoCampi";
 import { invocaConTempo } from "@/lib/storieChiamate";
 import { caricaArchivioBrand, caricaFotoDelBrand, contaFotoDelBrand, salvaFuocoFoto } from "@/lib/storieCarica";
 import { avvisoGalleriaVuota, conFotoDiPartenza, fonteConVolto, vociPersoneInFoto } from "@/lib/storieGalleria";
@@ -17,8 +18,8 @@ import { SFONDO_COME_I_POST, anteprimaComeIPost, disegnaSfondoComeIPost } from "
 import { nomeLayout } from "@/lib/layoutDelBrand";
 import { unisciUltimi } from "@/lib/storieUltimi";
 import { caricaLogoStorie, misureLogo } from "@/lib/storieLogo";
-import { esitoLettoValido, righeDelLotto, righeRecensione, storiaDaTesto, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
-import { SemaforoPannello, useControlloSemaforo } from "@/components/semaforo/Semaforo";
+import { esitoLettoValido, righeDelLotto, righeRecensione, storiaDaTesto, taglioRecensione, testoStoria, unisciRighe, vociFotoStoria } from "@/lib/storieSemaforo";
+import { SemaforoPannello, TestataSemaforo, useControlloSemaforo } from "@/components/semaforo/Semaforo";
 import CostoStimato from "@/components/settings/CostoStimato";
 import PuntoFocale from "@/components/stories/PuntoFocale";
 import { useStoryTemplates } from "@/hooks/useStoryTemplates";
@@ -569,6 +570,26 @@ async function generateStories(client,qty,activeTypes,tema,avanzamento,extra={})
     const r=await chiamaStorie([{role:"user",content}],{max:8192,json:true,pensiero:1024,tempoMs:BLOCCO_TEMPO_MASSIMO_MS,tempoServerS:100});
     return normalizzaBlocco(leggiArrayStorie(r.testo),ammessi);
   },{avanzamento});
+  // Revisione 16 (note v9): le storie col titolo di un lotto precedente si
+  // riscrivono una volta, con i titoli già usati e quelli di questo lotto da
+  // evitare. Se la riscrittura non riesce restano com'erano: lo dice il
+  // semaforo (riga «Già detto»).
+  const usati=extra.titoliUsati||[];
+  const daRifare=storieConTitoloUsato(esito.storie,usati).slice(0,6);
+  if(daRifare.length){
+    try{
+      const mieiCompiti=daRifare.map(i=>({tipo:esito.storie[i].type||"curiosita"}));
+      const tutti=[...esito.storie.map(s=>s.headline).filter(Boolean),...usati];
+      const prompt=promptBlocco({cliente:client,compiti:mieiCompiti,tema,oggi:new Date(),lotto:{compiti,inizio:0},ultimi:extra.ultimi||[],richiestaRiscritta:extra.richiesta||null,regolaTema:extra.regolaTema||"",titoliUsati:tutti,extra:"I titoli dell'elenco sono già usciti: scrivi storie su un altro lato del tema, con titoli diversi da tutti quelli."});
+      const r=await chiamaStorie([{role:"user",content:prompt}],{max:4096,json:true,pensiero:512,tempoMs:60_000,tempoServerS:50});
+      const nuove=normalizzaBlocco(leggiArrayStorie(r.testo),ammessi).filter(s=>s.cardType==="normal");
+      const ancoraUsate=storieConTitoloUsato(nuove,tutti);
+      daRifare.forEach((i,k)=>{
+        const n=nuove.find((s,j)=>s&&!ancoraUsate.includes(j)&&s.type===esito.storie[i].type);
+        if(n){esito.storie[i]=n;nuove[nuove.indexOf(n)]=null;}
+      });
+    }catch(e){console.warn("[storie] riscrittura dei titoli già usati non riuscita:",e);}
+  }
   // Stesso titolo in due blocchi (prova dal vivo del 01/12/2026): lo segna il
   // semaforo della pagina (riga «Già detto»).
   const storie=rifinisciStorie(rifinisciLotto(esito.storie),client,{tipi:ammessi,tema});
@@ -830,7 +851,7 @@ function StoryItem({story,client,onRegen,idx,onZoom,withPhotos,onFoto,infoFoto,o
 // parola. Ora la card resta gialla finché il semaforo trova qualcosa (esiti,
 // tempi, sedute, farmaci smessi, confronti con altri professionisti); «Taglia»
 // toglie tutte le frasi intere sull'esito. Il nome è solo con le iniziali, di serie.
-function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,righe,controlla,brandId,titleColor,textColor,authorColor,soloIn}){
+function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,righe,taglio,controlla,brandId,titleColor,textColor,authorColor,soloIn}){
   const [jpg,setJpg]=useState(null);const [rend,setRend]=useState(false);
   const render=useCallback(async()=>{
     setRend(true);
@@ -843,8 +864,10 @@ function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,righe,cont
   useEffect(()=>{render();},[render]);
   const dl=()=>{if(!jpg)return;const a=document.createElement("a");a.href=jpg;a.download="rec_"+(client.name||"f").replace(/\s/g,"_")+"_"+(idx+1)+".jpg";a.click();};
   const testo=testoRecensione(review?.text);
-  const frasi=esitiDellaRecensione(testo);
-  const proposta=frasi.length?recensioneSenzaEsiti(testo):"";
+  // Revisione v9, tassativo 1: la proposta di «Taglia l'esito» ripassa dallo
+  // stesso controllo della scheda. Se resta un esito, o non resta niente da
+  // tenere, il tasto diventa «Togli questa recensione».
+  const {frasi,proposta,togli}=taglio||{frasi:[],proposta:"",togli:false};
   const gialla=!tuttoVerde(righe||[]);
   const nome=nomeInGrafica(nomeAutore(review?.name),soloIn,soloIniziali)||"Paziente";
   return <div style={{background:S,borderRadius:14,overflow:"hidden",border:gialla?"2px solid #f59e0b":GLASS_BD,transition:"border-color .2s"}}>
@@ -856,12 +879,14 @@ function ReviewCard({review,client,idx,onZoom,onEdit,onTaglia,onTogli,righe,cont
     <div style={{padding:"9px 11px",display:"flex",flexDirection:"column",gap:5}}>
       <div style={{fontSize:11,color:ACC,fontWeight:700}}>{"★".repeat(review?.stars||5)} {nome}</div>
       <div style={{fontSize:10,color:M,lineHeight:1.4}}>{testo.replace(/\n+/g," ").slice(0,60)}{testo.length>60?"...":""}</div>
-      {frasi.length>0&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600,background:"rgba(245,158,11,0.10)",borderRadius:6,padding:"6px 7px"}}>
-        Da togliere: {frasi.map(f=>"«"+f+"»").join(" ")}. Pubblicato dallo studio diventa una promessa o un confronto con altri professionisti.
+      {(frasi.length>0||togli)&&<div style={{fontSize:10,color:"#b45309",lineHeight:1.35,fontWeight:600,background:"rgba(245,158,11,0.10)",borderRadius:6,padding:"6px 7px"}}>
+        {frasi.length>0
+          ?<>Da togliere: {frasi.map(f=>"«"+f+"»").join(" ")}. Pubblicato dallo studio diventa una promessa o un confronto con altri professionisti.</>
+          :<>Racconta un risultato del paziente: pubblicato dallo studio diventa una promessa.</>}
         {proposta
           ?<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Diventa: «{proposta.length>140?proposta.slice(0,140)+"…":proposta}»</div>
             <button onClick={()=>onTaglia(review,proposta)} style={{marginTop:3,background:"#f59e0b",border:"none",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#1a1a1a"}}>Taglia l'esito</button></>
-          :<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>Senza l'esito non resta abbastanza testo.</div>
+          :<><div style={{color:"var(--ink2)",fontWeight:500,marginTop:3}}>{frasi.length>0?"Senza l'esito non resta niente da tenere.":"Qui l'esito non si può tagliare lasciando il resto."}</div>
             <button onClick={()=>onTogli(review)} style={{marginTop:3,background:"transparent",border:"1px solid #b45309",borderRadius:6,padding:"4px 8px",fontSize:10,fontWeight:800,cursor:"pointer",color:"#b45309"}}>Togli questa recensione</button></>}
       </div>}
       <SemaforoPannello righe={righe||[]} testo={testo} onCambiaTesto={t=>onTaglia(review,t)} brandId={brandId} titolo="Semaforo" compatto/>
@@ -1046,14 +1071,15 @@ export default function StoriesApp({ client: clientProp }){
     // Pertinenza (revisione v5): tema fuori dal mestiere o di un'altra
     // professione sanitaria → si chiede conferma prima di generare.
     if(!soloMancanti&&argomento&&!confermato&&argomento!==temaConfermato){
-      const t=temaDaConfermare(argomento,kitTesto,serviziKit);
+      // Revisione 16: con chi pubblica, come in Post e Reel (il centro col cardiologo non riceve più «tema di un'altra professione» sui farmaci, e il tema da medico ha la sua finestra).
+      const t=temaDaConfermare(argomento,kitTesto,serviziKit,chiDelleStorie(genClient,argomento).chi);
       if(t){setConferma({...t,argomento});return;}
     }
     const tipiLotto=soloMancanti&&lotto.tipi.length?lotto.tipi:tipiValidi(types||genClient.selectedTypes);
     // Richiesta con una promessa o una promozione («guarire dall'ernia in 3
     // sedute»): si riscrive e si dice sopra il risultato (revisione v5).
     const avviso=soloMancanti?lotto.avviso:richiestaRiscritta(argomento,eSanitario(genClient));
-    const regolaTema=soloMancanti?lotto.regolaTema:(argomento?regolaAltraProfessione(argomento,kitTesto,serviziKit):"");
+    const regolaTema=soloMancanti?lotto.regolaTema:(argomento?regolaAltraProfessione(argomento,kitTesto,serviziKit,chiDelleStorie(genClient,argomento).chi):"");
     setLoading(true);setErr("");setGenMsg("Generazione...");
     setAvanzamento({pronti:0,totale:dividiInBlocchi(quante).length,quante});
     // Mentre si scrivono i testi si prepara il riconoscitore dei volti: alla
@@ -1264,6 +1290,8 @@ export default function StoriesApp({ client: clientProp }){
   // Una recensione per storia (revisione v5) e il suo semaforo.
   const recensioniStorie=useMemo(()=>unaRecensionePerStoria(reviews),[reviews]);
   const righeRec=useMemo(()=>recensioniStorie.map(r=>righeRecensione(testoRecensione(r?.text),genClient,new Date(),{esitoLetto:esitoLettoValido(r)})),[recensioniStorie,genClient]);
+  // Revisione v9: cosa propone ogni scheda gialla, già ripassato dal controllo.
+  const tagliRec=useMemo(()=>recensioniStorie.map(r=>taglioRecensione(testoRecensione(r?.text),genClient,{esitoLetto:esitoLettoValido(r)})),[recensioniStorie,genClient]);
   const recGialle=righeRec.filter(r=>!tuttoVerde(r)).length;
   const dlAllRev=async()=>{
     if(!reviews.length)return;
@@ -1337,12 +1365,12 @@ export default function StoriesApp({ client: clientProp }){
     <AlertDialog open={!!conferma} onOpenChange={o=>{if(!o)setConferma(null);}}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{conferma?.motivo==="altra_professione"?"Tema di un'altra professione":"Tema fuori dal tuo lavoro"}</AlertDialogTitle>
+          <AlertDialogTitle>{conferma?.motivo==="altra_professione"?"Tema di un'altra professione":conferma?.motivo==="tema_medico"?"È un tema da medico":"Tema fuori dal tuo lavoro"}</AlertDialogTitle>
           <AlertDialogDescription>{conferma?.messaggio}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={()=>setTimeout(()=>document.getElementById("storie-tema")?.focus(),0)}>Cambia argomento</AlertDialogCancel>
-          <AlertDialogAction onClick={()=>{const c=conferma;setConferma(null);if(!c)return;setTemaConfermato(c.argomento);generate(false,true);}}>Genera lo stesso</AlertDialogAction>
+          <AlertDialogAction onClick={()=>{const c=conferma;setConferma(null);if(!c)return;setTemaConfermato(c.argomento);generate(false,true);}}>{conferma?.motivo==="tema_medico"?"Sì, generale":"Genera lo stesso"}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1371,7 +1399,7 @@ export default function StoriesApp({ client: clientProp }){
           <div className="storie-impostazioni" style={{marginBottom:20,background:"var(--surface)",borderRadius:14,padding:"16px",border:"1px solid var(--line)"}}>
             <div style={{gridColumn:"1 / -1"}}>
               <Lbl c="Di cosa vuoi parlare (facoltativo)" htmlFor="storie-tema"/>
-              <Inp id="storie-tema" value={tema} maxLength={160} onChange={e=>setTema(e.target.value)} placeholder="es. vertigini quando ti alzi dal letto"/>
+              <Inp id="storie-tema" value={tema} maxLength={160} onChange={e=>setTema(e.target.value)} placeholder={segnapostoCampi(genClient?.profession?.resolved||null).storie}/>
               <div style={{fontSize:10,color:"var(--ink3)",marginTop:5,fontFamily:"Montserrat,sans-serif"}}>Se lo lasci vuoto, le storie parlano dei temi del tuo Brand Kit.</div>
             </div>
             <div>
@@ -1426,8 +1454,10 @@ export default function StoriesApp({ client: clientProp }){
           {stories.length>0&&lotto.avviso&&<div role="status" style={{fontSize:12,fontWeight:600,color:"#92400e",background:"rgba(245,158,11,0.12)",border:"1px solid rgba(245,158,11,0.55)",borderRadius:10,padding:"10px 14px",marginBottom:12,lineHeight:1.45}}>
             {lotto.avviso}
           </div>}
+          {/* Revisione 16 (note v9): «Tema da medico: fallo leggere al medico…» in testa al lotto. */}
+          {stories.length>0&&<TestataSemaforo righe={unisciRighe(righeLotto)} className="mb-3"/>}
           {stories.length>0&&<div style={{fontSize:12,fontWeight:600,color:storieGialle?"#b45309":"#15803d",marginBottom:10}}>
-            Semaforo: {storieGialle?storieGialle+(storieGialle===1?" storia da rivedere (bordo giallo)":" storie da rivedere (bordo giallo)")+". Puoi correggere dal semaforo sotto ogni storia o con la matita.":"tutte le storie sono a posto."}
+            Semaforo: {storieGialle?storieGialle+(storieGialle===1?" storia da rivedere (bordo giallo)":" storie da rivedere (bordo giallo)")+". Puoi correggere dal semaforo sotto ogni storia o con la matita.":"nessuna regola violata nelle storie. Non vuol dire che il contenuto è corretto: rileggile prima di pubblicarle."}
           </div>}
           {stories.length>0&&withPhotos&&(()=>{
             const stati=Object.values(fotoStato);
@@ -1519,7 +1549,7 @@ export default function StoriesApp({ client: clientProp }){
               <SBtn onClick={()=>controlla("scaricare",()=>unisciRighe(righeRec,i=>"Recensione "+(i+1)),dlAllRev)} sx={{padding:"9px 16px"}}>Scarica Tutte</SBtn>
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(165px,1fr))",gap:12}}>
-              {recensioniStorie.map((rv,i)=><ReviewCard key={i+"-"+(rv?.name||"")} review={rv} client={reviewClient} idx={i} onZoom={setZoomJpg} onEdit={r=>setEditRIdx(reviews.indexOf(r))} onTaglia={tagliaEsitoRec} onTogli={togliRec} righe={righeRec[i]} controlla={controlla} brandId={brandReale?genClient.id:null} titleColor={revTitleColor} textColor={revTextColor} authorColor={revAuthorColor} soloIn={soloIn}/>)}
+              {recensioniStorie.map((rv,i)=><ReviewCard key={i+"-"+(rv?.name||"")} review={rv} client={reviewClient} idx={i} onZoom={setZoomJpg} onEdit={r=>setEditRIdx(reviews.indexOf(r))} onTaglia={tagliaEsitoRec} onTogli={togliRec} righe={righeRec[i]} taglio={tagliRec[i]} controlla={controlla} brandId={brandReale?genClient.id:null} titleColor={revTitleColor} textColor={revTextColor} authorColor={revAuthorColor} soloIn={soloIn}/>)}
             </div>
           </div>}
         </div>}

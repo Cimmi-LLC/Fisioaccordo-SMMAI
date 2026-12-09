@@ -14,7 +14,7 @@ import satori from "npm:satori@0.12.2";
 import { Resvg, initWasm } from "npm:@resvg/resvg-wasm@2.6.2";
 import { ALTEZZA, LARGHEZZA, alberoSlide, coloriLayout, isLayoutId, type ColoriLayout, type Immagine, type InputSlide, type LayoutId, type LayoutRole } from "./brand/layouts.ts";
 import type { TestiProva } from "./brand/layoutCopy.ts";
-import { haTestoSopra } from "./brand/fotoBrand.ts";
+import { nonSiUsa } from "./brand/fotoBrand.ts";
 import type { adminClient } from "./auth.ts";
 
 type Admin = ReturnType<typeof adminClient>;
@@ -147,7 +147,8 @@ export async function fotoDelBrand(supabase: Admin, brandId: string, brand: Reco
     .eq("brand_id", brandId).order("created_at", { ascending: true }).limit(24);
   const righe = (data || []) as Array<{ url: string | null; storage_path: string | null; tags: string[] | null; caption: string | null }>;
   for (const r of righe) {
-    if (haTestoSopra(r.tags)) continue;
+    // Revisione 16 (note v9): fuori anche le foto segnalate come piccole.
+    if (nonSiUsa(r.tags)) continue;
     const etichette = { tags: Array.isArray(r.tags) ? r.tags : [], caption: r.caption ?? null };
     if (r.storage_path) out.push({ bucket: "user-photos", path: r.storage_path, ...etichette });
     else if (r.url) out.push({ url: r.url, ...etichette });

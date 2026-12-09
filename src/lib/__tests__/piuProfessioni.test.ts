@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { piuProfessioni, testoAvvisoPiuProfessioni, avvisoChiuso, chiudiAvviso, spostaAvvisoChiuso } from '../piuProfessioni';
+import { piuProfessioni, propostaCentro, testoAvvisoPiuProfessioni, avvisoChiuso, chiudiAvviso, spostaAvvisoChiuso } from '../piuProfessioni';
 
 // Note revisione v6, priorità 3: gli studi con più professioni non sono nella
 // prima consegna, «dirlo al primo avvio». Dati inventati.
@@ -59,10 +59,32 @@ describe('testoAvvisoPiuProfessioni', () => {
     const t = testoAvvisoPiuProfessioni(esito, 'fisioterapista');
     expect(t.titolo).toBe('Il tuo studio sembra avere più professioni');
     expect(t.frasi).toEqual([
-      'Sul sito vedo fisioterapia, nutrizione e visite mediche.',
+      // Revisione 16 (note v9): con una specialità medica fra i servizi, l'avviso elenca i servizi letti davvero.
+      'Nei servizi vedo Fisioterapia, Nutrizione e Visita ortopedica.',
       'Per ora scrivo come una professione sola, quella scelta nel Brand Kit: Fisioterapista.',
       'Gli argomenti delle altre professioni li tratto come servizi dello studio: prima di pubblicarli, falli rileggere a chi se ne occupa.',
     ]);
+  });
+
+  it('revisione 16: l\'avviso elenca i servizi letti davvero, comprese le specialità mediche', () => {
+    const centro = piuProfessioni([{ nome_business: 'Centro Medico Prova', servizi: ['Cardiologia', 'Dermatologia', 'Endocrinologia', 'Ecografia', 'Agopuntura', 'Fisioterapia', 'Osteopatia', 'Massoterapia', 'Nutrizione'] }]);
+    expect(centro.specialita).toEqual(['Cardiologia', 'Dermatologia', 'Endocrinologia', 'Ecografia', 'Agopuntura']);
+    expect(testoAvvisoPiuProfessioni(centro, 'fisioterapista').frasi[0]).toBe('Nei servizi vedo Cardiologia, Dermatologia, Endocrinologia, Ecografia, Agopuntura, Fisioterapia, Osteopatia e Massoterapia, e altri 1.');
+    // Senza specialità mediche resta la frase di prima.
+    const due = piuProfessioni([{ servizi: ['Fisioterapia', 'Consulenza nutrizionale'] }]);
+    expect(due.specialita).toEqual([]);
+    expect(testoAvvisoPiuProfessioni(due, 'fisioterapista').frasi[0]).toBe('Sul sito vedo fisioterapia e nutrizione.');
+  });
+
+  it('revisione 16: con «Automatica» e specialità mediche nei servizi si propone il Poliambulatorio', () => {
+    expect(propostaCentro([{ servizi: ['Cardiologia', 'Dermatologia', 'Fisioterapia'] }])?.specialita).toEqual(['Cardiologia', 'Dermatologia']);
+    expect(propostaCentro([{ servizi: ['Fisioterapia', 'Visita ortopedica'] }])?.specialita).toEqual(['Visita ortopedica']);
+    expect(propostaCentro([{ nome_business: 'Centro Medico Prova', servizi: ['Cardiologia'] }])?.specialita).toEqual(['Cardiologia']);
+    // Una specialità sola, senza altro: è uno studio medico, non un centro.
+    expect(propostaCentro([{ nome_business: 'Studio Prova', servizi: ['Cardiologia', 'Elettrocardiogramma'] }])?.specialita ?? null).toEqual(['Cardiologia', 'Elettrocardiogramma']);
+    expect(propostaCentro([{ nome_business: 'Studio Prova', servizi: ['Cardiologia'] }])).toBeNull();
+    expect(propostaCentro([{ servizi: ['Fisioterapia', 'Osteopatia', 'Tecarterapia'] }])).toBeNull();
+    expect(propostaCentro([{ servizi: ['Fisioterapia', 'Consulenza nutrizionale'] }])).toBeNull();
   });
 
   it('con «Poliambulatorio» scelto scrive come centro, con lo specialista del tema', () => {

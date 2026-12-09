@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { signedUrl } from '@/lib/storage';
-import { daGuardare, tagConFuocoAMano } from '@/lib/brand/fotoBrand';
+import { daGuardare, tagConFuocoAMano, ePiccola, tagConMisura } from '@/lib/brand/fotoBrand';
 import { messaggioErrore } from '@/lib/errors';
 
 export interface BrandPhoto {
@@ -243,5 +243,24 @@ export const useBrandPhotos = (brandId: string | null) => {
     }
   }, [toast]);
 
-  return { photos, loading, busy, reload: load, addFromFile, remove, updateMeta, setFuoco };
+  /**
+   * Revisione 16 (note v9): la misura letta nel browser si salva nei tag di
+   * servizio. Una foto segnalata come piccola non entra nei contenuti finché
+   * non viene sostituita. Senza avvisi: se non si salva, si riprova alla
+   * prossima apertura della Galleria.
+   */
+  const segnaMisura = useCallback(async (photo: BrandPhoto, piccola: boolean) => {
+    if (ePiccola(photo.tags) === piccola) return;
+    const tags = tagConMisura(photo.tags, piccola);
+    try {
+      const tabella = (supabase as unknown as { from: (t: string) => { update: (v: unknown) => { eq: (k: string, v: string) => PromiseLike<{ error: unknown }> } } }).from('brand_photos');
+      const { error } = await tabella.update({ tags }).eq('id', photo.id);
+      if (error) throw error;
+      setPhotos(prev => prev.map(p => (p.id === photo.id ? { ...p, tags } : p)));
+    } catch (e) {
+      console.warn('[useBrandPhotos] misura non salvata:', e);
+    }
+  }, []);
+
+  return { photos, loading, busy, reload: load, addFromFile, remove, updateMeta, setFuoco, segnaMisura };
 };

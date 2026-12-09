@@ -583,6 +583,51 @@ export function telefoniInCifre(testo: string, opz: { kit?: string } = {}): stri
   return s + t.slice(fatto);
 }
 
+// ── Il numero civico nei testi scritti ──────────────────────────────────
+//
+// Revisione 16 (note v9): nel parlato i numeri si dicono in lettere, e la
+// didascalia li ereditava («Via Roma venti»). Nei testi scritti il civico
+// torna in cifre, ma solo quando il Brand Kit ha quella via con quel numero:
+// «Via Venti Settembre» o «Via dei Due Ponti» non si toccano.
+const UNITA_IT = ['', 'uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove'];
+const DIECI_IT = ['dieci', 'undici', 'dodici', 'tredici', 'quattordici', 'quindici', 'sedici', 'diciassette', 'diciotto', 'diciannove'];
+const DECINE_IT = ['', '', 'venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta'];
+
+/** Il numero in lettere, come si dice: 20 → «venti», 28 → «ventotto», 123 → «centoventitré». Da 1 a 999. */
+export function numeroInLettere(n: number): string {
+  if (!Number.isInteger(n) || n < 1 || n > 999) return '';
+  if (n < 10) return UNITA_IT[n];
+  if (n < 20) return DIECI_IT[n - 10];
+  if (n < 100) {
+    const d = DECINE_IT[Math.floor(n / 10)];
+    const u = n % 10;
+    if (u === 0) return d;
+    return (u === 1 || u === 8 ? d.slice(0, -1) : d) + (u === 3 ? 'tré' : UNITA_IT[u]);
+  }
+  const c = Math.floor(n / 100);
+  const r = n % 100;
+  return (c === 1 ? 'cento' : `${UNITA_IT[c]}cento`) + (r ? numeroInLettere(r) : '');
+}
+
+const VIA_DEL_KIT = /(?:^|[^\p{L}])((?:via|viale|vicolo|piazza|piazzale|piazzetta|corso|largo|strada|lungomare|contrada|borgo|salita)\s+[\p{L}'.]+(?:\s+[\p{L}'.]+){0,5}?)[,\s]+(?:n\.?\s*|numero\s+|civico\s+)?(\d{1,3})(?![\p{L}\d])/giu;
+const perRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Nei testi scritti il civico torna in cifre: «Via Roma venti» → «Via Roma 20», se il Kit ha «Via Roma 20». */
+export function civiciInCifre(testo: unknown, kit: unknown): string {
+  let t = String(testo ?? '');
+  const k = String(kit ?? '');
+  if (!t || !k) return t;
+  for (const m of k.matchAll(VIA_DEL_KIT)) {
+    const via = m[1].trim().replace(/\s+/g, ' ');
+    const parola = numeroInLettere(Number(m[2]));
+    if (!parola) continue;
+    const detta = perRegex(parola).replace(/é/g, '[eé]');
+    const re = new RegExp(`(${perRegex(via).replace(/ /g, '\\s+')})[,\\s]+(?:al\\s+)?(?:numero\\s+|civico\\s+|n\\.?\\s*)?${detta}(?![\\p{L}])`, 'giu');
+    t = t.replace(re, `$1 ${m[2]}`);
+  }
+  return t;
+}
+
 // ── La risposta del modello ─────────────────────────────────────────────
 
 export interface LetturaGemini {

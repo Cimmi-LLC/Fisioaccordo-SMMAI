@@ -18,7 +18,7 @@ import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/pr
 import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
-  regolaSemaforo, quantiGialli, regolaAltraProfessione, regolaData, regolaFattiStudio, regolaTono, regolaUltimiContenuti, semaforo,
+  regolaSemaforo, gialliDaCorreggere, regolaAltraProfessione, regolaData, regolaFattiStudio, regolaTono, regolaUltimiContenuti, semaforo,
   type ContenutoPrecedente, type OpzioniSemaforo, type RigaSemaforo,
 } from "../_shared/brand/semaforo.ts";
 import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
@@ -401,13 +401,15 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     forma: [...vociFormaDelCopione(c), ...vociParlatoDelCopione(c, { persona })],
   }), vociDelCopione(c, { kit: fonti, sanitario }));
   const vietateDi = (c: Copione) => paroleVietateIn(testoDelCopione(c), brand.parole_da_evitare || []);
-  const problemiDi = (c: Copione) => quantiGialli(righeDi(c)) + vietateDi(c).length;
+  // Revisione 16: la riga «Tema da medico» resta gialla con qualunque parola,
+  // quindi non fa riscrivere il copione e non entra nell'elenco delle correzioni.
+  const problemiDi = (c: Copione) => gialliDaCorreggere(righeDi(c)) + vietateDi(c).length;
 
   let copione = conFraseDiCautela(conTema(await chiedi(prompt)));
   if (problemiDi(copione) > 0) {
     const elenco = [
       ...vietateDi(copione).map((p) => `- La parola «${p}» non si usa mai: toglila.`),
-      ...righeDi(copione).flatMap((r) => r.voci).map((v) => `- ${v.frase ? `«${v.frase}»: ` : ""}${v.perche}${v.proposta ? ` → ${v.proposta}` : ""}`),
+      ...righeDi(copione).filter((r) => r.id !== "tema_medico").flatMap((r) => r.voci).map((v) => `- ${v.frase ? `«${v.frase}»: ` : ""}${v.perche}${v.proposta ? ` → ${v.proposta}` : ""}`),
     ].slice(0, 14).join("\n");
     try {
       const secondo = conFraseDiCautela(conTema(await chiedi(`${prompt}\n\nHai già scritto questo copione:\n${JSON.stringify(copione)}\n\nRiscrivilo uguale (stessa struttura, stessa lunghezza) correggendo SOLO questi punti:\n${elenco}`)));

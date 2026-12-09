@@ -12,7 +12,7 @@
 // (lo controlla mirrorSync.test.ts). Lo usa generate-carousel-images per il
 // piano delle foto delle storie.
 
-import { TAG_VOLTO, haTestoSopra, tagVisibili, type FotoPool } from './fotoBrand.ts';
+import { TAG_VOLTO, haTestoSopra, nonSiUsa, tagVisibili, type FotoPool } from './fotoBrand.ts';
 
 /** Parti del corpo: una foto di una parte non va su una storia che parla di un'altra. */
 export const DISTRETTI: Array<[string, RegExp]> = [
@@ -102,7 +102,8 @@ export function giudicaFoto(foto: FotoPool, testoStoria: string): GiudizioFoto {
  * Le storie con meno foto adatte scelgono per prime.
  */
 export function assegnaFotoStorie(pool: FotoPool[], testiStorie: string[], sempre: boolean): Array<string | null> {
-  const pulite = (pool || []).filter((p) => p && p.url && !haTestoSopra(p.tags));
+  // Revisione 16 (note v9): fuori anche le foto segnalate come piccole.
+  const pulite = (pool || []).filter((p) => p && p.url && !nonSiUsa(p.tags));
   const n = (testiStorie || []).length;
   const scelta: number[] = new Array(n).fill(-1);
   if (pulite.length === 0 || n === 0) return scelta.map(() => null);

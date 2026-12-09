@@ -391,7 +391,7 @@ const MODI_DI_DIRE: Array<[RegExp, string]> = [
   // «frattura da stress», «test da stress»: resta la frattura, non lo stress
   [m(String.raw`\b(frattur\p{L}*|lesion\p{L}*|test|prova|reazion\p{L}*)\s+da\s+stress\b`), '$1'],
 ];
-function senzaModiDiDire(tema: string): string {
+export function senzaModiDiDire(tema: string): string {
   let t = tema;
   for (const [cosa, con] of MODI_DI_DIRE) t = t.replace(cosa, con);
   return t;

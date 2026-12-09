@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { coloriDelSito, type BrandColor } from "../_shared/brand/coloriSito.ts";
 import { linkDelSito, pagineDaLeggere, testoTestataPiede, vociDelMenu, whatsappDalHtml } from "../_shared/brand/datiDelSito.ts";
-import { LOGO_MAX_BYTE, linkPubblico, logoComeDataUrl } from "../_shared/brand/logoDaSito.ts";
+import { LOGO_MAX_BYTE, linkPubblico, logoComeDataUrl, logoDalSito } from "../_shared/brand/logoDaSito.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -43,41 +43,9 @@ function extractTitle(html: string): string {
  * Returns absolute URL, or empty string.
  */
 function extractLogo(html: string, baseUrl: string): string {
-  const candidates: string[] = [];
-
-  // 1. <img> tags with "logo" in class, id, or alt
-  const imgMatches = html.matchAll(/<img\s+[^>]*?(?:class|id|alt)\s*=\s*["'][^"']*logo[^"']*["'][^>]*?>/gi);
-  for (const m of imgMatches) {
-    const srcMatch = m[0].match(/src\s*=\s*["']([^"']+)["']/i);
-    if (srcMatch?.[1]) candidates.push(srcMatch[1]);
-  }
-
-  // 2. JSON-LD organization logo
-  const jsonLdMatches = html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
-  for (const m of jsonLdMatches) {
-    try {
-      const obj = JSON.parse(m[1].trim());
-      const logo = obj?.logo?.url || (typeof obj?.logo === 'string' ? obj.logo : null);
-      if (logo) candidates.push(logo);
-    } catch { /* skip */ }
-  }
-
-  // 3. Apple touch icon (often higher-res than favicon)
-  const appleMatch = html.match(/<link[^>]+rel=["'](?:apple-touch-icon|apple-touch-icon-precomposed)["'][^>]*href=["']([^"']+)["']/i);
-  if (appleMatch?.[1]) candidates.push(appleMatch[1]);
-
-  // 4. Standard favicon
-  const iconMatch = html.match(/<link[^>]+rel=["'](?:icon|shortcut icon)["'][^>]*href=["']([^"']+)["']/i);
-  if (iconMatch?.[1]) candidates.push(iconMatch[1]);
-
-  if (candidates.length === 0) return "";
-
-  // Resolve to absolute URL
-  try {
-    return new URL(candidates[0], baseUrl).toString();
-  } catch {
-    return candidates[0];
-  }
+  // Revisione 16 (note v9): solo un file che è un logo. «logo» si cerca come
+  // parola (non dentro «cardiologo» o «logopedista») e una foto non si propone.
+  return logoDalSito(html, baseUrl);
 }
 
 function extractHeadings(html: string): string[] {

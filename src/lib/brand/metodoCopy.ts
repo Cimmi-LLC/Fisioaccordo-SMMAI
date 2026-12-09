@@ -364,7 +364,10 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   // titoli dei Trend, «muoverti senza fastidi», «trattamento indolore»:
   // promette che non farà male o che il dolore passa. Solo accanto a un gesto,
   // al movimento o a un trattamento: «rigidità anche senza dolore» descrive.
-  [/(?:\b(?:muov\p{L}*|moviment[oi]|cammin\p{L}*|corr(?:i|ere|erai)|dorm\p{L}*|allen\p{L}*|vivere|vivi|vivrai|vita|giornat[ae]|nott[ei]|alzarti|piegarti|girarti|gioc\p{L}*|lavor\p{L}*|sport|sedut[ae]|trattament[oi]|terapi[ae]|metodo|percors[oi]|eserciz\p{L}*|guid(?:are|i))\s+(?:[\p{L}']+\s+){0,2}senza\s+(?:più\s+|piu\s+)?(?:(?:il|i)\s+)?(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bindolor[ei]\b)/giu, 'nessun dolore promesso'],
+  // Note revisione v9: anche accanto a un esame o a una visita («L'esame si fa
+  // senza alcun fastidio per te»); con «alcun», «nessun», «il minimo» è una
+  // promessa in qualunque frase, come «non sentirai dolore».
+  [/(?:\b(?:muov\p{L}*|moviment[oi]|cammin\p{L}*|corr(?:i|ere|erai)|dorm\p{L}*|allen\p{L}*|vivere|vivi|vivrai|vita|giornat[ae]|nott[ei]|alzarti|piegarti|girarti|gioc\p{L}*|lavor\p{L}*|sport|sedut[ae]|trattament[oi]|terapi[ae]|metodo|percors[oi]|eserciz\p{L}*|guid(?:are|i)|esam[ei]|visit[ae]|ecografi\p{L}*|preliev[oi]|controll[oi]|procedur[ae]|manovr[ae]|massaggi\p{L}*|agopuntur\p{L}*|infiltrazion\p{L}*|iniezion\p{L}*|si\s+fa|si\s+fanno|si\s+svolg\p{L}*)\s+(?:[\p{L}']+\s+){0,2}senza\s+(?:più\s+|piu\s+)?(?:(?:il|i|alcun[oa]?|nessun[oa]?|il\s+minimo|troppo|troppi)\s+)?(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bindolor[ei]\b|\bsenza\s+(?:alcun[oa]?|nessun[oa]?|il\s+minimo|il\s+benché\s+minimo)\s+(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bnon\s+(?:sentirai|sentirete|proverai|avvertirai)\s+(?:(?:alcun[oa]?|nessun[oa]?|il\s+minimo)\s+)?(?:dolor[ei]|male|fastidi[oi]?|niente|nulla)(?![\p{L}]))/giu, 'nessun dolore promesso'],
 ];
 
 // Rev8: le regole nuove non ripetono un pezzo già preso da un'altra.

@@ -11,7 +11,8 @@ export function fotoPiccola(larghezza: number, altezza: number): boolean {
 /** Avviso da mostrare sotto la foto; null se la misura va bene o non si conosce. */
 export function avvisoFotoPiccola(larghezza: number, altezza: number): string | null {
   if (!fotoPiccola(larghezza, altezza)) return null;
-  return `Piccola (${larghezza}×${altezza} px): sulle slide esce sgranata. Meglio almeno ${LATO_CORTO_MINIMO} pixel sul lato corto.`;
+  // Revisione 16 (note v9): la foto piccola non entra più nei contenuti, e lo si dice.
+  return `Piccola (${larghezza}×${altezza} px): sulle slide esce sgranata, quindi non la uso nei contenuti finché non la sostituisci. Meglio almeno ${LATO_CORTO_MINIMO} pixel sul lato corto.`;
 }
 
 /** Misura di un file immagine scelto dall'utente (nel browser); null se non si legge. */

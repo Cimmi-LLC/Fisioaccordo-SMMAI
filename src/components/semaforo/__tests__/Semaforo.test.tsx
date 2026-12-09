@@ -20,7 +20,11 @@ describe('SemaforoPannello', () => {
   });
   it('tutto verde su un testo pulito', () => {
     const righe = semaforo('Le vertigini al risveglio possono avere più cause.', { sanitario: true });
-    expect(renderToStaticMarkup(<SemaforoPannello righe={righe} />)).toContain('tutto verde');
+    // Revisione 16 (note v9): il verde dice «nessuna regola violata», non «tutto verde».
+    const html = renderToStaticMarkup(<SemaforoPannello righe={righe} />);
+    expect(html).toContain('nessuna regola violata');
+    expect(html).not.toContain('tutto verde');
+    expect(html).toContain('non che il contenuto è corretto');
   });
 });
 

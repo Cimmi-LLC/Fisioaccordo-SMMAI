@@ -13,7 +13,7 @@ import { pickSnapshot, diffSnapshot, FIELD_LABELS, type BrandSnapshot } from '@/
 import BrandSitesCard from '@/components/brand/BrandSitesCard';
 import SiteAnalysisDialog from '@/components/brand/SiteAnalysisDialog';
 import AvvisoPiuProfessioni from '@/components/brand/AvvisoPiuProfessioni';
-import { piuProfessioni } from '@/lib/piuProfessioni';
+import { piuProfessioni, temiDaiServizi } from '@/lib/piuProfessioni';
 import BrandVersionsCard from '@/components/brand/BrandVersionsCard';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -437,6 +437,7 @@ const BrandPage = () => {
   };
   const chosenProfession = isProfessionId(brand.professione) ? brand.professione : null;
   const effectiveProfession = chosenProfession ?? detectProfession(professionSignals)?.id ?? null;
+  const temiMancanti = effectiveProfession === 'poliambulatorio' ? temiDaiServizi(brand.servizi, brand.temi_chiave) : [];
   // Categorie: quelle scelte restano sempre visibili e si tolgono con la X;
   // i suggerimenti arrivano dalla professione (mai le voci di fisioterapia
   // imposte a chi fa un altro mestiere) e se ne possono scrivere di proprie.
@@ -882,6 +883,21 @@ const BrandPage = () => {
 
             <EditableField label="Temi Chiave" htmlFor={`${idCampo}-temi`} avviso={gialleDi('temi_chiave').length > 0}>
               <TagInput id={`${idCampo}-temi`} nome="Temi chiave" gialle={frasiGialle('temi_chiave')} tags={brand.temi_chiave} onChange={v => update('temi_chiave', v)} placeholder="Aggiungi tema" />
+              {/* Revisione 16 (note v9): per un centro, un tema per ogni servizio del Kit:
+                  senza, le storie senza argomento non parlano mai di quelle specialità. */}
+              {effectiveProfession === 'poliambulatorio' && temiMancanti.length > 0 && (
+                <div role="note" data-testid="temi-dai-servizi" className="mt-2 rounded-lg p-2.5 text-[11px]" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink2)' }}>
+                  Le storie e i contenuti senza argomento partono dai Temi chiave. Fra i temi mancano questi servizi del centro: {temiMancanti.slice(0, 6).join(', ')}{temiMancanti.length > 6 ? ` e altri ${temiMancanti.length - 6}` : ''}.
+                  <button
+                    type="button"
+                    onClick={() => update('temi_chiave', [...(brand.temi_chiave || []), ...temiMancanti])}
+                    className="ml-2 font-bold"
+                    style={{ color: 'var(--viola)', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+                  >
+                    {temiMancanti.length === 1 ? 'Aggiungi il tema' : `Aggiungi ${temiMancanti.length} temi`}
+                  </button>
+                </div>
+              )}
             </EditableField>
 
             <EditableField label="Call to Action" htmlFor={`${idCampo}-cta`} avviso={gialleDi('cta_suggerite').length > 0 || ctaAlPlurale.length > 0}>
@@ -907,6 +923,7 @@ const BrandPage = () => {
 
           {/* Campi del metodo contenuti (parole dei pazienti, contrarian take) */}
           <MetodoContenutiCard
+            professione={chosenProfession}
             frasi={brand.frasi_pazienti || []}
             convinzione={brand.convinzione_da_ribaltare || ''}
             profilo={brand.profilo_detestato || ''}

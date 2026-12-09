@@ -22,7 +22,7 @@ import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shar
 import {
   eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
   regolaAffermazioni, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
-  regolaFarmaciDi, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, minacceDaPrenotazione,
+  regolaFarmaciDi, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, avvisoHashtagFuoriTema, hashtagDellaZonaGiusta, minacceDaPrenotazione,
   parolaCoerente,
 } from "../_shared/brand/postCaroselli.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
@@ -731,9 +731,13 @@ Riscrivi il JSON completo, stessa struttura.`;
     // Hashtag dallo stesso filtro dei testi: «postura» fra le cose da non dire
     // rientrava come #postura (note revisione v4).
     const hashtag = hashtagSicuri(parsed.hashtag_suggeriti, { coseDaNonDire: paroleEvitare, sanitario: metodo.sanitario });
-    parsed.hashtag_suggeriti = hashtag.tenuti;
-    if (typeof parsed.caption_instagram === "string" && hashtag.tolti.length > 0) {
-      const via = new Set(hashtag.tolti.map((h) => h.replace(/^#+/, "").toLocaleLowerCase("it")));
+    // Revisione 16 (note v9): «#dolorecervicale sotto un post sul mal di
+    // schiena». Via gli hashtag di una zona del corpo di cui il post non parla.
+    const diZona = hashtagDellaZonaGiusta(hashtag.tenuti, `${topic} ${testoDi(parsed)}`);
+    parsed.hashtag_suggeriti = diZona.tenuti;
+    const hashtagVia = [...hashtag.tolti, ...diZona.tolti];
+    if (typeof parsed.caption_instagram === "string" && hashtagVia.length > 0) {
+      const via = new Set(hashtagVia.map((h) => h.replace(/^#+/, "").toLocaleLowerCase("it")));
       parsed.caption_instagram = parsed.caption_instagram.replace(/#([\p{L}\p{N}_]+)/gu, (m: string, h: string) => via.has(h.toLocaleLowerCase("it")) ? "" : m).replace(/[ \t]{2,}/g, " ");
     }
 
@@ -768,6 +772,8 @@ Riscrivi il JSON completo, stessa struttura.`;
     }
     const notaHashtag = avvisoHashtagTolti(hashtag.tolti);
     if (notaHashtag) avvisi.push(notaHashtag);
+    const notaZona = avvisoHashtagFuoriTema(diZona.tolti);
+    if (notaZona) avvisi.push(notaZona);
     // Tema chiesto come offerta: il testo è la versione informativa, ma chi
     // pubblica lo deve sapere.
     if (metodo.sanitario && promozioniSanitarie(tema).length > 0) {
