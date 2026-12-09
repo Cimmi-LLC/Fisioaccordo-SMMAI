@@ -26,7 +26,7 @@ import {
   promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, toccaFarmaci, type ContenutoPrecedente, type Voce,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
-import { alPluraleDelloStudio, alTu, correggiForme, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, vociAlVoi } from './parlato.ts';
+import { alPluraleDelloStudio, alTu, correggiForme, femminileATu, parlaDiDonne, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, vociAlVoi } from './parlato.ts';
 import { pluraleConIo } from './postCaroselli.ts';
 
 /** Ritmo del parlato in camera, misurato dal reparto social. */
@@ -1163,7 +1163,7 @@ export function ultimiDaArchivio(righe: { title?: unknown; content_text?: unknow
  */
 export function vociDurataEForma(
   s: { sezioni?: { nome: string; testo: string }[] | null },
-  opz: { durata?: number | null; campoAltrui?: boolean; persona?: unknown } = {},
+  opz: { durata?: number | null; campoAltrui?: boolean; persona?: unknown; target?: unknown; tema?: unknown } = {},
 ): Voce[] {
   const sezioni = Array.isArray(s?.sezioni) ? s.sezioni : [];
   const voci: Voce[] = [];
@@ -1180,7 +1180,7 @@ export function vociDurataEForma(
     const w = ctaSulCampoAltrui(pezziDelloScript(sezioni).cta);
     if (w) voci.push({ tipo: 'forma', frase: '', perche: `La CTA invita su «${w}», che è il lavoro di un'altra professione.`, proposta: 'Cambiala con una parola sul tuo lavoro.' });
   }
-  voci.push(...vociPersona(sezioni.map((x) => String(x?.testo ?? '')).join('\n'), opz.persona));
+  voci.push(...vociPersona(sezioni.map((x) => String(x?.testo ?? '')).join('\n'), opz.persona, { target: opz.target, tema: opz.tema }));
   return voci;
 }
 
@@ -1192,7 +1192,7 @@ export function vociDurataEForma(
  * correggerlo due volte, ma quello che restava non arrivava a nessuno. Qui si
  * ricalcola sul testo di adesso (riga «Durata e forma» del semaforo).
  */
-export function vociPersona(testo: unknown, persona: unknown): Voce[] {
+export function vociPersona(testo: unknown, persona: unknown, opz: { target?: unknown; tema?: unknown } = {}): Voce[] {
   const t = String(testo ?? '');
   const p = String(persona ?? '').trim().toLowerCase();
   const voci: Voce[] = [];
@@ -1207,6 +1207,13 @@ export function vociPersona(testo: unknown, persona: unknown): Voce[] {
   }
   const voi = vociAlVoi(t);
   if (voi.length) voci.push({ tipo: 'forma', frase: '', perche: `A chi ascolta dai del «voi» (${voi.slice(0, 4).map((v) => `«${v}»`).join(', ')}).`, proposta: 'Dai sempre del «tu» a una persona sola.' });
+  // Prova dal vivo del 09/12/2026: «Quando ti svegli bloccata», «Quando passi
+  // ore seduta» con un target misto. Solo se il target si conosce (anche
+  // vuoto, cioè misto) e né il target né il tema parlano di donne.
+  if (opz.target !== undefined && !parlaDiDonne(opz.target) && !parlaDiDonne(opz.tema)) {
+    const fem = femminileATu(t);
+    if (fem.length) voci.push({ tipo: 'forma', frase: '', perche: `A chi ascolta parli al femminile (${fem.slice(0, 4).map((v) => `«${v}»`).join(', ')}), ma il target non è solo di donne.`, proposta: 'Scrivi una frase senza genere («ti svegli col collo bloccato») o al maschile.' });
+  }
   return voci;
 }
 

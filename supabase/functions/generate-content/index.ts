@@ -25,6 +25,7 @@ import {
   parolaCoerente,
 } from "../_shared/brand/postCaroselli.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
+import { femminileATu, parlaDiDonne, regolaGenereDiChiAscolta } from "../_shared/brand/parlato.ts";
 import { messaggioLimite } from "../_shared/messaggiAccesso.ts";
 import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 
@@ -332,6 +333,7 @@ Persona: ${fornitore ? (brand.persona_scrittura === "io" ? "prima persona singol
 ${fornitore
   ? `→ Chi pubblica NON è uno studio: è ${brandName}, che lavora per gli studi. Usa '${persona.includes("singolare") ? "io" : "noi"}' come ${brandName}. MAI 'nel nostro studio', 'i nostri pazienti', 'abbiamo risolto in studio': lo studio e i pazienti sono di chi legge.`
   : persona.includes("singolare") ? `→ Usa 'io', 'il mio ${luogo}', verbi alla prima persona singolare («uso», «ti spiego», «chiamami»). MAI 'noi', 'il nostro team', «utilizziamo», «chiamaci».` : `→ Usa 'noi', '${nelMioLuogo(P, true)}'. MAI 'io'.`}
+${regolaGenereDiChiAscolta(brand.target_pazienti)}
 
 === SERVIZI DEL BRAND (riferisciti SOLO a questi; funzioni o risultati non scritti qui non esistono) ===
 ${servizi.length > 0 ? servizi.join(" · ") : "(non indicati: non nominare servizi)"}
@@ -583,6 +585,10 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       if (personaIo && !fornitore) {
         for (const f of pluraleConIo(t).slice(0, 4)) out.push(`persona sbagliata: chi pubblica parla in prima persona singolare, qui c'è il plurale («${f}»). Riscrivi con io, mio, verbi al singolare.`);
       }
+      // Prova dal vivo del 09/12/2026: «Mentre sei seduta» con un target misto.
+      if (brandData && !parlaDiDonne(target) && !parlaDiDonne(`${topic} ${tema}`)) {
+        for (const f of femminileATu(t).slice(0, 4)) out.push(`genere sbagliato: il target non è solo di donne, ma qui chi legge è al femminile («${f}»). Riscrivi la frase senza genere («ti svegli col collo bloccato») o al maschile.`);
+      }
       // Revisione v7: professionista dello studio mandato fuori, servizio del
       // Kit chiamato errore.
       if (brandData && !fornitore) {
@@ -731,6 +737,9 @@ Riscrivi il JSON completo, stessa struttura.`;
     }
     if (personaIo && !fornitore) {
       for (const f of pluraleConIo(testoFinale).slice(0, 3)) avvisi.push(`Persona: hai scelto «io» ma qui c'è il plurale «${f}» → riscrivila al singolare.`);
+    }
+    if (brandData && !parlaDiDonne(target) && !parlaDiDonne(`${topic} ${tema}`)) {
+      for (const f of femminileATu(testoFinale).slice(0, 3)) avvisi.push(`Persona: chi legge è al femminile («${f}»), ma il target non è solo di donne → riscrivila senza genere o al maschile.`);
     }
     const notaHashtag = avvisoHashtagTolti(hashtag.tolti);
     if (notaHashtag) avvisi.push(notaHashtag);
