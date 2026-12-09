@@ -18,14 +18,16 @@
 // lo diceva; la cautela mancava nel reel col tono Tecnico e in quello
 // sull'anno nuovo; gli hashtag restavano generici (#trattamento, #dolori,
 // #terapia, #manuale); la dieta chiudeva con «scrivimi DIETA».
-// Importa solo semaforo.ts, metodoCopy.ts e parlato.ts, specchiati anche loro.
+// Importa solo semaforo.ts, metodoCopy.ts, parlato.ts e postCaroselli.ts
+// (pluraleConIo, dal 09/12/2026), specchiati anche loro.
 
 import {
   FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
   promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, toccaFarmaci, type ContenutoPrecedente, type Voce,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
-import { alPluraleDelloStudio, alTu, correggiForme, senzaTelefonoDetto, telefoniInCifre } from './parlato.ts';
+import { alPluraleDelloStudio, alTu, correggiForme, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, vociAlVoi } from './parlato.ts';
+import { pluraleConIo } from './postCaroselli.ts';
 
 /** Ritmo del parlato in camera, misurato dal reparto social. */
 export const PAROLE_AL_SECONDO = 2.5;
@@ -410,36 +412,53 @@ const NEGA_COSA = [
 // Parole che dopo «non è il / la …» non sono una cosa del discorso.
 const NON_COSE = new Set(['problema', 'causa', 'colpevole', 'momento', 'caso', 'modo', 'punto', 'tempo', 'motivo', 'vero', 'solo', 'primo', 'unico', 'fatto', 'dolore']);
 
-/** Le cose che il testo dice che «non c'entrano» (radici di 5 lettere: «cuscin»). */
-export function coseNegate(testo: unknown): string[] {
+/**
+ * La radice di una parola per il confronto fra script: la parola senza le
+ * vocali finali. Prova dal vivo del 09/12/2026: con le prime 5 lettere «forma»
+ * del cuscino era «formando» una corazza, e lo script si riscriveva per niente.
+ * Così «cuscino» e «cuscini», «fianco» e «fianchi», «faccia» e «facce» restano
+ * la stessa cosa, «forma» e «formando» no.
+ */
+function radice(parola: string): string {
+  const r = parola.replace(/[aeiou]+$/u, '').replace(/([cg])h$/u, '$1');
+  return r.length >= 3 ? r : parola;
+}
+
+/** Le cose che il testo dice che «non c'entrano»: radice → parola com'è scritta. */
+function coseNegateConParola(testo: unknown): Map<string, string> {
   const t = String(testo ?? '');
-  const out = new Set<string>();
+  const out = new Map<string, string>();
   for (const re of NEGA_COSA) {
     for (const m of t.matchAll(re)) {
       const w = piano(m[1] || '');
-      if (w.length >= 4 && !NON_COSE.has(w) && !PAROLE_VUOTE.has(w)) out.add(w.slice(0, Math.min(5, w.length)));
+      if (w.length >= 4 && !NON_COSE.has(w) && !PAROLE_VUOTE.has(w) && !out.has(radice(w))) out.set(radice(w), String(m[1]).toLocaleLowerCase('it'));
     }
   }
-  return [...out];
+  return out;
+}
+
+/** Le cose che il testo dice che «non c'entrano» (radici: «cuscin» per cuscino e cuscini). */
+export function coseNegate(testo: unknown): string[] {
+  return [...coseNegateConParola(testo).keys()];
 }
 
 /** Perché `testo` contraddice uno degli `altri` (vuoto se non lo fa): cose negate da una parte e dette dall'altra. */
 export function contraddizioniCon(testo: unknown, altri: Array<{ testo: unknown; nome?: string }>): string[] {
   const t = String(testo ?? '');
-  const mieNegate = coseNegate(t);
-  const parole = (x: string) => new Set(piano(x).split(/[^\p{L}]+/u).filter((w) => w.length >= 4).map((w) => w.slice(0, Math.min(5, w.length))));
+  const mieNegate = coseNegateConParola(t);
+  const parole = (x: string) => new Set(piano(x).split(/[^\p{L}]+/u).filter((w) => w.length >= 4).map(radice));
   const mie = parole(t);
   const perche: string[] = [];
   for (const a of Array.isArray(altri) ? altri : []) {
     const at = String(a?.testo ?? '');
     if (!at.trim()) continue;
     const loro = parole(at);
-    const loroNegate = coseNegate(at);
-    for (const r of mieNegate) {
-      if (loro.has(r) && !loroNegate.includes(r)) perche.push(`dice che «${r}…» non c'entra, ma ${a.nome || 'un altro script del lotto'} lo mette fra le cause`);
+    const loroNegate = coseNegateConParola(at);
+    for (const [r, w] of mieNegate) {
+      if (loro.has(r) && !loroNegate.has(r)) perche.push(`dice che «${w}» non c'entra, ma ${a.nome || 'un altro script del lotto'} lo mette fra le cause`);
     }
-    for (const r of loroNegate) {
-      if (mie.has(r) && !mieNegate.includes(r)) perche.push(`parla di «${r}…», ma ${a.nome || 'un altro script del lotto'} dice che non c'entra`);
+    for (const [r, w] of loroNegate) {
+      if (mie.has(r) && !mieNegate.has(r)) perche.push(`parla di «${w}», ma ${a.nome || 'un altro script del lotto'} dice che non c'entra`);
     }
   }
   return [...new Set(perche)];
@@ -1144,7 +1163,7 @@ export function ultimiDaArchivio(righe: { title?: unknown; content_text?: unknow
  */
 export function vociDurataEForma(
   s: { sezioni?: { nome: string; testo: string }[] | null },
-  opz: { durata?: number | null; campoAltrui?: boolean } = {},
+  opz: { durata?: number | null; campoAltrui?: boolean; persona?: unknown } = {},
 ): Voce[] {
   const sezioni = Array.isArray(s?.sezioni) ? s.sezioni : [];
   const voci: Voce[] = [];
@@ -1161,6 +1180,33 @@ export function vociDurataEForma(
     const w = ctaSulCampoAltrui(pezziDelloScript(sezioni).cta);
     if (w) voci.push({ tipo: 'forma', frase: '', perche: `La CTA invita su «${w}», che è il lavoro di un'altra professione.`, proposta: 'Cambiala con una parola sul tuo lavoro.' });
   }
+  voci.push(...vociPersona(sezioni.map((x) => String(x?.testo ?? '')).join('\n'), opz.persona));
+  return voci;
+}
+
+/**
+ * La persona sbagliata nel parlato, col Brand Kit: il plurale quando si è
+ * scelto «io», l'«io» quando lo studio parla al plurale, il «voi» a chi
+ * ascolta. Prova dal vivo del 09/12/2026: con la persona «io» uno script
+ * chiudeva con «ti spiego come lavoriamo in studio»; la funzione prova a
+ * correggerlo due volte, ma quello che restava non arrivava a nessuno. Qui si
+ * ricalcola sul testo di adesso (riga «Durata e forma» del semaforo).
+ */
+export function vociPersona(testo: unknown, persona: unknown): Voce[] {
+  const t = String(testo ?? '');
+  const p = String(persona ?? '').trim().toLowerCase();
+  const voci: Voce[] = [];
+  if (p === 'io') {
+    for (const f of pluraleConIo(t).slice(0, 4)) {
+      voci.push({ tipo: 'forma', frase: f, perche: 'Hai scelto di parlare in prima persona («io»), ma qui c\'è il plurale.', proposta: 'Riscrivila con io, mio e i verbi al singolare.' });
+    }
+  }
+  if (p === 'noi') {
+    const io = primaPersonaSingolare(t);
+    if (io.length) voci.push({ tipo: 'forma', frase: '', perche: `Lo studio parla al plurale («noi»), ma qui c'è ${io.slice(0, 4).map((v) => `«${v}»`).join(', ')}.`, proposta: 'Usa noi, nostro e i verbi al plurale; a chi ascolta sempre «tu».' });
+  }
+  const voi = vociAlVoi(t);
+  if (voi.length) voci.push({ tipo: 'forma', frase: '', perche: `A chi ascolta dai del «voi» (${voi.slice(0, 4).map((v) => `«${v}»`).join(', ')}).`, proposta: 'Dai sempre del «tu» a una persona sola.' });
   return voci;
 }
 

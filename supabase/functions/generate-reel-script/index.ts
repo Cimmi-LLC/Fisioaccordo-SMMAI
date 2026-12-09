@@ -18,7 +18,7 @@ import {
   captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
   ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, gestoDellAzione, hashtagDiNicchia,
   istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
-  tempiDaParole, temaChiedeFattiStudio, type AngoloReel, type PezziScript,
+  tempiDaParole, temaChiedeFattiStudio, vociPersona, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
 import { AVVISO_TELEFONO, jsonDaTesto, letturaGemini, primaPersonaSingolare, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
@@ -44,7 +44,7 @@ const REGOLE_CLINICHE = `=== SPIEGAZIONI E AUTOTEST (profilo sanitario) ===
 - L'autotest serve a notare un segnale, non a fare una diagnosi: mai «se senti X allora è Y», «allora non è l'orecchio», «allora è la cervicale». Di' che è un segnale da far guardare a un professionista. Le letture del test non si contraddicono fra loro.
 - A chi ha vertigini, formicolii o dolore che scende nel braccio o nella gamba proponi solo gesti lenti e da seduto.
 - Quando l'AZIONE propone un gesto col corpo, un esercizio o un autotest, o parla di un sintomo, con qualunque tono e su qualunque tema, finisce con: «${FRASE_CAUTELA}» La stessa frase va nella caption, dopo il gesto. Non va dopo un'azione che non tocca il corpo: annotare i pasti, guardarsi allo specchio, scrivere qualcosa, prenotare.
-- Niente esperienza dello studio raccontata come fatto («ogni settimana in studio vedo…», «centinaia di pazienti», «in vent'anni di lavoro»): se non è nei Fatti dello studio non si scrive.`;
+- Niente esperienza dello studio raccontata come fatto («ogni settimana in studio vedo…», «centinaia di pazienti», «in vent'anni di lavoro», «si presenta spesso nei pazienti che arrivano in studio», «molti dei pazienti che vedo…»): se non è nei Fatti dello studio non si scrive. Spiega il meccanismo, non quante volte lo vedi.`;
 
 function str(v: unknown, max = 300): string {
   return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -611,6 +611,9 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       ...(secondi > durata * 1.1 ? [`dura circa ${secondi} secondi detti, più dei ${durata} scelti: taglia qualche frase`] : []),
       ...(secondi < durata * 0.9 ? [`dura circa ${secondi} secondi detti, meno dei ${durata} scelti: aggiungi una frase alla spiegazione`] : []),
       ...(parolaAltrui ? [`la CTA invita su «${parolaAltrui}», che è il lavoro di un'altra professione: cambiala con una parola sul tuo lavoro`] : []),
+      // Prova dal vivo del 09/12/2026: «come lavoriamo» con la persona «io»
+      // restava dopo i due giri di correzione e nessuno lo sapeva.
+      ...vociPersona(parlato(parsed), personaIo ? "io" : isPlural ? "noi" : "").map((v) => `${v.perche}${v.frase ? ` «${v.frase}»` : ""} ${v.proposta || ""}`.trim()),
     ];
     // Gli ultimi contenuti per la riga «Già detto» del semaforo sotto lo script.
     parsed.ultimi = ultimi;
