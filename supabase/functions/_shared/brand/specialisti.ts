@@ -78,13 +78,13 @@ export const SPECIALISTI: Specialista[] = [
   {
     id: 'nutrizionista', profilo: 'nutrizionista', chi: 'il nutrizionista', plurale: 'i nutrizionisti',
     servizio: re(String.raw`\bnutrizion\p{L}*|\balimentar\p{L}*|\balimentazion\p{L}*|\bdiet\p{L}*|\bdimagr\p{L}*|\bpiano\s+alimentar\p{L}*|\bpiani\s+alimentari\b|\beducazione\s+alimentare\b|\bbioimpedenz\p{L}*|\bcomposizione\s+corporea\b`),
-    temi: re(String.raw`\bdiet[ae]\b|\bdietetic\p{L}*|\bdimagr\p{L}*|\balimentazion\p{L}*|\balimentar\p{L}*|\bnutrizion\p{L}*|\bcalori\p{L}*|\bintegrator\p{L}*|\bmangiar\p{L}*|\bchil[oi]\b|\bpeso\b|\bcolesterol\p{L}*|\bgonfior\p{L}*\s+(?:addominal\p{L}*|di\s+pancia|alla\s+pancia|dopo\s+(?:i\s+pasti|mangiato|aver\s+mangiato))|\bpancia\s+gonfia|\bintolleranz\p{L}*|\bfame\b|\bmetabolism\p{L}*|\bglicemi\p{L}*|\bspuntin\p{L}*|\bcolazion\p{L}*|\bpranz\p{L}*|\bcena\b|\bcibo\b|\bcibi\b|\bzuccher\p{L}*|\bprotein\p{L}*|\bcarboidrat\p{L}*`),
+    temi: re(String.raw`\bdiet[ae]\b|\bdietetic\p{L}*|\bdimagr\p{L}*|\balimentazion\p{L}*|\balimentar\p{L}*|\bnutrizion\p{L}*|\bcalori\p{L}*|\bintegrator\p{L}*|\bmangiar\p{L}*|\bchil[oi]\b|\bsovrappeso\b|\bpeso\s+(?:forma|corporeo|ideale|in\s+eccesso)|\b(?:perdere|prendere|riprendere|mettere\s+su|calare\s+di|aumentare\s+di|controllare\s+il|problemi\s+di)\s+peso\b|\bcolesterol\p{L}*|\bgonfior\p{L}*\s+(?:addominal\p{L}*|di\s+pancia|alla\s+pancia|dopo\s+(?:i\s+pasti|mangiato|aver\s+mangiato))|\bpancia\s+gonfia|\bintolleranz\p{L}*|\bfame\b|\bmetabolism\p{L}*|\bglicemi\p{L}*|\bspuntin\p{L}*|\bcolazion\p{L}*|\bpranz\p{L}*|\bcena\b|\bcibo\b|\bcibi\b|\bzuccher\p{L}*|\bprotein\p{L}*|\bcarboidrat\p{L}*`),
     figura: String.raw`biolog[oa]\s+nutrizionista|nutrizionista|dietista|dietolog[oa]`,
   },
   {
     id: 'psicologo', profilo: 'psicologo', chi: 'lo psicologo', plurale: 'gli psicologi',
     servizio: re(String.raw`\bpsicolog\p{L}*|\bpsicoterap\p{L}*|\bsupporto\s+psicologic\p{L}*|\bcounsel\p{L}*`),
-    temi: re(String.raw`\bpsicolog\p{L}*|\bpsicoterap\p{L}*|\bansi[ae]\b|\bansios\p{L}*|\bstress\b|\bpanico\b|\bdepress\p{L}*|\bautostima\b|\bburn-?out\b|\bumore\b|\blutto\b|\bemozion\p{L}*|\bpensier\p{L}*|\bcoppia\b|\binsonni\p{L}*|\bpaur[ae]\b|\btrauma\p{L}*|\bfobi\p{L}*`),
+    temi: re(String.raw`\bpsicolog\p{L}*|\bpsicoterap\p{L}*|\bansi[ae]\b|\bansios\p{L}*|\bstress\b|\bpanico\b|\bdepress\p{L}*|\bautostima\b|\bburn-?out\b|\bumore\b|\blutto\b|\bemozion\p{L}*|\bpensier\p{L}*|\bcoppia\b|\binsonni\p{L}*|\bpaur[ae]\s+(?:di\s+(?:volare|guidare|uscire|restare\s+sol[oaie]|parlare\s+in\s+pubblico|non\s+farcela)|del\s+(?:giudizio|futuro|buio)|dell['’]abbandono)|\btrauma\p{L}*\s+(?:psicologic|emotiv|infantil)\p{L}*|\bfobi\p{L}*`),
     figura: String.raw`psicoterapeuta|psicolog[oa]`,
   },
   {
@@ -96,7 +96,7 @@ export const SPECIALISTI: Specialista[] = [
   {
     id: 'logopedista', profilo: 'logopedista', chi: 'il logopedista', plurale: 'i logopedisti',
     servizio: re(String.raw`\blogoped\p{L}*`),
-    temi: re(String.raw`\blogoped\p{L}*|\blinguaggio\b|\bbalbuz\p{L}*|\bdeglutizion\p{L}*|\bdisfoni\p{L}*|\bvoce\b|\bdislessi\p{L}*|\bdsa\b|\bpronunci\p{L}*|\bprime\s+parole|\bparla\s+poco`),
+    temi: re(String.raw`\blogoped\p{L}*|\blinguaggio\b(?!\s+del\s+corpo)|\bbalbuz\p{L}*|\bdeglutizion\p{L}*|\bdisfoni\p{L}*|\bvoce\b|\bdislessi\p{L}*|\bdsa\b|\bpronunci\p{L}*|\bprime\s+parole|\bparla\s+poco`),
     figura: 'logopedista',
   },
   {
@@ -110,7 +110,7 @@ export const SPECIALISTI: Specialista[] = [
     id: 'ostetrica', profilo: 'ostetrica', chi: "l'ostetrica", plurale: 'le ostetriche',
     servizio: re(String.raw`\bostetric\p{L}*|\bcors[oi]\s+preparto`),
     indizi: re(String.raw`\ballattament\p{L}*|\bpavimento\s+pelvico`),
-    temi: re(String.raw`\bostetric\p{L}*|\bgravidanz\p{L}*|\bparto\b|\bpreparto\b|\ballattament\p{L}*|\bpost[\s-]?parto\b|\bpuerperi\p{L}*|\bneonat\p{L}*|\bpavimento\s+pelvico|\btravagli\p{L}*`),
+    temi: re(String.raw`\bostetric\p{L}*|\bgravidanz\p{L}*|\bparto\b|\bpreparto\b|\ballattament\p{L}*|\bpost[\s-]?parto\b|\bpuerperi\p{L}*|\bneonat\p{L}*|\bpavimento\s+pelvico|\btravagli\p{L}*|\btrimestre\b`),
     figura: String.raw`ostetric[oa]`,
   },
   {
@@ -138,7 +138,7 @@ export const SPECIALISTI: Specialista[] = [
   {
     id: 'cardiologo', profilo: 'medico', chi: 'il cardiologo', plurale: 'i cardiologi',
     servizio: re(String.raw`\bcardiolog\p{L}*|\belettrocardiogramm\p{L}*|\becg\b|\becocardio\p{L}*|\bholter\b`),
-    temi: re(String.raw`\bcardiolog\p{L}*|\bcuore\b|\bcardiac\p{L}*|\bpressione\s+(?:alta|bassa|arteriosa|sanguigna|minima|massima|del\s+sangue)|\b(?:misur\p{L}*|controll\p{L}*|prov\p{L}*)\s+(?:la\s+)?pressione\b|\bpressione\b(?=\s*[:?,.]|\s*$)|\bipertension\p{L}*|\bpalpitazion\p{L}*|\baritmi\p{L}*|\btachicardi\p{L}*|\bcolesterol\p{L}*|\binfart\p{L}*|\belettrocardiogramm\p{L}*|\becg\b|\bholter\b`),
+    temi: re(String.raw`\bcardiolog\p{L}*|\bcuore\b(?!\s+(?:(?:di|del|dello|della|dei|degli|delle)\s+|dell['’]\s*)(?!chi\b|sportiv|atlet|bambin|donn|uomin|uomo\b|anzian|neonat|runner|ciclist|nuotator|ragazz|adolescent|mamm|figli|nonn|genitor)\p{L})|\bcardiac\p{L}*|\bpressione\s+(?:alta|bassa|arteriosa|sanguigna|minima|massima|del\s+sangue)|\b(?:misur\p{L}*|controll\p{L}*|prov\p{L}*)\s+(?:la\s+)?pressione\b|\bpressione\b(?=\s*[:?,.]|\s*$)|\bipertension\p{L}*|\bpalpitazion\p{L}*|\baritmi\p{L}*|\btachicardi\p{L}*|\bcolesterol\p{L}*|\binfart\p{L}*|\belettrocardiogramm\p{L}*|\becg\b|\bholter\b`),
     figura: String.raw`cardiolog[oa]`,
     scena: 'ambulatorio di cardiologia: lettino, elettrocardiografo, ecografo, misuratore di pressione',
     foto: ['cardiology clinic ecg', 'blood pressure monitor clinic'],
@@ -205,7 +205,7 @@ export const SPECIALISTI: Specialista[] = [
   {
     id: 'neurologo', profilo: 'medico', chi: 'il neurologo', plurale: 'i neurologi',
     servizio: re(String.raw`\bneurolog\p{L}*|\belettromiograf\p{L}*`),
-    temi: re(String.raw`\bneurolog\p{L}*|\bemicrani\p{L}*|\bcefale\p{L}*|\bmal\s+di\s+testa|\bmemoria\b|\btremor\p{L}*|\bneuropat\p{L}*|\bparkinson\b|\bsclerosi\b|\bepiless\p{L}*`),
+    temi: re(String.raw`\bneurolog\p{L}*|\bemicrani\p{L}*|\bcefale\p{L}*|\bmal\s+di\s+testa|\bmemoria\b(?!\s+muscolare)|\btremor\p{L}*|\bneuropat\p{L}*|\bparkinson\b|\bsclerosi\b|\bepiless\p{L}*`),
     figura: String.raw`neurolog[oa]`,
     scena: 'ambulatorio di neurologia: scrivania, lettino, martelletto per i riflessi',
   },
@@ -247,7 +247,9 @@ export const SPECIALISTI: Specialista[] = [
   },
   {
     id: 'radiologo', profilo: 'medico', chi: 'il medico radiologo', plurale: 'i medici radiologi',
-    servizio: re(String.raw`\becografi\p{L}*|\bradiolog\p{L}*|\brisonanz\p{L}*|\btac\b|\bdiagnostica\s+per\s+immagini|\bmammograf\p{L}*|\bmoc\b|\bradiografi\p{L}*`),
+    // Le sole ecografie non dicono che c'è un radiologo: in molti centri le fa
+    // il ginecologo o il cardiologo (revisione della PR #54).
+    servizio: re(String.raw`\bradiolog\p{L}*|\brisonanz\p{L}*|\btac\b|\bdiagnostica\s+per\s+immagini|\bmammograf\p{L}*|\bmoc\b|\bradiografi\p{L}*`),
     temi: re(String.raw`\becografi\p{L}*|\brisonanz\p{L}*|\btac\b|\bradiografi\p{L}*|\bmammograf\p{L}*|\bmoc\b|\bdiagnostica\s+per\s+immagini`),
     figura: String.raw`radiolog[oa]|ecografista`,
     scena: 'sala di diagnostica per immagini: ecografo, lettino, monitor',
@@ -275,36 +277,79 @@ export function specialista(id: string): Specialista {
   return PER_ID[id];
 }
 
-function testoDi(v: unknown): string {
-  if (Array.isArray(v)) return v.map((x) => String(x ?? '')).join('\n');
-  return String(v ?? '');
+// «Riabilitazione neurologica», «Fisioterapia ortopedica e neurologica»,
+// «Osteopatia pediatrica e neonatale», «Fisioterapia ostetrica» sono lavoro del
+// fisioterapista o dell'osteopata: gli aggettivi non portano nello studio il
+// neurologo, l'ortopedico, il pediatra o l'ostetrica. (Controllo sui Kit veri
+// del 09/12/2026: uno studio di fisioterapia risultava avere dentro tre medici.)
+// «Oculistica», «Diagnostica per immagini», «Dietetica», «Ortottica»,
+// «Estetica», «Ginnastica», «Genetica» e «Chiropratica» sono servizi a sé, non
+// aggettivi del servizio di prima.
+const AGGETTIVO = String.raw`(?!(?:oculistica|diagnostica|dietetica|ortottica|estetica|ginnastica|genetica|chiropratica)(?![\p{L}]))(?:(?:\p{L}+-)?\p{L}+(?:ic|iatric)(?:he|[aoei])|sportiv[aoei]|neonatal[ei]|dello\s+sport)(?![\p{L}])`;
+const ALTRI_AGGETTIVI = String.raw`(?:(?:\s*,\s*|\s+(?:e|ed|o)\s+)${AGGETTIVO})*`;
+const CODA = String.raw`(?:\s+(?:in\s+(?:area|ambito|età)\s+)?${AGGETTIVO}${ALTRI_AGGETTIVI})`;
+// Un pezzo fatto solo di aggettivi («Neurologica e Sportiva») continua la voce di prima.
+const SOLO_AGGETTIVI = new RegExp(String.raw`^${AGGETTIVO}${ALTRI_AGGETTIVI}$`, 'iu');
+
+// Le voci dei servizi, una alla volta: un elenco («Fisioterapia», «Oculistica»)
+// o un testo con una voce per riga. Leggerle tutte insieme faceva sparire la
+// voce dopo: l'aggettivo cercato dopo «Fisioterapia» andava a capo e si
+// mangiava «Oculistica» (revisione della PR #54).
+function vociDeiServizi(v: unknown): string[] {
+  const righe = Array.isArray(v) ? v.map((x) => String(x ?? '')) : String(v ?? '').split('\n');
+  const voci: string[] = [];
+  for (const r of righe) {
+    for (const x of r.split(/[\n;·•|]+/u)) {
+      // Anche la virgola separa due voci, quando dopo c'è una maiuscola
+      // («Fisioterapia ortopedica, Oculistica»). Ma in «Riabilitazione
+      // Ortopedica, Neurologica e Sportiva» sono aggettivi della stessa voce.
+      let voce = '';
+      for (const pezzo of x.split(/,\s*(?=\p{Lu})/u)) {
+        const p = pezzo.trim();
+        if (!p) continue;
+        if (voce && SOLO_AGGETTIVI.test(p)) { voce += `, ${p}`; continue; }
+        if (voce) voci.push(voce);
+        voce = p;
+      }
+      if (voce) voci.push(voce);
+    }
+  }
+  return voci;
 }
 
-// «Riabilitazione neurologica», «Terapia manuale ortopedica», «Osteopatia
-// pediatrica» sono lavoro del fisioterapista o dell'osteopata: l'aggettivo non
-// porta nello studio il neurologo, l'ortopedico o il pediatra. (Controllo sui
-// Kit veri del 09/12/2026: uno studio di fisioterapia risultava avere dentro
-// tre medici.)
-const LAVORO_DI_UN_ALTRO = /((?:fisioterap|fisiokinesiterap|riabilitazion|rieducazion|osteopati|logopedi|ginnastic|massaggi|massoterap|psicolog|nutrizion|allenament)\p{L}*|terapia\s+manuale|pilates)\s+(?:in\s+(?:area|ambito|età)\s+)?(?:\p{L}+(?:ic|iatric)[aoe]|sportiv[aoe]|neonatal[ei]|dello\s+sport)(?![\p{L}])/giu;
-function senzaAggettivi(t: string): string {
-  return t.replace(LAVORO_DI_UN_ALTRO, '$1');
-}
+// Dopo il lavoro di una figura precisa la coda di aggettivi non porta nessuno.
+const LAVORO_SUO = new RegExp(String.raw`((?:fisioterap|fisiokinesi|osteopat|chiropratic|logopedi|ginnastic|massaggi|massoterap|psicolog|psicoterap|nutrizion|allenament|ecografi)\p{L}*|terapi[ae]\s+manual[ei]|pilates)${CODA}`, 'giu');
+// Dopo «riabilitazione» e «rieducazione» la coda non porta un medico
+// («Riabilitazione cardiologica»), ma può dire di chi è il lavoro
+// («Riabilitazione logopedica»).
+const LAVORO_GENERICO = new RegExp(String.raw`((?:riabilitazion|rieducazion)\p{L}*)${CODA}`, 'giu');
+// I medici e l'ostetrica entrano solo col loro servizio, mai con l'aggettivo
+// di una riabilitazione («Riabilitazione ostetrica» è lavoro del fisioterapista).
+const eMedico = (s: Specialista) => s.profilo === 'medico' || s.id === 'medico_estetico' || s.id === 'dentista' || s.id === 'ostetrica';
 
 /**
  * Le figure che lo studio o il centro ha dentro, dai servizi del Brand Kit.
  * Con `centro` valgono anche gli indizi più larghi.
  */
 export function specialistiDelKit(servizi: unknown, centro = false): Specialista[] {
-  const grezzo = testoDi(servizi);
-  if (!grezzo.trim()) return [];
-  // Solo i medici si cercano nel testo senza aggettivi: «Riabilitazione
-  // ortopedica» resta del fisioterapista, e non porta dentro l'ortopedico.
-  const pulito = senzaAggettivi(grezzo);
-  return SPECIALISTI.filter((s) => {
-    const t = s.profilo === 'medico' ? pulito : grezzo;
-    return s.servizio.test(t) || (centro && !!s.indizi && s.indizi.test(t));
-  });
+  const voci = vociDeiServizi(servizi);
+  if (voci.length === 0) return [];
+  const dentro = new Set<string>();
+  for (const voce of voci) {
+    const sua = voce.replace(LAVORO_SUO, '$1');
+    const senzaMedici = sua.replace(LAVORO_GENERICO, '$1');
+    for (const s of SPECIALISTI) {
+      if (dentro.has(s.id)) continue;
+      const t = eMedico(s) ? senzaMedici : sua;
+      if (s.servizio.test(t) || (centro && !!s.indizi && s.indizi.test(t))) dentro.add(s.id);
+    }
+  }
+  return SPECIALISTI.filter((s) => dentro.has(s.id));
 }
+
+// Modi di dire che non parlano del cuore o dello stomaco («ci sta a cuore»,
+// «ti si chiude lo stomaco»): si tolgono dal tema prima di contare.
+const MODI_DI_DIRE = /\b(?:a|di|col|con\s+il|nel)\s+cuore\b|\b(?:si\s+chiude|nodo\s+allo|nodo\s+nello)\s+(?:lo\s+)?stomaco\b/giu;
 
 function quante(reTemi: RegExp, tema: string): number {
   const g = new RegExp(reTemi.source, 'giu');
@@ -319,7 +364,7 @@ function quante(reTemi: RegExp, tema: string): number {
  * di nessuna (parla il centro nel suo insieme).
  */
 export function specialistaPerTema(tema: unknown, servizi: unknown, centro = true): Specialista | null {
-  const t = String(tema ?? '');
+  const t = String(tema ?? '').replace(MODI_DI_DIRE, ' ');
   if (!t.trim()) return null;
   let scelto: Specialista | null = null;
   let massimo = 0;

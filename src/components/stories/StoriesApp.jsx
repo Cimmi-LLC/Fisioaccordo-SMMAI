@@ -571,7 +571,7 @@ async function generateStories(client,qty,activeTypes,tema,avanzamento,extra={})
   },{avanzamento});
   // Stesso titolo in due blocchi (prova dal vivo del 01/12/2026): lo segna il
   // semaforo della pagina (riga «Già detto»).
-  const storie=rifinisciStorie(rifinisciLotto(esito.storie),client,{tipi:ammessi});
+  const storie=rifinisciStorie(rifinisciLotto(esito.storie),client,{tipi:ammessi,tema});
   return { storie, mancanti:Math.max(0,qty-contaContenuti(storie)), errori:esito.errori };
 }
 
@@ -1095,7 +1095,7 @@ export default function StoriesApp({ client: clientProp }){
     try{
       const prompt=promptBlocco({cliente:genClient,compiti:[{tipo}],tema:lotto.tema,oggi:new Date(),lotto:{compiti:compitiLotto,inizio},ultimi:lotto.ultimi,richiestaRiscritta:lotto.avviso,regolaTema:lotto.regolaTema,titoliUsati:titoliDeiLotti(lottiStorie),extra:"Scrivi una storia diversa da questa: «"+(stories[da]?.headline||"")+"»."});
       const r=await chiamaStorie([{role:"user",content:prompt}],{max:2048,json:true,pensiero:512,tempoMs:60_000,tempoServerS:50});
-      const nuove=rifinisciStorie(normalizzaBlocco(leggiArrayStorie(r.testo),[tipo]).slice(0,quanti),genClient,{tipi:lotto.tipi.length?lotto.tipi:[tipo]});
+      const nuove=rifinisciStorie(normalizzaBlocco(leggiArrayStorie(r.testo),[tipo]).slice(0,quanti),genClient,{tipi:lotto.tipi.length?lotto.tipi:[tipo],tema:lotto.tema});
       if(nuove.length<quanti)throw new Error("La risposta è arrivata incompleta");
       setStories(p=>rifinisciLotto([...p.slice(0,da),...nuove,...p.slice(da+quanti)]));
     }catch(e){console.error(e);setErr("La storia "+(idx+1)+" non è stata rigenerata. "+messaggioErroreStorie(e));}
@@ -1608,7 +1608,7 @@ export default function StoriesApp({ client: clientProp }){
                     const temaB=String(b.source_meta?.tema||"");
                     const tipiB=tipiValidi(b.source_meta?.types);
                     const ultimi=await ultimiPer({escludi:b.id,prima:Date.parse(b.created_at)||null});
-                    const lista=rifinisciStorie(Array.isArray(b.stories)?b.stories:[],genClient,{tipi:tipiB.length?tipiB:undefined});
+                    const lista=rifinisciStorie(Array.isArray(b.stories)?b.stories:[],genClient,{tipi:tipiB.length?tipiB:undefined,tema:temaB});
                     await mostraLotto(lista,{tema:temaB,tipi:tipiB,avviso:temaB?richiestaRiscritta(temaB,eSanitario(genClient)):null,regolaTema:temaB?regolaAltraProfessione(temaB,kitTesto,serviziKit):"",ultimi});
                   }
                   else{setReviews(pulisciRecensioni(b.stories));setUltimoLotto({auto:false});setMode("reviews");}

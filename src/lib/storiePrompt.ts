@@ -170,6 +170,8 @@ export type ChiDelleStorie = {
   delLuogo: string;
   ilMio: string;
   ilNostro: string;
+  /** «dallo studio», «dal centro», «dalla palestra». */
+  dalLuogo: string;
 };
 
 /**
@@ -188,12 +190,15 @@ export function chiDelleStorie(c: ClienteStorie | null | undefined, tema = ''): 
     resolved: R,
     chi: pt?.chi || null,
     S: (pt?.esempi || getProfession('fisioterapista').esempi).storie,
-    movimento: R ? R.source !== 'default' && delMovimento(R, { tema, servizi }) : true,
+    // Senza professione indicata vale il movimento, come sempre: il Mini
+    // Esercizio tiene la frase di cautela (revisione della PR #54).
+    movimento: R ? delMovimento(R, { tema, servizi }) : true,
     luogo,
     ilLuogo: palestra ? 'la palestra' : luogo === 'centro' ? 'il centro' : 'lo studio',
     delLuogo: palestra ? 'della palestra' : luogo === 'centro' ? 'del centro' : 'dello studio',
     ilMio: palestra ? 'la mia palestra' : `il mio ${luogo}`,
     ilNostro: palestra ? 'la nostra palestra' : `il nostro ${luogo}`,
+    dalLuogo: palestra ? 'dalla palestra' : luogo === 'centro' ? 'dal centro' : 'dallo studio',
   };
 }
 
@@ -231,8 +236,8 @@ export function briefStorie(cliente: ClienteStorie | null | undefined): string {
     temi.length && `Temi chiave: ${temi.join(', ')}`,
     vantaggi.length && `Prove ${L.delLuogo} (le uniche citabili): ${vantaggi.join(' · ')}`,
     frasi.length && `=== LE PAROLE DEI PAZIENTI (frasi vere, come le dicono loro) ===\n${frasi.map((f) => `«${f}»`).join('\n')}\n→ Usale in tutte le tipologie, non solo nei quiz: titoli e testi con il loro registro.`,
-    convinzione && `=== LA CONVINZIONE DA RIBALTARE, scelta da chi pubblica ===\n«${convinzione}»`,
-    detestato && `=== COME NON SUONARE MAI ===\nChi pubblica NON vuole somigliare a: ${detestato}.`,
+    convinzione && `=== LA CONVINZIONE DA RIBALTARE, scelta ${L.dalLuogo} ===\n«${convinzione}»`,
+    detestato && `=== COME NON SUONARE MAI ===\n${L.ilLuogo.charAt(0).toLocaleUpperCase('it')}${L.ilLuogo.slice(1)} NON vuole somigliare a: ${detestato}.`,
   ];
   return parti.filter(Boolean).join('\n');
 }
@@ -321,8 +326,10 @@ export function regoleDelloStudio(c: ClienteStorie | null | undefined, tema = ''
   if (servizi.length === 0) return '';
   const L = chiDelleStorie(c, tema);
   // Revisione 15: con la professione risolta, chi scrive per sé lo sa il
-  // semaforo (da chi pubblica); senza, vale la regola di prima.
-  if (L.resolved) {
+  // semaforo (da chi pubblica); senza, e per il fisioterapista, vale la regola
+  // di prima, parola per parola.
+  const diSempre = L.chi?.professione === 'fisioterapista' && L.chi.indicata !== false;
+  if (L.resolved && !diSempre) {
     return [
       regolaCampoDelloStudio(tema, testoDelKit(c), servizi, L.chi),
       regolaServiziDelloStudio(servizi, { luogo: L.luogo, movimento: L.movimento }),
@@ -826,13 +833,16 @@ type PerRifinire = Storia & { corretto?: string[] };
  * vedono (i quiz sono coppie domanda + risposta). Ogni storia corretta ha in
  * `corretto` la frase che lo dice.
  */
-export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: ClienteStorie | null | undefined, opz: { tipi?: string[] } = {}): T[] {
+export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: ClienteStorie | null | undefined, opz: { tipi?: string[]; tema?: string } = {}): T[] {
   const ammessi = opz.tipi && opz.tipi.length ? new Set(opz.tipi) : null;
   const sanitario = eSanitario(cliente);
   const frasi = cliente?.kit?.frasi_pazienti || [];
   const io = testo(cliente?.kit?.persona_scrittura) === 'io';
   const out = storie.map((s) => ({ ...s, corretto: [...(s.corretto || [])] }));
   const nota = (s: PerRifinire, frase: string) => { if (!s.corretto!.includes(frase)) s.corretto!.push(frase); };
+  const delLotto = chiDelleStorie(cliente, opz.tema || '');
+  const delMovimentoLotto = delLotto.movimento;
+  const eCentro = delLotto.resolved?.id === 'poliambulatorio';
 
   for (const s of out) {
     const prima = { headline: s.headline, text: s.text };
@@ -855,7 +865,11 @@ export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: Cli
       s.typeLabel = etichettaTipo(s);
       nota(s, `L'etichetta «${da}» non combaciava col contenuto: ora è «${s.typeLabel}».`);
     }
-    const cauto = conCautelaStoria(s, sanitario, chiDelleStorie(cliente).movimento);
+    // Chi parla lavora sul movimento? Lo dice l'argomento del lotto; in un
+    // centro, senza argomento o con un argomento d'altri, lo dice la storia
+    // stessa (un Mini Esercizio per il collo in un centro con la fisioterapia).
+    const movimento = delMovimentoLotto || (eCentro && chiDelleStorie(cliente, `${s.headline || ''}\n${s.text || ''}`).movimento);
+    const cauto = conCautelaStoria(s, sanitario, movimento);
     if (cauto !== String(s.text || '').trim()) { s.text = cauto; nota(s, 'Aggiunta la frase di cautela: la storia propone un gesto da fare.'); }
     // Revisione v7: il titolo non ripete l'etichetta.
     const senza = titoloSenzaEtichetta(s);

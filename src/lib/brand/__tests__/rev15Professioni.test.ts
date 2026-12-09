@@ -5,19 +5,20 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { PROFESSIONS, chiPubblica, esempiDi, getProfession, resolveProfession, type ProfessionId } from '../profession';
+import { PROFESSIONS, chiPubblica, esempiDi, getProfession, resolveProfession, soloDalBrand, type ProfessionId } from '../profession';
 import {
-  bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, profiloPerImmagini, specialistaPerTema, specialistiDelKit,
+  bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, profiloPerImmagini, regolaDelCentro, specialistaPerTema, specialistiDelKit,
 } from '../specialisti';
 import {
-  REGOLA_SEMAFORO, esempioTono, esteticaPropria, professionistaDiFuori, regolaSemaforo, regolaTono, semaforo, temaDaConfermare, temaFuoriRegole,
+  REGOLA_SEMAFORO, esempioTono, esteticaPropria, farmaciSenzaMedico, fattiSulloStudio, figureDentro, professionistaDiFuori, regolaAltraProfessione,
+  regolaCampoDelloStudio, regolaSemaforo, regolaTono, semaforo, temaDaConfermare, temaFuoriRegole,
 } from '../semaforo';
 import { TIPI_GANCIO, avvisoAltraProfessione, tipiGancio } from '../copioneReel';
-import { REGOLA_AFFERMAZIONI, parolaChiave, regolaAffermazioni, regolaFarmaci, regolaFarmaciDi } from '../postCaroselli';
+import { REGOLA_AFFERMAZIONI, parolaChiave, parolaChiaveDi, parolaChiaveSicura, regolaAffermazioni, regolaFarmaci, regolaFarmaciDi } from '../postCaroselli';
 import { regolaGenereDiChiAscolta } from '../parlato';
 import { regolaServiziDelloStudio } from '../serviziDelloStudio';
 import { avvisoTema } from '../ideeSicure';
-import { chiDelleStorie, compitiDelLotto, conCautelaStoria, promptBlocco, type ClienteStorie } from '../../storiePrompt';
+import { briefStorie, chiDelleStorie, compitiDelLotto, conCautelaStoria, promptBlocco, regoleDelloStudio, rifinisciStorie, type ClienteStorie } from '../../storiePrompt';
 import { chiDelBrand, opzioniDalBrand } from '../../semaforoBrand';
 import { promptCopione, regoleColLuogo, type AnalisiVideo } from '../virali';
 
@@ -245,12 +246,17 @@ describe('le altre professioni: su misura', () => {
   });
 
   it('la parola della CTA esce anche dai temi delle altre professioni', () => {
-    expect(parolaChiave('Il parto senza paura')).toBe('PARTO');
-    expect(parolaChiave('Carie nei bambini')).toBe('DENTI');
-    expect(parolaChiave('Ansia prima di dormire')).toBe('ANSIA');
-    // I temi di sempre non cambiano.
+    // Per chi non è fisioterapista i temi delle altre professioni vengono prima.
+    expect(parolaChiaveDi(true, 'Il parto senza paura')).toBe('PARTO');
+    expect(parolaChiaveDi(true, 'Carie nei bambini')).toBe('DENTI');
+    expect(parolaChiaveDi(true, 'Ansia prima di dormire')).toBe('ANSIA');
+    expect(parolaChiaveSicura(['Il parto senza paura'], [], true)).toBe('PARTO');
+    // I temi di sempre non cambiano, con e senza i temi degli altri.
+    for (const altri of [false, true]) {
+      expect(parolaChiaveDi(altri, 'Collo rigido al mattino')).toBe('COLLO');
+      expect(parolaChiaveDi(altri, 'Mal di schiena')).toBe('SCHIENA');
+    }
     expect(parolaChiave('Collo rigido al mattino')).toBe('COLLO');
-    expect(parolaChiave('Mal di schiena')).toBe('SCHIENA');
   });
 
   it('senza professione (né scelta né riconosciuta) niente lessico da fisioterapista', () => {
@@ -320,9 +326,216 @@ describe('Video virali: le regole del copione con le parole del luogo', () => {
   });
 });
 
+// Revisione indipendente della PR #54 (09/12/2026): otto errori, ognuno con il
+// suo caso. Regola di fondo: per il fisioterapista scelto nel Kit, regole e
+// controlli restano quelli di prima.
+describe('revisione della PR #54', () => {
+  const ids = (servizi: unknown, daCentro = false) => specialistiDelKit(servizi, daCentro).map((s) => s.id).sort();
+  const chiFisio = chiPubblica(fisio);
+  const chiCentro = chiPubblica(centro);
+  const KIT_FISIO = 'Fisioterapista\nStudio Prova';
+  const sorgente = (f: string) => readFileSync(resolve(__dirname, '../../../../', f), 'utf8');
+
+  it('1 · l\'aggettivo di un servizio non porta nello studio una figura che non c\'è', () => {
+    for (const daCentro of [false, true]) {
+      expect(ids(['Fisioterapia ortopedica e neurologica'], daCentro)).toEqual(['fisioterapista']);
+      expect(ids(['Fisioterapia ostetrica'], daCentro)).toEqual(['fisioterapista']);
+      expect(ids(['Riabilitazione ortopedica, neurologica e sportiva'], daCentro)).toEqual(['fisioterapista']);
+      // Anche scritti con le maiuscole, o in una riga sola con altri servizi.
+      expect(ids(['Riabilitazione Ortopedica, Neurologica e Sportiva'], daCentro)).toEqual(['fisioterapista']);
+      expect(ids('Fisioterapia Ortopedica, Neurologica, Osteopatia Pediatrica', daCentro)).toEqual(['fisioterapista', 'osteopata']);
+      expect(ids(['Riabilitazione ostetrica'], daCentro)).not.toContain('ostetrica');
+      expect(ids(['Ecografia muscolo-scheletrica'], daCentro)).toEqual([]);
+      expect(ids(['Fisioterapia', 'Osteopatia pediatrica e neonatale'], daCentro)).toEqual(['fisioterapista', 'osteopata']);
+      expect(ids(['Psicologia clinica', 'Nutrizione sportiva'], daCentro)).toEqual(['nutrizionista', 'psicologo']);
+    }
+    expect(ids(['Riabilitazione ostetrica'], true)).toEqual(['fisioterapista']);
+    // Il servizio vero continua a portare la sua figura.
+    expect(ids(['Ostetricia'], true)).toEqual(['ostetrica']);
+    expect(ids(['Visita neurologica', 'Visita ortopedica'], true)).toEqual(['neurologo', 'ortopedico']);
+    // Fisioterapista scelto, servizi con gli aggettivi: il neurologo resta «di fuori».
+    const servizi = ['Fisioterapia ortopedica e neurologica', 'Fisioterapia ostetrica', 'Ecografia muscolo-scheletrica'];
+    const kit = `${KIT_FISIO}\nServizi: ${servizi.join(', ')}`;
+    expect(professionistaDiFuori('Per il formicolio rivolgiti a un neurologo.', kit, servizi, chiFisio)).toEqual([]);
+    expect(regolaCampoDelloStudio('Formicolio alla mano di notte', kit, servizi, chiFisio)).toBe('');
+    // Anche per un altro mestiere l'aggettivo non basta.
+    const osteo = chiPubblica(prof('osteopata'));
+    expect(figureDentro('Studio Prova', ['Osteopatia pediatrica e neonatale', 'Fisioterapia neurologica'], osteo).map((f) => f.id)).not.toContain('neurologo');
+  });
+
+  it('2 · ogni servizio si legge da solo: quello dopo non sparisce', () => {
+    expect(ids(['Fisioterapia', 'Oculistica', 'Cardiologia'], true)).toEqual(['cardiologo', 'fisioterapista', 'oculista']);
+    expect(ids(['Nutrizione', 'Oculistica'], true)).toEqual(['nutrizionista', 'oculista']);
+    expect(ids(['Riabilitazione', 'Diagnostica per immagini'], true)).toEqual(['fisioterapista', 'radiologo']);
+    // Anche col testo a capo e con la riga del Kit separata da virgole.
+    expect(ids('Fisioterapia\nOculistica\nCardiologia', true)).toEqual(['cardiologo', 'fisioterapista', 'oculista']);
+    expect(ids(['Fisioterapia ortopedica, Oculistica, Cardiologia'], true)).toEqual(['cardiologo', 'fisioterapista', 'oculista']);
+    expect(ids('fisioterapia ortopedica, oculistica, cardiologia', true)).toEqual(['cardiologo', 'fisioterapista', 'oculista']);
+    expect(ids(['Fisioterapia Sportiva, Medicina Estetica'], true)).toEqual(['fisioterapista', 'medico_estetico']);
+    // Il semaforo vede le stesse figure.
+    const dentro = figureDentro('Centro Medico Prova', ['Fisioterapia', 'Oculistica', 'Cardiologia'], chiCentro).map((f) => f.id);
+    expect(dentro).toEqual(expect.arrayContaining(['oculista', 'cardiologo']));
+    expect(professionistaDiFuori('Per la vista rivolgiti a un oculista.', 'Centro Medico Prova', ['Nutrizione', 'Oculistica'], chiCentro)).toHaveLength(1);
+  });
+
+  it('3 · chi pubblica lo decide solo il Brand Kit, mai il tema', () => {
+    const B = { nome_business: 'Studio Bianchi Prova', servizi: [] as string[] };
+    for (const tema of ['Piano alimentare e dieta per perdere peso: cosa mangiare a cena', 'Ansia e attacchi di panico']) {
+      const chi = chiDelBrand(B as never, tema).chi;
+      expect(chi.professione, tema).toBe('fisioterapista');
+      expect(chi.indicata, tema).toBe(false);
+      expect(opzioniDalBrand(B as never, { richiesta: tema }).chi?.professione, tema).toBe('fisioterapista');
+      expect(soloDalBrand(resolveProfession(B as never, tema)).source, tema).toBe('default');
+      expect(temaDaConfermare(tema, 'Studio Bianchi Prova', [], chi)?.motivo, tema).toBe('altra_professione');
+    }
+    // La professione scelta o letta dal Kit non si tocca.
+    expect(soloDalBrand(fisio)).toBe(fisio);
+    expect(soloDalBrand(centro)).toBe(centro);
+    // Il tema continua a scegliere lo specialista dentro un centro.
+    expect(chiDelBrand(CENTRO as never, '').esempi).toBe(centro.profile.esempi);
+    expect(chiDelBrand(CENTRO as never, 'Pressione alta: cosa controllare').esempi).toBe(getProfession('medico').esempi);
+    expect(chiDelBrand(CENTRO as never, 'Colazione: cosa mangiare prima di allenarsi').esempi).toBe(getProfession('nutrizionista').esempi);
+    // Le funzioni che scrivono usano la stessa regola.
+    for (const f of ['generate-content', 'generate-reel-script', 'find-trends', 'expand-topic']) {
+      expect(sorgente(`supabase/functions/${f}/index.ts`), f).toMatch(/soloDalBrand\(prof\)/);
+    }
+  });
+
+  it('4 · per il fisioterapista scelto regole e controlli sono quelli di prima', () => {
+    const dieta = 'La dieta giusta per dimagrire dopo le feste';
+    // Tema di un'altra professione: lo stesso testo con e senza «chi pubblica».
+    const altra = regolaAltraProfessione(dieta, KIT_FISIO, [], chiFisio);
+    expect(altra).toBe(regolaAltraProfessione(dieta, KIT_FISIO, []));
+    expect(altra).toContain('- Niente diete, menu, calorie, dosaggi, farmaci o terapie psicologiche; niente invito a venire in studio per quel tema, e la parola da commentare non nomina quel campo.');
+    expect(altra).toContain('mai «il nostro nutrizionista», «del nostro studio» o «da noi» per quel professionista.');
+    // Dentro lo studio solo le due figure di sempre, anche con tanti servizi.
+    const tanti = ['Fisioterapia', 'Nutrizione', 'Podologia', 'Cardiologia', 'Osteopatia'];
+    const campo = regolaCampoDelloStudio(dieta, KIT_FISIO, tanti, chiFisio);
+    expect(campo).toMatch(/Il nutrizionista è nello studio/);
+    expect(campo).not.toMatch(/podolog|cardiolog|osteopat/iu);
+    expect(professionistaDiFuori('Rivolgiti a un podologo per il plantare. Chiedi a un cardiologo prima di correre.', KIT_FISIO, tanti, chiFisio)).toEqual([]);
+    expect(professionistaDiFuori('Per la dieta rivolgiti a un nutrizionista.', KIT_FISIO, tanti, chiFisio)).toHaveLength(1);
+    // Farmaci: il confronto con un'altra cura si segnala solo agli altri mestieri.
+    const farmaci = 'Antidolorifici o dieta? Dipende.';
+    expect(farmaciSenzaMedico(farmaci, chiFisio)).toEqual(farmaciSenzaMedico(farmaci));
+    expect(farmaciSenzaMedico(farmaci, chiFisio).map((v) => v.perche).join(' ')).not.toMatch(/a confronto/);
+    expect(farmaciSenzaMedico(farmaci, chiPubblica(prof('nutrizionista'))).map((v) => v.perche).join(' ')).toMatch(/a confronto con il percorso alimentare/);
+    // «Nella nostra palestra…» è un inizio da controllare solo per la palestra.
+    const palestra = 'Nella nostra palestra facciamo solo corsi con dodici istruttori certificati.';
+    expect(fattiSulloStudio(palestra, KIT_FISIO, chiFisio)).toEqual([]);
+    expect(fattiSulloStudio(palestra, 'Palestra Prova', chiPubblica(prof('personal_trainer')))).toHaveLength(1);
+    // La parola della CTA: vince la parola più lunga del tema, come prima.
+    expect(parolaChiave('Lo stress da lavoro e i muscoli tesi')).toBe('MUSCOLI');
+    expect(parolaChiave('Forza e mobilità dopo i 60 anni')).toBe('MOBILITA');
+    expect(parolaChiaveSicura(['Lo stress da lavoro e i muscoli tesi'], [])).toBe('MUSCOLI');
+    // Le funzioni: i testi storici restano per il fisioterapista.
+    const reel = sorgente('supabase/functions/generate-reel-script/index.ts');
+    expect(reel).toMatch(/fisioDiSempre \? "movimento, postura, abitudini"/);
+    expect(reel).toMatch(/fisioDiSempre \? "mai DIETA, FARMACI o simili"/);
+    const post = sorgente('supabase/functions/generate-content/index.ts');
+    expect(post).toMatch(/contattare \$\{ilLuogo\}/);
+    expect(post).not.toMatch(/contattarci/);
+    expect(post).toMatch(/parolaChiaveSicura\(\[tema, topic\], paroleEvitare, !fisioDiSempre\)/);
+    // Storie: «lo studio», e le figure dello studio come prima.
+    const cliente: ClienteStorie = {
+      name: 'Studio Prova', sanitario: true, focus: 'Fisioterapia, Nutrizione',
+      kit: { servizi: ['Fisioterapia', 'Nutrizione', 'Supporto psicologico'], persona_scrittura: 'noi', convinzione_da_ribaltare: 'Il riposo fa passare tutto', profilo_detestato: 'i venditori di miracoli' } as never,
+      profession: { label: fisio.label, settore: fisio.profile.settore, clientePlurale: fisio.profile.clientePlurale },
+    };
+    const conRisolta: ClienteStorie = { ...cliente, profession: { ...cliente.profession!, resolved: fisio } };
+    expect(briefStorie(conRisolta)).toBe(briefStorie(cliente));
+    expect(briefStorie(conRisolta)).toContain('LA CONVINZIONE DA RIBALTARE, scelta dallo studio');
+    expect(briefStorie(conRisolta)).toContain('Lo studio NON vuole somigliare a: i venditori di miracoli.');
+    expect(regoleDelloStudio(conRisolta, dieta)).toBe(regoleDelloStudio(cliente, dieta));
+  });
+
+  it('5 · il nome da centro non batte un Kit che dice chiaramente un\'altra professione', () => {
+    const di = (nome_business: string, servizi: string[]) => resolveProfession({ nome_business, servizi } as never);
+    const studio = di('Centro Medico Fisioterapico Prova', ['Fisioterapia', 'Tecarterapia', 'Riabilitazione']);
+    expect([studio.id, studio.source]).toEqual(['fisioterapista', 'rilevata']);
+    expect(di('Poliambulatorio Odontoiatrico Prova', ['Implantologia', 'Ortodonzia', 'Igiene dentale']).id).toBe('dentista');
+    // Restano centri: nessun servizio, più professioni, più specialità mediche.
+    expect(di('Centro Medico Fisioterapico Prova', []).id).toBe('poliambulatorio');
+    expect(di('Centro Medico Prova', []).id).toBe('poliambulatorio');
+    expect(di('Centro Medico Prova', ['Fisioterapia', 'Nutrizione', 'Psicologia']).id).toBe('poliambulatorio');
+    expect(di('Centro Medico Prova', ['Fisioterapia', 'Tecarterapia', 'Visita ortopedica']).id).toBe('poliambulatorio');
+    expect(di('Centro Medico Prova', ['Cardiologia', 'Ecocardiogramma', 'Holter']).id).toBe('poliambulatorio');
+    expect(di('Poliambulatorio Prova', ['Cardiologia', 'Ginecologia', 'Ortopedia', 'Fisioterapia']).id).toBe('poliambulatorio');
+    // La scelta fatta nel Kit vince sempre.
+    expect(resolveProfession({ nome_business: 'Centro Medico Fisioterapico Prova', professione: 'poliambulatorio', servizi: ['Fisioterapia'] } as never).id).toBe('poliambulatorio');
+  });
+
+  it('6 · Mini Esercizio: la cautela torna per chi non ha una professione e per il centro', () => {
+    const cautela = /fatti vedere prima da un medico/;
+    const storie = [
+      { type: 'mini_esercizio', headline: 'Allunga il collo', text: '1. Siediti dritto.\n2. Inclina piano la testa verso la spalla.\n3. Tieni dieci secondi.' },
+      { type: 'mini_esercizio', headline: 'Prepara la visita', text: 'Prendi un foglio e scrivi tre domande per la visita dal dermatologo.' },
+    ];
+    const senza: ClienteStorie = {
+      name: 'Studio Prova', sanitario: true, kit: { servizi: [], persona_scrittura: 'noi' } as never,
+      profession: { label: 'Fisioterapista', settore: 'salute', clientePlurale: 'pazienti', resolved: resolveProfession({ nome_business: 'Studio Prova' } as never) },
+    };
+    expect(senza.profession!.resolved!.source).toBe('default');
+    expect(chiDelleStorie(senza).movimento).toBe(true);
+    const rifinite = (c: ClienteStorie, tema = '') => rifinisciStorie(storie as never, c, { tema }) as Array<{ text?: unknown }>;
+    expect(String(rifinite(senza)[0].text)).toMatch(cautela);
+    const servizi = ['Cardiologia', 'Dermatologia', 'Fisioterapia'];
+    const delCentro: ClienteStorie = {
+      name: 'Centro Medico Prova', sanitario: true, kit: { servizi, persona_scrittura: 'noi' } as never,
+      profession: { label: 'Poliambulatorio', settore: 'salute', clientePlurale: 'pazienti', resolved: resolveProfession({ ...CENTRO, servizi } as never) },
+    };
+    // Il centro: decide il tema del lotto e, senza tema, il testo della storia.
+    for (const tema of ['', 'Mal di schiena e cervicale', 'Nei e controlli della pelle']) {
+      const fatte = rifinite(delCentro, tema);
+      expect(String(fatte[0].text), tema).toMatch(cautela);
+      expect(String(fatte[1].text), tema).not.toMatch(cautela);
+    }
+    // La pagina passa il tema del lotto.
+    const pagina = sorgente('src/components/stories/StoriesApp.jsx');
+    expect(pagina.match(/rifinisciStorie\([^\n]*tema/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('7 · modi di dire e inizi di frase', () => {
+    const K = ['Cardiologia', 'Psicologia', 'Fisioterapia'];
+    expect(specialistaPerTema('Il cuore della prevenzione: muoversi ogni giorno', K)?.id).not.toBe('cardiologo');
+    expect(specialistaPerTema('La paura di muoversi dopo un intervento', K)?.id).not.toBe('psicologo');
+    expect(specialistaPerTema('Memoria muscolare: come torna la forza', [...K, 'Neurologia'])?.id).not.toBe('neurologo');
+    // I temi veri continuano a trovare lo specialista.
+    expect(specialistaPerTema('Prevenzione del cuore: i controlli dopo i 50 anni', K)?.id).toBe('cardiologo');
+    expect(specialistaPerTema('Il cuore dello sportivo: quando fare una visita', K)?.id).toBe('cardiologo');
+    expect(specialistaPerTema('Il cuore di chi corre', K)?.id).toBe('cardiologo');
+    expect(specialistaPerTema('Paura di volare: da dove parte', K)?.id).toBe('psicologo');
+    expect(specialistaPerTema('Ansia e attacchi di panico', K)?.id).toBe('psicologo');
+    // «Nel centro…» e «Al centro…» sono inizi da controllare, per un centro.
+    const kit = 'Centro Medico Prova';
+    expect(fattiSulloStudio('Nel centro usiamo solo macchinari certificati.', kit, chiCentro)).toHaveLength(1);
+    expect(fattiSulloStudio('Al centro abbiamo dodici specialisti.', kit, chiCentro)).toHaveLength(1);
+    expect(fattiSulloStudio('Al centro della schiena passa la colonna.', kit, chiCentro)).toEqual([]);
+    expect(fattiSulloStudio('Nel centro storico si cammina poco.', kit, chiCentro)).toEqual([]);
+  });
+
+  it('8 · con le sole ecografie nessun radiologo', () => {
+    expect(ids(['Ginecologia', 'Ecografie'], true)).toEqual(['ginecologo']);
+    expect(ids(['Ecografie'], true)).toEqual([]);
+    expect(ids(['Ecografia ginecologica e ostetrica'], true)).toEqual([]);
+    // Il radiologo entra coi suoi servizi.
+    expect(ids(['Radiologia'], true)).toEqual(['radiologo']);
+    expect(ids(['Diagnostica per immagini'], true)).toEqual(['radiologo']);
+    const opz = { tema: 'Ecografia in gravidanza: come prepararsi', servizi: ['Ginecologia', 'Ecografie'] };
+    expect(regolaDelCentro(centro, opz)).not.toMatch(/radiolog/iu);
+    expect(bloccoChiPubblica(centro, opz)).not.toMatch(/radiolog/iu);
+    expect(figureDentro('Centro Medico Prova', opz.servizi, chiCentro).map((f) => f.id)).not.toContain('radiologo');
+  });
+});
+
 describe('regole tecniche', () => {
   it('nessun lookbehind nel modulo nuovo', () => {
     const src = readFileSync(resolve(__dirname, '../specialisti.ts'), 'utf8');
     expect(src).not.toMatch(/\(\?<[=!]/);
+    // Nemmeno nei pezzi nuovi del semaforo (i centri e la palestra).
+    const sem = readFileSync(resolve(__dirname, '../semaforo.ts'), 'utf8');
+    const nuovi = sem.slice(sem.indexOf('const INIZIO_CENTRO'), sem.indexOf('function inizioDi'));
+    expect(nuovi.length).toBeGreaterThan(50);
+    expect(nuovi).not.toMatch(/\(\?<[=!]/);
   });
 });

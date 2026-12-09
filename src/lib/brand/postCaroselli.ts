@@ -104,7 +104,9 @@ const PAROLE_VUOTE = new Set([
 
 // Revisione 15: i temi delle altre professioni. Si guardano DOPO quelli sopra,
 // così «Stress e cervicale» resta COLLO; servono dove prima vinceva la parola
-// più lunga («Paura del parto al terzo trimestre» dava TRIMESTRE).
+// più lunga («Paura del parto al terzo trimestre» dava TRIMESTRE). Valgono solo
+// per chi non è fisioterapista (`altriTemi`): per lui la parola resta quella di
+// sempre («Lo stress da lavoro e i muscoli tesi» dà MUSCOLI, non STRESS).
 const TEMI_ALTRI: Array<[RegExp, string]> = [
   [/^(?:dent[ei]|dental\p{L}*|carie)$/u, 'DENTI'],
   [/^(?:gengiv\p{L}*)$/u, 'GENGIVE'],
@@ -163,7 +165,12 @@ function temaAltroDi(parola: string): string | null {
  * Il primo testo comanda: il tema chiesto dallo studio vince sul titolo.
  */
 export function parolaChiave(...testi: Array<string | null | undefined>): string {
-  for (const cerca of [temaDi, temaAltroDi]) {
+  return parolaChiaveDi(false, ...testi);
+}
+
+/** Come parolaChiave; con `altriTemi` valgono anche i temi delle altre professioni. */
+export function parolaChiaveDi(altriTemi: boolean, ...testi: Array<string | null | undefined>): string {
+  for (const cerca of altriTemi ? [temaDi, temaAltroDi] : [temaDi]) {
     for (const t of testi) {
       for (const w of paroleDi(String(t || ''))) {
         const tema = cerca(w);
@@ -195,7 +202,7 @@ const PAROLE_PROMOZIONE = /^(?:offert\p{L}*|scont\p{L}*|gratis|gratuit\p{L}*|oma
  * ha fra le cose da non dire (con «postura» vietata, niente «Commenta
  * POSTURA»). Se resta solo una parola vietata, «INFO».
  */
-export function parolaChiaveSicura(testi: Array<string | null | undefined>, vietate: unknown = []): string {
+export function parolaChiaveSicura(testi: Array<string | null | undefined>, vietate: unknown = [], altriTemi = false): string {
   const frasiVietate = (Array.isArray(vietate) ? vietate : [])
     .map((v) => paroleDi(String(v ?? '')).join(' '))
     .filter(Boolean);
@@ -204,17 +211,22 @@ export function parolaChiaveSicura(testi: Array<string | null | undefined>, viet
     for (const f of frasiVietate) s = s.split(` ${f} `).join(' ');
     return s.split(' ').filter((w) => w && !PAROLE_PROMOZIONE.test(w)).join(' ');
   };
-  const parola = parolaChiave(...testi.map(pulisci));
+  const parola = parolaChiaveDi(altriTemi, ...testi.map(pulisci));
   return frasiVietate.includes(senzaAccenti(parola)) ? 'INFO' : parola;
 }
 
 /** La parola della CTA c'entra col tema? «SPALLA» su un carosello sul collo no. */
 export function parolaSulTema(parola: string, ...testi: Array<string | null | undefined>): boolean {
+  return parolaSulTemaDi(false, parola, ...testi);
+}
+
+/** Come parolaSulTema; con `altriTemi` valgono anche i temi delle altre professioni. */
+export function parolaSulTemaDi(altriTemi: boolean, parola: string, ...testi: Array<string | null | undefined>): boolean {
   const p = senzaAccenti(parola);
   if (!p) return false;
   for (const t of testi) {
     for (const w of paroleDi(String(t || ''))) {
-      if (w === p || temaDi(w) === p.toLocaleUpperCase('it') || temaAltroDi(w) === p.toLocaleUpperCase('it') || (p.length >= 5 && w.startsWith(p.slice(0, 5)))) return true;
+      if (w === p || temaDi(w) === p.toLocaleUpperCase('it') || (altriTemi && temaAltroDi(w) === p.toLocaleUpperCase('it')) || (p.length >= 5 && w.startsWith(p.slice(0, 5)))) return true;
     }
   }
   return false;
@@ -894,18 +906,18 @@ export function ultimaSlideConFraseMedico<T extends CopiaConCta>(c: T, testoInte
  * se no si prende dal titolo e dalla copertina. Se lì non c'è una parola
  * buona, resta quella di prima.
  */
-export function parolaCoerente(parola: string, c: CopiaConCta & { titolo_carosello?: unknown }, vietate: unknown = []): string {
+export function parolaCoerente(parola: string, c: CopiaConCta & { titolo_carosello?: unknown }, vietate: unknown = [], altriTemi = false): string {
   const s0 = Array.isArray(c.slides) && c.slides[0] ? c.slides[0] : {};
   const titolo = typeof c.titolo_carosello === 'string' ? c.titolo_carosello : '';
   const copertina = [s0.hook, s0.titolo, s0.sottotitolo].map((x) => (typeof x === 'string' ? x : '')).join(' ');
   if (!titolo.trim() && !copertina.trim()) return parola;
-  if (parola && parola !== 'INFO' && parolaSulTema(parola, titolo, copertina)) return parola;
+  if (parola && parola !== 'INFO' && parolaSulTemaDi(altriTemi, parola, titolo, copertina)) return parola;
   // Prova dell'08/12 sera: «Commenta SCHIENA» diventava «Commenta MASSAGGIO»
   // su caroselli sul mal di schiena, perché titolo e copertina nominavano il
   // massaggio. Se il contenuto nomina la parola almeno due volte, è in tema.
   if (parola && parola !== 'INFO' && volteNelContenuto(parola, c) >= 2) return parola;
-  const nuova = parolaChiaveSicura([titolo, copertina], vietate);
-  return nuova !== 'INFO' && parolaSulTema(nuova, titolo, copertina) ? nuova : parola;
+  const nuova = parolaChiaveSicura([titolo, copertina], vietate, altriTemi);
+  return nuova !== 'INFO' && parolaSulTemaDi(altriTemi, nuova, titolo, copertina) ? nuova : parola;
 }
 
 /** Quante volte slide e didascalia nominano la parola (gli inviti esclusi). */

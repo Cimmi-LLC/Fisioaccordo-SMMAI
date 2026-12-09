@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
-import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
+import { resolveProfession, soloDalBrand, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import { regolaAltraProfessione, regolaCampoDelloStudio, regolaData, regolaSemaforo } from "../_shared/brand/semaforo.ts";
@@ -74,7 +74,8 @@ serve(async (req) => {
     // per un centro lo specialista che parla sul tema cercato.
     const tema = typeof niche === "string" ? niche : "";
     const serviziDelKit = (brand as Grezzo | null)?.servizi;
-    const chi = profiloDelTema(prof, { tema, servizi: serviziDelKit }).chi;
+    // Chi pubblica, per il semaforo e gli avvisi, lo decide solo il Brand Kit.
+    const chi = profiloDelTema(soloDalBrand(prof), { tema, servizi: serviziDelKit }).chi;
     const movimento = delMovimento(prof, { tema, servizi: serviziDelKit });
     const luogo = prof.profile.luogo;
     const unLuogo = luogo === "centro" ? "un centro medico" : luogo === "palestra" ? "una palestra" : "uno studio";

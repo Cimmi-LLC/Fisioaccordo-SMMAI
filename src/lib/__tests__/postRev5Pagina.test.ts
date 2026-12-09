@@ -197,7 +197,8 @@ describe('tono: l\'esempio del Kit non finisce nei post (revisione v5)', () => {
   it('generate-content usa regolaTono (esempi a rotazione) e controlla l\'esempio copiato', () => {
     const f = sorgente('supabase/functions/generate-content/index.ts');
     expect(f).toMatch(/\$\{regolaTono\(brand\.tono_voce, undefined, E\)\}/);
-    expect(f).toMatch(/esempioToCopiato\(t\)/);
+    // Dalla revisione 15 il controllo sa chi pubblica (per il fisioterapista non cambia).
+    expect(f).toMatch(/esempioToCopiato\(t, chi\)/);
     expect(f).not.toMatch(/esempioTono\(/);
     expect(f).not.toMatch(/Ti svegli già con il collo rigido/);
   });

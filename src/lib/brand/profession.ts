@@ -2089,6 +2089,9 @@ export function detectProfession(
 ): ProfessionDetection | null {
   const s: ProfessionSignals = typeof signals === 'string' ? { topic: signals } : signals || {};
   const scores: Record<string, number> = {};
+  // Quanto di ogni punteggio viene dal resto del Kit, tolti nome e sito (serve
+  // al nome da centro).
+  const dalResto: Record<string, number> = {};
 
   for (const field of FIELD_WEIGHTS) {
     const text = signalText(s[field.key]).toLowerCase();
@@ -2097,7 +2100,11 @@ export function detectProfession(
       if (p.id === 'altro') continue;
       for (const k of p.keywords) {
         const hits = countMatches(new RegExp(k.re, 'i'), text);
-        if (hits > 0) scores[p.id] = (scores[p.id] || 0) + k.peso * field.peso * Math.min(hits, 3);
+        if (hits > 0) {
+          const punti = k.peso * field.peso * Math.min(hits, 3);
+          scores[p.id] = (scores[p.id] || 0) + punti;
+          if (field.key !== 'nome_business' && field.key !== 'website_url') dalResto[p.id] = (dalResto[p.id] || 0) + punti;
+        }
       }
     }
   }
@@ -2110,7 +2117,22 @@ export function detectProfession(
   const dichiarato = [s.nome_business, s.website_url].map(signalText).join(' ').replace(/[-_.]+/g, ' ');
   if (CENTRO_DICHIARATO.test(dichiarato)) {
     const altri = ranked.filter((r) => r.id !== 'poliambulatorio');
-    return { id: 'poliambulatorio', score: Math.max(scores.poliambulatorio || 0, minScore), runnerUp: altri[0]?.score || 0, confidence: 'alta' };
+    // Il nome da centro vince, salvo quando il resto del Kit (servizi,
+    // categorie, descrizione) dice chiaramente UNA professione che non e il
+    // medico: un «Centro Medico Fisioterapico» con fisioterapia, tecar e
+    // riabilitazione fra i servizi e uno studio di fisioterapia (revisione
+    // della PR #54). Tante specialita mediche, o servizi di professioni
+    // diverse, restano un centro.
+    const sua = altri[0];
+    const suoi = sua ? dalResto[sua.id] || 0 : 0;
+    const altrui = Object.keys(dalResto).reduce((n, id) => (sua && id !== sua.id && id !== 'poliambulatorio' ? n + dalResto[id] : n), 0);
+    const chiara = !!sua && sua.id !== 'medico' && suoi > 0 && suoi >= 2 * altrui
+      && sua.score > (scores.poliambulatorio || 0) && sua.score >= 2 * altri.slice(1).reduce((n, r) => n + r.score, 0);
+    const secondo = sua ? ranked.find((r) => r.id !== sua.id)?.score || 0 : 0;
+    if (!chiara || sua.score < minScore || sua.score - secondo < 1.5) {
+      return { id: 'poliambulatorio', score: Math.max(scores.poliambulatorio || 0, minScore), runnerUp: altri[0]?.score || 0, confidence: 'alta' };
+    }
+    // Altrimenti decide il punteggio, come per ogni altro brand.
   }
 
   const best = ranked[0];
@@ -2280,9 +2302,25 @@ export type ChiPubblica = {
   senzaGenere?: [string, string];
   /** Chi pubblica e un medico o un centro con medici: le cause mediche le valuta lui. */
   medico?: boolean;
+  /**
+   * La professione e scelta o letta dal Brand Kit (false: nessun indizio, vale
+   * il fisioterapista di sempre ma con parole neutre).
+   */
+  indicata?: boolean;
 };
 
 const CON_MEDICI: ProfessionId[] = ['medico', 'medico_estetico', 'dentista', 'poliambulatorio'];
+
+/**
+ * La professione decisa solo dal Brand Kit. Quando e stata intuita dal solo
+ * tema di un contenuto vale quella senza indizi: il tema puo dare il lessico
+ * al testo, ma non decide chi pubblica nel semaforo e nelle finestre prima di
+ * generare («Piano alimentare e dieta» chiesto da uno studio senza indizi non
+ * lo fa diventare un nutrizionista; revisione della PR #54).
+ */
+export function soloDalBrand(resolved: ResolvedProfession): ResolvedProfession {
+  return resolved.detectedFrom === 'topic' ? resolveProfession(null) : resolved;
+}
 
 /** Chi pubblica in forma di testo, dal profilo risolto. */
 export function chiPubblica(resolved: ResolvedProfession | null | undefined): ChiPubblica {
@@ -2297,6 +2335,7 @@ export function chiPubblica(resolved: ResolvedProfession | null | undefined): Ch
     aggiunta: e.aggiunta,
     senzaGenere: e.senzaGenere,
     medico: CON_MEDICI.indexOf(resolved.id) !== -1,
+    indicata: resolved.source !== 'default',
   };
 }
 

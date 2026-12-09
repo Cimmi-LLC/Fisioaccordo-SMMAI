@@ -5,7 +5,7 @@ import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
-import { delLuogo, nelMioLuogo, resolveProfession, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { delLuogo, nelMioLuogo, resolveProfession, soloDalBrand, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, type ProfiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
@@ -238,14 +238,18 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     }
 
     const sanitario = prof.id !== "altro";
-    const chi = pt.chi;
+    // Chi pubblica, per il semaforo e le finestre, lo decide solo il Brand Kit.
+    const chi = profiloDelTema(soloDalBrand(prof), { tema: topic, servizi: serviziKit }).chi;
     const E = pt.esempi;
     const movimento = delMovimento(prof, { tema: topic, servizi: serviziKit });
     const luogo = prof.profile.luogo;
     const inLuogo = luogo === "centro" ? "nel centro" : luogo === "palestra" ? "in palestra" : "in studio";
     const ilLuogo = luogo === "palestra" ? "la palestra" : luogo === "centro" ? "il centro" : "lo studio";
     const delTuoLuogo = luogo === "palestra" ? "della tua palestra" : `del tuo ${luogo}`;
-    const campoMio = chi.campo || "movimento, postura, abitudini";
+    // Per il fisioterapista (scelto o letto dal Kit) le frasi restano quelle di
+    // sempre, parola per parola (revisione della PR #54).
+    const fisioDiSempre = chi.professione === "fisioterapista" && chi.indicata !== false;
+    const campoMio = fisioDiSempre ? "movimento, postura, abitudini" : (chi.campo || "movimento, postura, abitudini");
     const tipi = tipiGancio(E, isPlural);
     const gancio = (angolo && tipi.find((t) => t.id === angolo.tipo_gancio)) || gancioPerVariante(variante, tipi);
     if (!testoKit) testoKit = [prof.label, prof.profile.settore].join("\n");
@@ -392,7 +396,7 @@ STRUTTURA (5 sezioni, in quest'ordine):
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}), con un'immagine che resta in testa ed è corretta (es. «${E.immagine}»). È il meccanismo che convince.
 4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}
-5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} ${E.parolaCta} nei commenti e ti ${isPlural ? "diciamo" : "dico"} cosa guardare»). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro), e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
+5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} ${E.parolaCta} nei commenti e ti ${isPlural ? "diciamo" : "dico"} cosa guardare»). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), ${fisioDiSempre ? "mai DIETA, FARMACI o simili" : "mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro)"}, e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
 

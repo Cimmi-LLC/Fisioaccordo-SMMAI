@@ -36,6 +36,18 @@ const nelLuogoDi = (chi: Chi) => (luogoDi(chi) === 'palestra' ? 'nella palestra'
 const inLuogo = (chi: Chi) => (luogoDi(chi) === 'centro' ? 'nel centro' : `in ${luogoDi(chi)}`);
 const DISCIPLINA_STORICA = 'la fisioterapia';
 const CAUSA_STORICA = 'il collo (o la zona che tratti) può essere una delle cause';
+/**
+ * Chi pubblica, per i testi. Per il fisioterapista (scelto o letto dal Kit)
+ * vale `null`: i messaggi e le regole restano quelli di sempre, parola per
+ * parola (revisione della PR #54: «Per i fisioterapisti secondo me ci siamo»).
+ * Resta `chi` quando la professione non è indicata: lì i testi sono neutri.
+ */
+function diChi(chi: Chi): Chi {
+  if (!chi || !chi.professione) return null;
+  return chi.professione === 'fisioterapista' && chi.indicata !== false ? null : chi;
+}
+/** Chi pubblica fa un altro mestiere: solo per lui valgono i controlli in più della revisione 15. */
+const altroMestiere = (chi: Chi): boolean => !!chi?.professione && chi.professione !== 'fisioterapista';
 
 export type TipoVoce = 'promessa' | 'promozione' | 'recensione' | 'consiglio' | 'cautela' | 'fatto' | 'data' | 'brand' | 'gia_detto' | 'foto' | 'formula' | 'farmaci' | 'caso' | 'allarme' | 'fuori_regole' | 'forma';
 
@@ -445,16 +457,21 @@ const FARMACI_PRESIDI = new RegExp([
   String.raw`\b${NOMI_FARMACI}`, NOMI_FARMACI_AMBIGUI,
 ].join('|'), 'iu');
 const RIMANDO_MEDICO = /\bindicazion\p{L}*\s+del\s+(?:tuo\s+)?medic|\bte\s+l'(?:ha|hanno)\s+(?:indicat|prescritt|consigliat)\p{L}*|\bsegui\s+(?:le\s+indicazioni|quello\s+che\s+ti\s+ha\s+detto)\b|\bparlane\s+(?:con|col)\s+(?:il\s+)?(?:tuo\s+)?medic|\bchiedi\s+(?:al|al\s+tuo)\s+medic|\bdecide\s+il\s+(?:tuo\s+)?medic/iu;
-// Revisione 15: il confronto vale per ogni professione («farmaci o dieta?»,
-// «psicoterapia o farmaci?»), non solo per la fisioterapia.
-const ALTRA_CURA = String.raw`(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento|diet[ae]|alimentazion\p{L}*|psicoterap\p{L}*|allenament\p{L}*|osteopat\p{L}*|chiropratic\p{L}*)`;
-const CONFRONTO_FARMACO = new RegExp(
-  String.raw`\b${FARMACO_TERMINI}\s+o\s+(?:\p{L}+\s+){0,2}${ALTRA_CURA}`
-  + String.raw`|\b${ALTRA_CURA}\s+o\s+(?:\p{L}+\s+){0,1}${FARMACO_TERMINI}`
+const CURA_STORICA = String.raw`(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento)`;
+// Revisione 15: per gli altri mestieri il confronto vale anche con la loro
+// disciplina («farmaci o dieta?», «psicoterapia o farmaci?»). Per il
+// fisioterapista resta quello di sempre: «Antidolorifici o dieta?» non mette a
+// confronto farmaco e fisioterapia.
+const CURA_DI_ALTRI = String.raw`(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento|diet[ae]|alimentazion\p{L}*|psicoterap\p{L}*|allenament\p{L}*|osteopat\p{L}*|chiropratic\p{L}*)`;
+const confrontoFarmaco = (cura: string) => new RegExp(
+  String.raw`\b${FARMACO_TERMINI}\s+o\s+(?:\p{L}+\s+){0,2}${cura}`
+  + String.raw`|\b${cura}\s+o\s+(?:\p{L}+\s+){0,1}${FARMACO_TERMINI}`
   + String.raw`|\b(?:invece|anziché|al\s+posto)\s+(?:di|del|dei|della|delle)\s+(?:\p{L}+\s+){0,1}${FARMACO_TERMINI}`
   + String.raw`|\b(?:pillol\p{L}*|farmac\p{L}*|antidolorific\p{L}*)\s+per\s+non\s+sentire|\b(?:lo|la|li|il\s+dolore)\s+nascond\p{L}*|\bnascond\p{L}*\s+il\s+(?:dolore|problema|sintomo)|\b(?:copr|mascher)\p{L}*\s+(?:solo\s+)?il\s+(?:dolore|problema|sintomo)`,
   'iu',
 );
+const CONFRONTO_FARMACO = confrontoFarmaco(CURA_STORICA);
+const CONFRONTO_FARMACO_DI_ALTRI = confrontoFarmaco(CURA_DI_ALTRI);
 
 /** Le parole esatte con cui il testo tocca farmaci o presidi, senza lo spazio davanti. */
 function paroleFarmaco(t: string): string {
@@ -465,13 +482,15 @@ function paroleFarmaco(t: string): string {
  * Testi che parlano di farmaci o presidi: serve il rimando al medico e niente
  * confronto fra farmaco e fisioterapia. La frase fissa si aggiunge con un clic.
  */
-export function farmaciSenzaMedico(testo: string, chi?: Chi): Voce[] {
+export function farmaciSenzaMedico(testo: string, chiDato?: Chi): Voce[] {
+  const chi = diChi(chiDato);
   const t = String(testo || '');
   const voci: Voce[] = [];
   const d = chi?.disciplina || DISCIPLINA_STORICA;
   const storica = d === DISCIPLINA_STORICA;
+  const confronto = altroMestiere(chi) ? CONFRONTO_FARMACO_DI_ALTRI : CONFRONTO_FARMACO;
   for (const f of frasiDi(t)) {
-    const m = f.match(CONFRONTO_FARMACO);
+    const m = f.match(confronto);
     if (m) {
       voci.push({
         tipo: 'farmaci',
@@ -625,7 +644,8 @@ const CAUSE_ESCLUSE = new RegExp(
  * «l'orecchio non c'entra», «non serve il medico». «Non è solo l'orecchio»
  * passa: allarga le cause, non ne esclude.
  */
-export function causeEscluse(testo: string, chi?: Chi): Voce[] {
+export function causeEscluse(testo: string, chiDato?: Chi): Voce[] {
+  const chi = diChi(chiDato);
   const t = String(testo || '');
   // Chi è medico (o un centro con medici) le cause mediche le valuta in visita.
   const proposta = chi?.medico
@@ -838,7 +858,16 @@ const DATI_CHIESTI: [RegExp, RegExp, string][] = [
 // scritti nel testo si confrontano coi Fatti dello studio. La richiesta non
 // conta: «dove si parcheggia» chiesto dal terapista non dice dov'è il parcheggio.
 
-const INIZIO_STUDIO = /^\s*[«"“(]?\s*(?:e\s+|ma\s+|così\s+|poi\s+)?(?:in\s+studio|qui\s+in\s+studio|nel\s+(?:nostro|mio)\s+(?:studio|centro|ambulatorio|poliambulatorio)|nella\s+(?:nostra|mia)\s+palestra|qui\s+(?:nel|al)\s+centro|in\s+ambulatorio|da\s+noi|da\s+me)(?![\p{L}])[\s,:]*/iu;
+const LUOGO_STUDIO = String.raw`in\s+studio|qui\s+in\s+studio|nel\s+(?:nostro|mio)\s+(?:studio|centro|ambulatorio)|in\s+ambulatorio|da\s+noi|da\s+me`;
+const inizioLuogo = (luoghi: string) => new RegExp(String.raw`^\s*[«"“(]?\s*(?:e\s+|ma\s+|così\s+|poi\s+)?(?:${luoghi})(?![\p{L}])[\s,:]*`, 'iu');
+const INIZIO_STUDIO = inizioLuogo(LUOGO_STUDIO);
+// Revisione 15: il centro dice anche «Nel centro…», «Al centro…», «Nel nostro
+// poliambulatorio…»; la palestra «Nella nostra palestra…». «Al centro della
+// schiena» e «Nel centro storico» non sono il centro di chi pubblica. Per lo
+// studio resta l'inizio di sempre.
+const INIZIO_CENTRO = inizioLuogo(String.raw`${LUOGO_STUDIO}|nel\s+(?:nostro|mio)\s+poliambulatorio|(?:qui\s+)?(?:nel|al)\s+(?:centro|poliambulatorio)(?!\s+(?:d(?:i|el|ello|ella|ei|egli|elle)\s|dell['’]|storic|citt|commercial|esatt|sportiv))`);
+const INIZIO_PALESTRA = inizioLuogo(String.raw`${LUOGO_STUDIO}|nella\s+(?:nostra|mia)\s+palestra|qui\s+in\s+palestra`);
+const inizioDi = (chi: Chi): RegExp => (luogoDi(chi) === 'centro' ? INIZIO_CENTRO : luogoDi(chi) === 'palestra' ? INIZIO_PALESTRA : INIZIO_STUDIO);
 // Parole che ogni frase sullo studio può avere senza dire un fatto («In studio
 // ne parliamo con calma», «In studio usiamo la tecar» col Kit che ha la tecar).
 const GENERICHE_STUDIO = new Set(['parli', 'parla', 'parlo', 'veder', 'vedia', 'vedo', 'capia', 'capir', 'capis', 'spieg', 'ascol', 'insie', 'calma', 'guard', 'valut', 'parti', 'parte', 'inizi', 'ognun', 'perso', 'tuoi', 'sempr', 'solo', 'anche', 'molto', 'tutto', 'tutti', 'cosa', 'come', 'dove', 'quand', 'perch', 'senza', 'dopo', 'dolor', 'fasti', 'probl', 'situa', 'caso', 'casi', 'corpo', 'muovi', 'muove', 'movim', 'visit', 'perco', 'tratt', 'esame', 'stori', 'momen', 'tempo', 'doman', 'rispo', 'propo', 'lavor', 'facci', 'fare', 'senti', 'prova', 'chied', 'racco', 'spazi', 'usiam', 'usare', 'utili', 'abbia', 'offri', 'segui', 'siamo', 'lavor', 'pazie', 'trovi', 'trova', 'aspet', 'accog', 'dedic', 'nostr', 'vostr', 'quest', 'quell', 'altro', 'altri', 'possi', 'puoi', 'vuoi', 'serve', 'servo', 'bisog', 'scopr', 'impar', 'aiuti', 'aiuta', 'aiuto', 'venir', 'vieni']);
@@ -863,12 +892,14 @@ function paroleEDiNumeri(s: string): string[] {
 const SCOPO_IN_CODA = /[,;:]?\s+(?:proprio\s+)?(?:per|perché|perche|affinché|così\s+da|in\s+modo\s+da)\s+[^.!?]*[.!?]*\s*$/iu;
 
 /** Le frasi che raccontano lo studio («In studio…») con fatti che nel Brand Kit non ci sono. */
-export function fattiSulloStudio(testo: string, kit: string, chi?: Chi): Voce[] {
+export function fattiSulloStudio(testo: string, kit: string, chiDato?: Chi): Voce[] {
+  const chi = diChi(chiDato);
+  const inizio = inizioDi(chi);
   const K = new Set(String(kit || '').split('\n').flatMap((r) => paroleEDiNumeri(r)));
   const voci: Voce[] = [];
   for (const f of frasiDi(String(testo || ''))) {
-    if (!INIZIO_STUDIO.test(f)) continue;
-    const corpo = f.replace(INIZIO_STUDIO, '').replace(SCOPO_IN_CODA, '');
+    if (!inizio.test(f)) continue;
+    const corpo = f.replace(inizio, '').replace(SCOPO_IN_CODA, '');
     const w = [...new Set(paroleEDiNumeri(corpo).filter((r) => !GENERICHE_STUDIO.has(r)))];
     // Un numero in lettere che il Kit non ha («dura novanta minuti» col Kit
     // che dice 50) è un fatto inventato anche se le altre parole ci sono.
@@ -1407,7 +1438,8 @@ ${righe.map((r) => `- ${r}`).join('\n')}
  * profili sanitari. Con `chi` nominano la disciplina, il luogo e la causa di
  * chi pubblica (revisione 15); senza, sono quelle di sempre.
  */
-export function regolaSemaforo(chi?: Chi): string {
+export function regolaSemaforo(chiDato?: Chi): string {
+  const chi = diChi(chiDato);
   const d = senzaArticolo(chi?.disciplina || DISCIPLINA_STORICA);
   const cause = chi?.medico
     ? "di' che le cause possono essere più di una e che si capiscono in visita, non da un post."
@@ -1545,18 +1577,26 @@ export function esempioTono(tono: unknown, prof?: EsempiDiTono | null): { regole
  * tasti per correggerla sparivano).
  */
 const PAROLE_COPIA = 6;
-// Le frasi d'esempio dei toni: quelle di sempre e quelle di ogni professione
-// (revisione 15), ognuna con le sue parole già pronte.
-let ESEMPI_DI_TONO: { e: string; p: string[] }[] | null = null;
-function esempiDiTono(): { e: string; p: string[] }[] {
-  if (ESEMPI_DI_TONO) return ESEMPI_DI_TONO;
-  const tutti = new Set<string>();
-  for (const { esempi } of Object.values(ESEMPI_TONO)) for (const e of esempi) tutti.add(e);
-  for (const prof of PROFESSIONS) for (const lista of Object.values(prof.esempi.tono)) for (const e of lista) tutti.add(e);
-  ESEMPI_DI_TONO = [...tutti].map((e) => ({ e, p: compattaParole(e) }));
-  return ESEMPI_DI_TONO;
+// Le frasi d'esempio dei toni, ognuna con le sue parole già pronte: quelle di
+// sempre e, quando chi pubblica fa un altro mestiere, anche quelle delle
+// professioni (revisione 15). Per il fisioterapista restano quelle di sempre.
+let ESEMPI_DI_SEMPRE: { e: string; p: string[] }[] | null = null;
+let ESEMPI_DI_TUTTI: { e: string; p: string[] }[] | null = null;
+function esempiDiTono(tutti: boolean): { e: string; p: string[] }[] {
+  if (!ESEMPI_DI_SEMPRE) {
+    const s = new Set<string>();
+    for (const { esempi } of Object.values(ESEMPI_TONO)) for (const e of esempi) s.add(e);
+    ESEMPI_DI_SEMPRE = [...s].map((e) => ({ e, p: compattaParole(e) }));
+  }
+  if (!tutti) return ESEMPI_DI_SEMPRE;
+  if (!ESEMPI_DI_TUTTI) {
+    const s = new Set<string>(ESEMPI_DI_SEMPRE.map((x) => x.e));
+    for (const prof of PROFESSIONS) for (const lista of Object.values(prof.esempi.tono)) for (const e of lista) s.add(e);
+    ESEMPI_DI_TUTTI = [...s].map((e) => ({ e, p: compattaParole(e) }));
+  }
+  return ESEMPI_DI_TUTTI;
 }
-export function esempioToCopiato(testo: string): Voce[] {
+export function esempioToCopiato(testo: string, chi?: Chi): Voce[] {
   const frasi = frasiDi(String(testo || ''));
   const parole: { w: string; f: number }[] = [];
   frasi.forEach((f, i) => { for (const w of compattaParole(f)) parole.push({ w, f: i }); });
@@ -1569,7 +1609,7 @@ export function esempioToCopiato(testo: string): Voce[] {
   }
   const voci: Voce[] = [];
   const viste = new Set<number>();
-  for (const { e, p } of esempiDiTono()) {
+  for (const { e, p } of esempiDiTono(!!diChi(chi))) {
     let inizio = -1;
     for (let i = 0; i + PAROLE_COPIA <= p.length && inizio < 0; i += 1) {
       const j = dove.get(p.slice(i, i + PAROLE_COPIA).join(' '));
@@ -1689,7 +1729,8 @@ export function esteticaPropria(chi?: Chi, servizi?: unknown): boolean {
 }
 
 /** Le frasi su temi che le regole del semaforo non coprono (medicina estetica). */
-export function temaFuoriRegole(testo: string, chi?: Chi, servizi?: unknown): Voce[] {
+export function temaFuoriRegole(testo: string, chiDato?: Chi, servizi?: unknown): Voce[] {
+  const chi = diChi(chiDato);
   const trovate = trova(String(testo || ''), FUORI_REGOLE);
   if (trovate.length === 0) return [];
   const { frase, parole } = trovate[0];
@@ -1763,7 +1804,7 @@ export function semaforo(testo: string, opz: OpzioniSemaforo): RigaSemaforo[] {
 
   const cautele: Voce[] = opz.sanitario ? vociCautele(t, opz.chi) : [];
   const allarme: Voce[] = opz.sanitario ? linguaggioCheAllarma(t) : [];
-  const gia: Voce[] = [...(opz.nuovo && opz.ultimi?.length ? giaDetto(opz.nuovo, opz.ultimi) : []), ...esempioToCopiato(t)];
+  const gia: Voce[] = [...(opz.nuovo && opz.ultimi?.length ? giaDetto(opz.nuovo, opz.ultimi) : []), ...esempioToCopiato(t, opz.chi)];
   // Rev8: le contraddizioni con gli ultimi contenuti, in ogni formato.
   if (opz.ultimi?.length) {
     for (const v of [...causeOpposte(t, opz.ultimi), ...smentisceUltimi(t, opz.ultimi)]) {
@@ -1893,8 +1934,11 @@ const ALTRE_PROFESSIONI: { id: string; campo: string; tema: RegExp; proprio: Reg
     tema: new RegExp(String.raw`\bfarmac\p{L}*|\bantidolorific\p{L}*|\bantinfiammator\p{L}*|\bpillol\p{L}*|\bcortison\p{L}*|\bmiorilassant\p{L}*|\bdosaggi\p{L}*|\b${NOMI_FARMACI}|${NOMI_FARMACI_AMBIGUI}`, 'iu'),
     // Revisione 15: un centro medico, un dentista e chi fa medicina estetica
     // i farmaci li prescrivono (prima a un poliambulatorio usciva «è il lavoro
-    // di un'altra professione sanitaria»).
-    proprio: /\bmedic[oa]\s+(?:di\s+base|chirurg\p{L}*|special\p{L}*|estetic\p{L}*)|\bfarmacist\p{L}*|\bfarmacia\b|\bfisiatr\p{L}*|\bortoped\p{L}*|\breumatolog\p{L}*|\bpoliambulator\p{L}*|\bcentr[oi]\s+medic\p{L}*|\bstudio\s+medic\p{L}*|\bmedicina\s+estetica\b|\bdentist\p{L}*|\bodontoiatr\p{L}*/iu,
+    // di un'altra professione sanitaria»): lo dice `di`, dalla professione di
+    // chi pubblica. Le parole del Kit restano quelle di sempre: «Centro medico
+    // fisioterapico» nel nome di uno studio di fisioterapia non fa dei farmaci
+    // il suo campo.
+    proprio: /\bmedic[oa]\s+(?:di\s+base|chirurg\p{L}*|special\p{L}*)|\bfarmacist\p{L}*|\bfarmacia\b|\bfisiatr\p{L}*|\bortoped\p{L}*|\breumatolog\p{L}*/iu,
   },
   {
     id: 'psicologia',
@@ -1943,7 +1987,8 @@ function senzaNegati(tema: string): string {
 }
 const DIMAGRIRE_ALLENANDOSI = /\ballen\p{L}*|\bi\s+pesi\b|\bcardio\b|\bpalestra\b|\beserciz\p{L}*|\bworkout\b|\bcors[ae]\b|\bcammin\p{L}*|\bforza\b|\bhiit\b|\bcircuit\p{L}*/iu;
 const PARLA_DI_CIBO = /\bdiet[ae]\b|\bmangi\p{L}*|\baliment\p{L}*|\bcalori\p{L}*|\bcib[oi]\b|\bpast[oi]\b|\bintegrator\p{L}*|\bdigiun\p{L}*|\bnutrizion\p{L}*/iu;
-const altraProfessione = (tema: string, kit: string, servizi?: unknown, chi?: Chi) => {
+const altraProfessione = (tema: string, kit: string, servizi?: unknown, chiDato?: Chi) => {
+  const chi = diChi(chiDato);
   const t = senzaNegati(tema);
   const s = serviziDelKit(kit, servizi);
   const id = chi?.professione;
@@ -2037,7 +2082,8 @@ const DEL_MOVIMENTO = ['fisioterapista', 'osteopata', 'chiropratico'];
 function figureDelloStudio(lista: string, chi: Chi): FiguraDelloStudio[] {
   const id = chi?.professione;
   const storiche = PROFESSIONISTI_DELLO_STUDIO.filter((p) => p.professione !== id && p.servizio.test(lista));
-  if (!id) return storiche;
+  // Per il fisioterapista restano le due figure di sempre.
+  if (!id || !altroMestiere(chi)) return storiche;
   const dentro = new Set(specialistiDelKit(lista, id === 'poliambulatorio').map((s) => s.id));
   const altre = ALTRE_FIGURE.filter((p) => dentro.has(p.id) && p.professione !== id && !(DEL_MOVIMENTO.includes(id) && DEL_MOVIMENTO.includes(p.professione)));
   return [...storiche, ...altre];
@@ -2057,17 +2103,21 @@ const DENTRO_LO_STUDIO = /\b(?:dello|del\s+nostro|nel\s+nostro|nostr[oaie]|in\s+
  * Il testo manda da un professionista «di fuori» quando lo studio lo ha:
  * voce della riga Fatti. Solo se il servizio è fra i servizi del Kit.
  */
-export function professionistaDiFuori(testo: string, kit: string, servizi?: unknown, chi?: Chi): Voce[] {
+export function professionistaDiFuori(testo: string, kit: string, servizi?: unknown, chiDato?: Chi): Voce[] {
+  const chi = diChi(chiDato);
   const lista = serviziDelKit(kit, servizi);
   if (!lista.trim()) return [];
   const voci: Voce[] = [];
   // Senza `chi` valgono le due figure di sempre, anche per chi è lui stesso
   // quel professionista: chi chiama lo sa e non chiede (generate-content).
   const figure = chi?.professione ? figureDelloStudio(lista, chi) : PROFESSIONISTI_DELLO_STUDIO.filter((p) => p.servizio.test(lista));
+  // Con tante figure una frase si segna una volta sola; con le due di sempre
+  // (e per il fisioterapista) resta com'era.
+  const unaVolta = !!chi?.professione;
   for (const p of figure) {
     for (const f of frasiDi(String(testo || ''))) {
       if (!p.fuori.test(f) || DENTRO_LO_STUDIO.test(f)) continue;
-      if (voci.some((v) => v.frase === f)) continue;
+      if (unaVolta && voci.some((v) => v.frase === f)) continue;
       voci.push({
         tipo: 'fatto',
         frase: f,
@@ -2080,7 +2130,8 @@ export function professionistaDiFuori(testo: string, kit: string, servizi?: unkn
 }
 
 /** Le figure che il semaforo considera «dentro» per questo Kit (per chi riscrive le frasi). */
-export function figureDentro(kit: string, servizi?: unknown, chi?: Chi): { id: string; chi: string }[] {
+export function figureDentro(kit: string, servizi?: unknown, chiDato?: Chi): { id: string; chi: string }[] {
+  const chi = diChi(chiDato);
   const lista = serviziDelKit(kit, servizi);
   if (!lista.trim()) return [];
   return figureDelloStudio(lista, chi).map((p) => ({ id: p.id, chi: p.chi }));
@@ -2097,8 +2148,9 @@ export function regolaCampoDelloStudio(tema: string, kit: string, servizi?: unkn
   void tema;
   // Solo l'id (com'era prima della revisione 15): le due figure di sempre.
   // Con `chi` intero: tutte le figure che il Kit ha fra i servizi.
-  const chi: Chi = typeof professione === 'string' ? null : professione;
-  const id = typeof professione === 'string' ? professione : chi?.professione;
+  // Per il fisioterapista resta la regola di sempre (conta solo l'id).
+  const chi: Chi = typeof professione === 'string' ? null : diChi(professione);
+  const id = typeof professione === 'string' ? professione : professione?.professione;
   // Per un centro lo dice la regola del centro (specialisti.ts, regolaDelCentro).
   if (id === 'poliambulatorio') return '';
   const figure = chi?.professione ? figureDelloStudio(lista, chi) : PROFESSIONISTI_DELLO_STUDIO.filter((p) => p.professione !== id && p.servizio.test(lista));
@@ -2141,7 +2193,8 @@ const GIUDIZIO_NEGATIVO = /\berror[ei]\b|\bsbagliat\p{L}*|\binutil\p{L}*|\bnon\s
  * meglio. Ma dopo due giorni il dolore torna» in uno studio con la
  * massoterapia). Voce della riga Fatti.
  */
-export function serviziInCattivaLuce(testo: string, kit: string, servizi?: unknown, chi?: Chi): Voce[] {
+export function serviziInCattivaLuce(testo: string, kit: string, servizi?: unknown, chiDato?: Chi): Voce[] {
+  const chi = diChi(chiDato);
   const lista = serviziDelKit(kit, servizi);
   if (!lista.trim()) return [];
   const frasi = frasiDi(String(testo || ''));
@@ -2167,7 +2220,8 @@ export function serviziInCattivaLuce(testo: string, kit: string, servizi?: unkno
 }
 
 /** Regola per i prompt quando il terapista ha confermato un tema di un'altra professione. */
-export function regolaAltraProfessione(tema: string, kit: string, servizi?: unknown, chi?: Chi): string {
+export function regolaAltraProfessione(tema: string, kit: string, servizi?: unknown, chiDato?: Chi): string {
+  const chi = diChi(chiDato);
   const t = String(tema || '');
   const p = altraProfessione(t, kit, servizi, chi);
   if (!p) return '';
@@ -2319,7 +2373,8 @@ function radiciTema(s: string): string[] {
  * del movimento, del sonno, del lavoro o delle abitudini, nessuna parola del
  * Kit (per radice), e una parola di un campo lontano. Nel dubbio, false.
  */
-export function temaFuoriMestiere(tema: string, kit: string, chi?: Chi, servizi?: unknown): boolean {
+export function temaFuoriMestiere(tema: string, kit: string, chiDato?: Chi, servizi?: unknown): boolean {
+  const chi = diChi(chiDato);
   const t = String(tema || '');
   if (!t.trim() || NEL_MESTIERE.test(t) || !CAMPI_LONTANI.test(t)) return false;
   // Revisione 15: quello che è lontano per un fisioterapista è il mestiere di

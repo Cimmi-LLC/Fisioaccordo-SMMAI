@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { delLuogo, resolveProfession, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { delLuogo, resolveProfession, soloDalBrand, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { FORMATI, REGOLA_CLAIM, formatoPerId, pubblicoDelBrand, regolaCoseDelBrand, senzaClaim, type Pubblico } from "../_shared/brand/metodoCopy.ts";
@@ -83,7 +83,8 @@ serve(async (req) => {
             // Chi scrive per sé non rimanda a sé stesso: lo sa il semaforo, da chi pubblica.
             if (pubblico === "B2C" && prof.id !== "altro") {
               const servizi = serviziKit;
-              const chi = profiloDelTema(prof, { tema: topic, servizi }).chi;
+              // Chi pubblica, per la finestra, lo decide solo il Brand Kit.
+              const chi = profiloDelTema(soloDalBrand(prof), { tema: topic, servizi }).chi;
               regoleStudio = [
                 regolaCampoDelloStudio(topic, prof.label, servizi, chi),
                 regolaServiziDelloStudio(servizi, { luogo: prof.profile.luogo, movimento: delMovimento(prof, { tema: topic, servizi }) }),

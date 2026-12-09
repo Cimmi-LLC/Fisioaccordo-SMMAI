@@ -256,7 +256,10 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
       });
     }
   }
-  const cauto = conCautelaStoria(storia, sanitario, L.movimento);
+  // In un centro, senza argomento del lotto o con un argomento d'altri, se chi
+  // parla lavora sul movimento lo dice la storia stessa (come in rifinisciStorie).
+  const movimento = L.movimento || (L.resolved?.id === 'poliambulatorio' && chiDelleStorie(cliente, testo).movimento);
+  const cauto = conCautelaStoria(storia, sanitario, movimento);
   const attuale = String(storia?.text || '').trim();
   if (cauto !== attuale && !righe.find((r) => r.id === 'cautele')?.voci.some((v) => (v.proposta || '').includes(FRASE_CAUTELA))) {
     const ultima = attuale.split('\n').map((x) => x.trim()).filter(Boolean).pop() || '';

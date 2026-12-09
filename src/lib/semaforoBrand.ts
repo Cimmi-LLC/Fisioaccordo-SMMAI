@@ -24,13 +24,19 @@ export function brandSanitario(brand: Partial<BrandProfile> | null | undefined):
  * disciplina ed esempi. Per un centro, col tema, sono quelli dello specialista
  * che parla su quel tema. Serve al semaforo, alle finestre prima di generare e
  * agli esempi mostrati nelle pagine.
+ *
+ * La professione la decide solo il Brand Kit, mai il tema: «Piano alimentare e
+ * dieta» chiesto da uno studio senza indizi non lo fa diventare un
+ * nutrizionista, altrimenti la finestra «è il lavoro di un'altra professione»
+ * non esce più (revisione della PR #54). Il tema serve solo a scegliere lo
+ * specialista di un centro.
  */
 export function chiDelBrand(
   brand: Partial<BrandProfile> | null | undefined,
   tema?: string | null,
 ): { chi: ChiPubblica; esempi: ProfessionEsempi } {
   const b = (brand || null) as Parameters<typeof resolveProfession>[0];
-  const pt = profiloDelTema(resolveProfession(b, tema || ''), { tema: tema || '', servizi: (brand as { servizi?: unknown } | null | undefined)?.servizi });
+  const pt = profiloDelTema(resolveProfession(b ? { ...b, topic: null } : b), { tema: tema || '', servizi: (brand as { servizi?: unknown } | null | undefined)?.servizi });
   return { chi: pt.chi, esempi: pt.esempi };
 }
 

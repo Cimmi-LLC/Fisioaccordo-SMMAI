@@ -4,7 +4,7 @@ import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { callGeminiWithRetry, type GeminiCallResult } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
-import { resolveProfession, professionKeywordExamples, delLuogo, nelMioLuogo, ilCliente } from "../_shared/brand/profession.ts";
+import { resolveProfession, professionKeywordExamples, delLuogo, nelMioLuogo, ilCliente, soloDalBrand } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, profiloPerImmagini } from "../_shared/brand/specialisti.ts";
 import {
   pubblicoDelBrand, formatoPerId, bloccoFormato, elencoFormati, regoleMetodo, SCHEMA_BRIEF,
@@ -283,7 +283,8 @@ serve(async (req) => {
     // per un centro sono quelli dello specialista che parla su questo tema.
     const serviziKit = Array.isArray(brandData?.servizi) ? brandData.servizi : [];
     const pt = profiloDelTema(prof, { tema, servizi: serviziKit });
-    const chi = pt.chi;
+    // Chi pubblica, per il semaforo e le finestre, lo decide solo il Brand Kit.
+    const chi = profiloDelTema(soloDalBrand(prof), { tema, servizi: serviziKit }).chi;
     const E = pt.esempi;
     const movimento = delMovimento(prof, { tema, servizi: serviziKit });
     const ilLuogo = P.luogo === "palestra" ? "la palestra" : P.luogo === "centro" ? "il centro" : "lo studio";
@@ -408,7 +409,10 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
     // Una sola CTA, decisa qui e uguale con 1 o 4 post (note revisione v4:
     // «Commenta SPALLA» su un carosello sul collo, preso dall'esempio del
     // prompt; con 1 post la CTA del Kit, con 4 la parola chiave).
-    const parola = parolaChiaveSicura([tema, topic], paroleEvitare);
+    // Per il fisioterapista (scelto o letto dal Kit) la parola della CTA e le
+    // frasi restano quelle di sempre (revisione della PR #54).
+    const fisioDiSempre = chi.professione === "fisioterapista" && chi.indicata !== false;
+    const parola = parolaChiaveSicura([tema, topic], paroleEvitare, !fisioDiSempre);
     let ctaFinale = ctaDecisa({ parola, persona, avviso, ctaKit: cta });
     const regolaCta = `=== CTA (già decisa: usala così) ===
 - Pulsante della slide finale: «${ctaFinale.bottone}».
@@ -456,7 +460,7 @@ Rispondi SOLO con JSON valido.`;
     const userPrompt = isSinglePost
       ? `Scrivi un post singolo Instagram su: "${topic.trim()}"${angoloRichiesto}
 
-Prima compila il brief, poi scrivi. Il post è UNA slide: ${avviso ? "il titolo dice l'avviso, il sottotitolo le date o cosa cambia, il testo come prenotare o contattarci" : "il titolo è l'hook, il testo dà la contrarian take con la prova e il payoff"}; la caption porta il resto del corpo e la CTA.
+Prima compila il brief, poi scrivi. Il post è UNA slide: ${avviso ? "il titolo dice l'avviso, il sottotitolo le date o cosa cambia, il testo come prenotare o contattare ${ilLuogo}" : "il titolo è l'hook, il testo dà la contrarian take con la prova e il payoff"}; la caption porta il resto del corpo e la CTA.
 
 Rispondi con questo JSON esatto:
 {
@@ -597,7 +601,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       // di riapertura inventata, «45 minuti» della prima visita usati per ogni
       // appuntamento). Tono: l'esempio del Kit copiato parola per parola.
       // Rev8: parcheggio, indirizzo e frasi «in studio…» col solo Kit.
-      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...datiNelTesto(t, fontiKit), ...fattiSulloStudio(t, fontiKit, chi), ...esempioToCopiato(t)]) {
+      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...datiNelTesto(t, fontiKit), ...fattiSulloStudio(t, fontiKit, chi), ...esempioToCopiato(t, chi)]) {
         out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
       }
       if (personaIo && !fornitore) {
@@ -686,7 +690,7 @@ Riscrivi il JSON completo, stessa struttura.`;
     // Revisione v7: la parola della CTA si ricontrolla sul contenuto finito
     // («Commenta DIETA» su post che parlavano di carico).
     if (!avviso) {
-      const parolaFinale = parolaCoerente(parola, parsed, paroleEvitare);
+      const parolaFinale = parolaCoerente(parola, parsed, paroleEvitare, !fisioDiSempre);
       if (parolaFinale !== parola) {
         ctaFinale = ctaDecisa({ parola: parolaFinale, persona, avviso, ctaKit: cta });
         correzioni.push(`CTA cambiata da «Commenta ${parola}» a «${ctaFinale.bottone}»: il contenuto finito parla d'altro.`);
