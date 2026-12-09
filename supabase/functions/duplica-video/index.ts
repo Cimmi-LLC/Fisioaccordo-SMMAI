@@ -334,6 +334,7 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     bloccoProfessione: regole,
     origine: { piattaforma: o.piattaforma === "inserzione" ? "inserzione Meta" : o.piattaforma, handle: o.handle, paese: o.paese, views: o.views },
     argomento,
+    luogo: pt.chi.luogo,
   });
   const chiedi = async (testo: string) => {
     const res = await callGeminiWithRetry({

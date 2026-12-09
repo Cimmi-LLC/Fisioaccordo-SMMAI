@@ -1041,7 +1041,35 @@ export function promptCopione(input: {
   origine: { piattaforma: string; handle: string; paese: string; views: number | null };
   /** Argomento scelto dall'utente: la struttura si applica a QUESTO tema. */
   argomento?: string | null;
+  /** Revisione 15: il luogo di chi pubblica («centro», «palestra»). Senza, «studio» come sempre. */
+  luogo?: string | null;
 }): string {
+  const testo = promptCopioneDelloStudio(input);
+  const i = testo.lastIndexOf('\nREGOLE\n');
+  return i < 0 ? testo : testo.slice(0, i) + regoleColLuogo(testo.slice(i), input.luogo);
+}
+
+/**
+ * Revisione 15: le regole del copione con le parole del luogo di chi pubblica.
+ * Un centro medico riceveva «Lo studio parla al plurale… nel nostro studio»
+ * accanto al blocco che gli dice di non scrivere mai «studio». Senza luogo, o
+ * con «studio», il testo non cambia. «Fatti dello studio» è il nome del campo
+ * del Brand Kit e resta com'è.
+ */
+export function regoleColLuogo(regole: string, luogo?: string | null): string {
+  if (luogo !== 'centro' && luogo !== 'palestra') return regole;
+  const palestra = luogo === 'palestra';
+  return regole
+    .replace(/Lo studio parla al plurale/g, palestra ? 'La palestra parla al plurale' : 'Il centro parla al plurale')
+    .replace(/«nel nostro studio(…?)»/g, palestra ? '«nella nostra palestra$1»' : '«nel nostro centro$1»')
+    .replace(/«nel mio studio»/g, palestra ? '«nella mia palestra»' : '«nel mio centro»')
+    .replace(/presentano lo studio o il professionista/g, palestra ? 'presentano la palestra o il professionista' : 'presentano il centro o i suoi specialisti')
+    .replace(/Lo studio compare solo nella CTA/g, palestra ? 'La palestra compare solo nella CTA' : 'Il centro compare solo nella CTA')
+    .replace(/che lo studio non ha/g, palestra ? 'che la palestra non ha' : 'che il centro non ha')
+    .replace(/Dello studio dici solo/g, palestra ? 'Della palestra dici solo' : 'Del centro dici solo');
+}
+
+function promptCopioneDelloStudio(input: Parameters<typeof promptCopione>[0]): string {
   const { analisi, tipo, brand, origine } = input;
   const argomento = (input.argomento || '').trim();
   const sulTema = argomento

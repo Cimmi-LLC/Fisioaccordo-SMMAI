@@ -19,6 +19,7 @@ import { regolaServiziDelloStudio } from '../serviziDelloStudio';
 import { avvisoTema } from '../ideeSicure';
 import { chiDelleStorie, compitiDelLotto, conCautelaStoria, promptBlocco, type ClienteStorie } from '../../storiePrompt';
 import { chiDelBrand, opzioniDalBrand } from '../../semaforoBrand';
+import { promptCopione, regoleColLuogo, type AnalisiVideo } from '../virali';
 
 const SERVIZI_CENTRO = ['Cardiologia', 'Ortopedia', 'Fisioterapia', 'Nutrizione', 'Ginecologia', 'Dermatologia', 'Ecografie'];
 const CENTRO = { nome_business: 'Centro Medico Prova', professione: 'poliambulatorio', servizi: SERVIZI_CENTRO, persona_scrittura: 'noi' };
@@ -280,6 +281,42 @@ describe('le altre professioni: su misura', () => {
     expect(o.chi?.luogo).toBe('centro');
     expect(o.servizi).toEqual(SERVIZI_CENTRO);
     expect(chiDelBrand({ professione: 'dentista' } as never).esempi).toBe(getProfession('dentista').esempi);
+  });
+});
+
+describe('Video virali: le regole del copione con le parole del luogo', () => {
+  const analisi = {
+    lingua: 'en', durata_s: 30, format: 'lista parlata in camera', topic: 'prepararsi alla prima visita', seed: 'tre cose da sapere', contrarian_take: 'la visita comincia a casa',
+    trascrizione: [{ t: '0:00', testo: 'Three things nobody tells you before your first visit', it: 'Tre cose che nessuno ti dice prima della prima visita' }],
+    testi_a_schermo: [{ t: '0:00', testo: '3 things nobody tells you' }],
+    hook: { parlato: 'Three things nobody tells you', testo: '3 things', visivo: 'primo piano', tipo_parlato: 'lista' },
+    struttura: ['gancio', 'tre punti', 'invito'], cta: { testo: 'Follow for more', tipo: 'segui' }, layout: 'verticale', inquadratura: 'mezzo busto',
+    elementi: ['testo a schermo'], perche_funziona: ['promessa chiara'], semplice: true, cosa_serve: ['telefono'],
+  } as unknown as AnalisiVideo;
+  const base = { analisi, tipo: 'vicina' as const, bloccoProfessione: 'BLOCCO', origine: { piattaforma: 'instagram', handle: 'profilo_prova', paese: 'US', views: 1000 }, argomento: 'Pressione alta' };
+
+  it('lo studio di sempre non cambia di una virgola', () => {
+    const brand = { nome_business: 'Studio Prova', persona_scrittura: 'noi' };
+    expect(promptCopione({ ...base, brand, luogo: 'studio' })).toBe(promptCopione({ ...base, brand }));
+    expect(promptCopione({ ...base, brand })).toMatch(/Lo studio parla al plurale/);
+    expect(regoleColLuogo('Lo studio compare solo nella CTA.', null)).toBe('Lo studio compare solo nella CTA.');
+  });
+
+  it('il centro e la palestra non ricevono «nel nostro studio»', () => {
+    const c = promptCopione({ ...base, brand: { nome_business: 'Centro Medico Prova', persona_scrittura: 'noi' }, luogo: 'centro' });
+    expect(c).toMatch(/Il centro parla al plurale: «noi valutiamo», «nel nostro centro»/);
+    expect(c).toMatch(/Il centro compare solo nella CTA/);
+    expect(c).toMatch(/Del centro dici solo/);
+    expect(c).not.toMatch(/nel nostro studio|Lo studio parla|Lo studio compare|che lo studio non ha/);
+    // Il nome del campo del Brand Kit e lo studio di registrazione restano com'erano.
+    expect(c).toMatch(/nei Fatti dello studio/);
+    expect(c).toMatch(/studio di registrazione/);
+    // Il nome del brand e il parlato dell'originale non si toccano.
+    const s = promptCopione({ ...base, brand: { nome_business: 'Lo studio compare solo nella CTA Srl', persona_scrittura: 'noi' }, luogo: 'centro' });
+    expect(s).toContain('Brand: Lo studio compare solo nella CTA Srl');
+    const p = promptCopione({ ...base, brand: { nome_business: 'Palestra Prova', persona_scrittura: 'io' }, luogo: 'palestra' });
+    expect(p).toMatch(/«nella mia palestra»/);
+    expect(p).toMatch(/La palestra compare solo nella CTA/);
   });
 });
 
