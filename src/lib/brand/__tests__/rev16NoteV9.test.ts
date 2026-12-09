@@ -2,7 +2,7 @@
 // Solo dati inventati («Centro Medico Prova», «Studio Prova», Modena).
 import { describe, expect, it } from 'vitest';
 import {
-  avvisiSemaforo, esitiInRecensione, gialliDaCorreggere, paroleDaMedico, quantiGialli, recensioneSenzaEsiti, restoConEsito, semaforo, tagliaEsito,
+  avvisiSemaforo, esitiInRecensione, farmaciSmessi, gialliDaCorreggere, paroleDaMedico, quantiGialli, recensioneSenzaEsiti, restoConEsito, semaforo, tagliaEsito,
   temaDaConfermare, temaDaMedico, testateDelSemaforo, tuttoVerde,
 } from '../semaforo';
 import { hashtagDiNicchia, kitHashtagDelCentro } from '../copioneReel';
@@ -10,6 +10,7 @@ import { HASHTAG_PROFESSIONE, PROFESSION_IDS, chiPubblica, resolveProfession } f
 import { chiDelBrand, semaforoDelBrand } from '../../semaforoBrand';
 import { kitPerPertinenza } from '../../carouselText';
 import { righeRecensione, taglioRecensione, unisciRighe } from '../../storieSemaforo';
+import { ideaDaScartare } from '../ideeSicure';
 
 const SERVIZI = ['Cardiologia', 'Dermatologia', 'Endocrinologia', 'Ecografia', 'Agopuntura', 'Fisioterapia', 'Osteopatia', 'Massoterapia', 'Nutrizione'];
 const centro = {
@@ -69,6 +70,81 @@ describe('T1. Recensioni: «Taglia l\'esito» ripassa dal controllo', () => {
     expect(esitiInRecensione(r)).toEqual([]);
     expect(taglioRecensione(r, clienteStorie, { esitoLetto: true })).toEqual({ frasi: [], proposta: '', togli: true });
     expect(taglioRecensione(r, clienteStorie)).toEqual({ frasi: [], proposta: '', togli: false });
+  });
+
+  // Secondo giro della revisione: 8 modi di dire su 13 passavano senza giallo.
+  describe('un farmaco smesso o ridotto è sempre un esito, con qualunque parola', () => {
+    const PRIMA = 'Personale molto gentile e attento.';
+    const fisioStorie = { name: 'Studio Prova', sanitario: true } as never;
+    const SEGNALATE = [
+      'Senza più bisogno delle pastiglie, finalmente.', 'Ho potuto smettere il cortisone.', 'Ho smesso con le gocce per dormire.', 'Ho lasciato gli antidolorifici.',
+      'Non prendo più nulla per dormire.', 'Le pastiglie non le prendo più.', 'Niente più antidolorifici.', 'Addio alle pillole per il mal di testa.',
+    ];
+    const ALTRE = [
+      'Ho smesso di prendere le gocce per dormire.', 'Non prendo più antidolorifici.', 'Ho dimezzato il cortisone.', 'Ho ridotto i farmaci.', 'Ora faccio a meno degli antidolorifici.',
+      'Posso fare a meno delle pastiglie.', 'Non ho più bisogno di farmaci.', 'Ho buttato via le pastiglie.', 'Mi hanno tolto il cortisone.', 'Sono riuscita a sospendere gli antinfiammatori.',
+      'Sto scalando il cortisone.', 'Prendo meno farmaci di prima.', 'Uso molti meno antidolorifici.', 'Mai più antidolorifici.', 'Basta pastiglie!', 'Ho detto basta ai farmaci.',
+      'Gli antidolorifici non mi servono più.', 'Ho eliminato del tutto gli antinfiammatori.', 'Da allora zero pastiglie.', 'Sono libera dai farmaci.', 'Stop agli antidolorifici.',
+      'Ho chiuso con le pastiglie.', 'Non tocco più una pastiglia.', 'Da mesi non prendo nulla per il dolore.', 'Non uso più il Voltaren.', 'Ho detto addio agli antidolorifici.',
+      'Dormo senza dover prendere antinfiammatori.', 'Ho ridotto di molto i farmaci.', 'Gli antidolorifici sono solo un ricordo.', 'Prima prendevo antidolorifici ogni giorno, ora no.',
+      'Le gocce, non le prendo più.', 'Ho smesso il Brufen.', 'Niente più sonniferi la sera.', 'Il cortisone non l\'ho più preso.', 'Nessuna pastiglia da due mesi.',
+      'Gli antidolorifici li ho lasciati nel cassetto.', 'Sono passata da tre pastiglie al giorno a nessuna.', 'Il cortisone me l\'hanno tolto.', 'Ho smesso da un mese le pastiglie.',
+    ];
+    const PULITE = [
+      'Mi hanno spiegato come prendere la terapia prescritta.', 'Il parcheggio è comodo e la sala d\'attesa pulita.', 'Personale gentile, spiegano tutto con calma.',
+      'Mi hanno chiesto quali farmaci prendevo e hanno ascoltato tutto.', 'Mi hanno accolto senza fretta e mi hanno chiesto quali farmaci prendo.',
+      'Mi ha spiegato che gli antidolorifici vanno presi come dice il medico.', 'Mi hanno consigliato di non smettere i farmaci senza sentire il medico.',
+      'Mi ha detto di non sospendere la pastiglia della pressione.', 'Ho portato l\'elenco delle medicine, come mi avevano chiesto.',
+      'Non mi hanno più fatto aspettare per ritirare la ricetta dei farmaci.', 'Addio alle lunghe attese, e mi hanno spiegato i farmaci da evitare.',
+      'I farmaci me li spiega bene e non ho più dubbi.', 'Non smette mai di spiegare i farmaci con pazienza.', 'Mi hanno lasciato il tempo di dire quali farmaci prendo.',
+      'Mi hanno tolto ogni dubbio sui farmaci che prendo.', 'Basta una telefonata e ti dicono se portare le medicine.', 'Hanno ridotto i tempi di attesa.',
+      'Niente più code alla reception.', 'Mi hanno tolto i punti con delicatezza.', 'Non ho più aspettato in sala d\'attesa come le altre volte.',
+      'Mi ha spiegato che non basta prendere gli antinfiammatori, servono anche gli esercizi.', 'Non ho più paura dei farmaci, me li ha spiegati bene.',
+      'Non mi hanno più prescritto farmaci senza prima visitarmi.', 'Mi ha tolto la paura dei farmaci con una spiegazione chiara.',
+    ];
+
+    it('gli 8 modi di dire che passavano ora sono gialli, e la proposta non li contiene', () => {
+      for (const frase of SEGNALATE) {
+        const r = `${PRIMA} ${frase}`;
+        for (const cliente of [fisioStorie, clienteStorie]) {
+          const t = taglioRecensione(r, cliente);
+          expect(t.frasi, r).toEqual([frase]);
+          expect(t.proposta, r).toBe(PRIMA);
+          expect(t.togli, r).toBe(false);
+          expect(righeRecensione(r, cliente).find((x) => x.id === 'promesse')?.voci.some((v) => v.tipo === 'recensione'), r).toBe(true);
+          // Da sola non lascia niente da tenere: il tasto è «Togli questa recensione».
+          expect(taglioRecensione(frase, cliente), frase).toEqual({ frasi: [frase], proposta: '', togli: true });
+        }
+      }
+      // La recensione della segnalazione, parola per parola: quello che resta
+      // («Gentili alla reception.») è troppo poco per una grafica, quindi si toglie.
+      const r = 'Gentili alla reception. Senza più bisogno delle pastiglie, finalmente.';
+      expect(taglioRecensione(r, fisioStorie)).toEqual({ frasi: ['Senza più bisogno delle pastiglie, finalmente.'], proposta: '', togli: true });
+    });
+
+    it('vale per gli altri modi di dirlo', () => {
+      for (const frase of [...SEGNALATE, ...ALTRE]) {
+        expect(esitiInRecensione(frase).length, frase).toBeGreaterThan(0);
+        expect(recensioneSenzaEsiti(`${PRIMA} ${frase}`), frase).toBe(PRIMA);
+      }
+    });
+
+    it('le frasi pulite restano verdi, anche quando nominano i farmaci', () => {
+      for (const r of PULITE) {
+        expect(farmaciSmessi(r), r).toEqual([]);
+        expect(esitiInRecensione(r), r).toEqual([]);
+        expect(taglioRecensione(r, fisioStorie), r).toEqual({ frasi: [], proposta: '', togli: false });
+      }
+    });
+
+    it('la voce dice che si tratta di un farmaco, e la regola non tocca i titoli delle idee', () => {
+      expect(esitiInRecensione('Le pastiglie non le prendo più.')[0].perche).toBe('Dice di aver smesso o ridotto un farmaco («pastiglie non le prendo più»): pubblicato da uno studio diventa una promessa.');
+      expect(esitiInRecensione('Le pastiglie non le prendo più.', { soloFrasiFatte: true })).toEqual([]);
+      // Il titolo di un'idea non è la frase di un paziente: lì la regola nuova non entra.
+      const titolo = 'Meno farmaci e più movimento: cosa dice la ricerca';
+      expect(farmaciSmessi(titolo).length).toBeGreaterThan(0);
+      expect(ideaDaScartare(titolo, { sanitario: true })).not.toBe("racconta l'esito di un paziente");
+    });
   });
 
   it('le recensioni pulite restano com\'erano', () => {

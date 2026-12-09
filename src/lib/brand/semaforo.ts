@@ -232,6 +232,66 @@ const CONFRONTI = new RegExp(
   'giu',
 );
 
+// ── Un farmaco smesso o ridotto, detto in qualunque modo ──
+//
+// Revisione 16, secondo giro: le frasi fatte di ESITI non bastano. «Le
+// pastiglie non le prendo più», «Addio alle pillole per il mal di testa», «Ho
+// lasciato gli antidolorifici», «Non prendo più nulla per dormire» passavano
+// senza giallo. La regola è per frase: una parola da farmaco e, nella stessa
+// frase, un segno di «smesso» o di «meno». Vale solo per le recensioni e le
+// frasi dei pazienti.
+const PER_COSA = String.raw`(?:dormire|(?:il|i|la|le|lo)\s+(?:dolor[ei]|mal\s+di\s+\p{L}+|pressione|sonno|schiena|cervicale|stomaco|reflusso|colesterolo|emicrani\p{L}*|cefale\p{L}*|infiammazion\p{L}*)|l['’]\s*(?:ansia|insonnia|emicrania|infiammazione))`;
+// La parola da farmaco: quelle senza un altro senso, e «nulla per dormire».
+const FARMACO_DETTO = String.raw`\b(?:${FARMACI_NOMINATI}|medicin[ae](?![\p{L}])|compress[ae](?![\p{L}])|bustin[ae](?![\p{L}])|iniezion[ei](?![\p{L}])|puntur[ae](?![\p{L}])|insulin\p{L}*|statin[ae](?![\p{L}])|(?:nulla|niente)\s+per\s+${PER_COSA})`;
+// Parole che fra il segno e il farmaco non cambiano il senso («ho eliminato
+// del tutto gli…», «senza più bisogno delle…», «ho lasciato perdere le…»).
+const PAROLE_RIEMPITIVE = String.raw`del\s+tutto|completamente|totalmente|definitivamente|finalmente|quasi|di\s+molto|molto|parecchio|tanto|un\s+po['’]?|via|subito|già|ormai|poi|anche|proprio|pure|perdere|stare|da\s+parte|prendere|usare|assumere|ricorrere|bisogno|dover|doverne|aiuto|uso|più|tutt[oaie]|ogni|tant[ie]|tropp[ie]|molt[ie]|quei|quell[ei]|quegli|quest[ei]|miei|mie|nostr[ie]|i|le|gli|il|la|lo|di|dei|degli|delle|del|della|dello|a|ai|agli|alle|al|alla|allo|con|da|dai|dagli|dalle|dal|dalla`;
+const RIEMPITIVI = String.raw`(?:(?:${PAROLE_RIEMPITIVE})\s+|(?:l|dell|all|dall)['’]\s*){0,6}`;
+// Dopo «non … più» anche «una», «neanche», «nessun» («Non tocco più una pastiglia»).
+const RIEMPITIVI_LARGHI = String.raw`(?:(?:${PAROLE_RIEMPITIVE}|un|una|neanche|nemmeno|neppure|alcun[oa]?|nessun[oa]?)\s+|(?:l|dell|all|dall|un|nessun)['’]\s*){0,6}`;
+// «Non prendo più gli…», «Non ho più bisogno di…»: il farmaco viene subito dopo.
+const NON_PIU = String.raw`\bnon\s+(?:[\p{L}'’]+\s+){0,3}?più(?![\p{L}])\s+`;
+// «Le pastiglie non le prendo più», «Il cortisone non l'ho più preso»: col
+// farmaco detto prima conta solo un verbo del prendere («non ho più dubbi» no).
+const NON_PIU_PRESO = String.raw`\bnon\s+(?:(?:l[ieoa]|ne|mi|ci|me|ce)\s+|[lm]['’]\s*){0,3}(?:(?:prend|assum|serv|tocc|compr)\p{L}*\s+più|us[oaie]\p{L}*\s+più|(?:ho|ha|abbiamo|hanno)\s+più\s+(?:pres|usat|toccat|comprat|assunt|avut[oaie]\s+bisogno)\p{L}*|(?:devo|dobbiamo|voglio|posso)\s+più\s+(?:prender|usar|assumer)\p{L}*)(?![\p{L}])`;
+// I verbi dello smettere: il farmaco è il loro oggetto, anche dopo un tempo («da un mese»).
+const VERBI_DELLO_SMETTERE = String.raw`\b(?:sme(?:tt|ss)|sospe(?:s|nd)|interr(?:ott|omp)|dimezz|scal(?:are|ando|at[oaie]))\p{L}*\s+(?:da\s+(?:un|una|due|tre|quattro|cinque|sei|\d+|qualche|poch[ei]|alcun[ei]|tant[ie])\s+(?:mes[ei]|ann[oi]|settiman[ae]|giorn[oi]|tempo)\s+)?`;
+// Segni che hanno anche altri sensi («mi hanno lasciato il tempo», «hanno
+// ridotto le attese», «senza fretta», «addio alle attese»): valgono solo
+// attaccati al farmaco.
+const SMESSO_VICINO = String.raw`\b(?:senza|meno|lasci(?:at[oaie]|are|o)|tolt[oaie]|togli\p{L}*|tolgo|ridott[oaie]|ridu(?:rre|c\p{L}+)|diminu\p{L}+|elimin\p{L}+|abbandon\p{L}+|buttat[oaie]|chiuso\s+con|liber[oaie]|liberat[oaie]|basta|stop|zero|niente|nessun[oa]?|mai\s+più|addio)(?![\p{L}])\s+`;
+// «Gli antidolorifici li ho lasciati», «Il cortisone me l'hanno tolto».
+const SMESSO_DOPO = String.raw`[\s,]+(?:(?:non|me|mi|ce|ci|ne|l[ieoa]|ho|ha|hanno|abbiamo|sono|è|ormai|poi|già|finalmente|quasi|tutt[ie]|adesso|ora|potut[oaie]|dovut[oaie]|volut[oaie])\s+|[lmc]['’]\s*){1,6}(?:lasciat|buttat|tolt|ridott|eliminat|abbandonat|diminuit|smess|smett|sospes|sospend|interrott|interromp|dimezz|scalat|scalar)\p{L}*`;
+const FARMACO_SMESSO = new RegExp(
+  String.raw`${NON_PIU}${RIEMPITIVI_LARGHI}${FARMACO_DETTO}`
+  + String.raw`|${FARMACO_DETTO}[^.!?\n]{0,45}?${NON_PIU_PRESO}`
+  + String.raw`|${VERBI_DELLO_SMETTERE}${RIEMPITIVI}${FARMACO_DETTO}`
+  + String.raw`|${SMESSO_VICINO}${RIEMPITIVI}${FARMACO_DETTO}`
+  + String.raw`|${FARMACO_DETTO}${SMESSO_DOPO}`
+  // «Non prendo più nulla», «Da mesi non prendo niente per il dolore».
+  + String.raw`|\bnon\s+(?:prendo|prendiamo|assumo|uso)\s+(?:più\s+)?(?:nulla|niente)(?![\p{L}])`
+  // «Gli antidolorifici sono un ricordo», «…sono rimasti nel cassetto».
+  + String.raw`|${FARMACO_DETTO}[^.!?\n]{0,40}?\b(?:un\s+(?:lontano\s+|brutto\s+|vecchio\s+)?ricordo|nel\s+cassetto)(?![\p{L}])`
+  // «Prima prendevo antidolorifici ogni giorno, ora no».
+  + String.raw`|${FARMACO_DETTO}[^.!?\n]{0,60}?\b(?:ora|adesso|oggi)\s+(?:no|non\s+più|zero|niente|nulla|nessun[oa])(?![\p{L}])`
+  // «Sono passata da tre pastiglie al giorno a nessuna».
+  + String.raw`|\bda\s+(?:\d+|una?|due|tre|quattro|cinque|sei|tant[ie]|molt[ie]|tropp[ie])\s+${FARMACO_DETTO}[^.!?\n]{0,40}?\ba\s+(?:nessun[oa]|zero|niente|mezza|una?\s+sol[oa])(?![\p{L}])`,
+  'giu',
+);
+// Il contrario non è un esito: «mi ha detto di non sospendere i farmaci senza
+// sentire il medico», «mi ha spiegato che non basta prendere gli antinfiammatori».
+const FARMACO_TENUTO = new RegExp(
+  String.raw`\bnon\s+(?:devo\s+|deve\s+|dovevo\s+|bisogna\s+)?(?:smettere|sospendere|interrompere|ridurre|togliere|lasciare|abbandonare|eliminare|scalare)(?![\p{L}])`
+  + String.raw`|\bsenza\s+(?:prima\s+)?(?:sentire|chiedere|consultare|parlarne|parlare)(?![\p{L}])[^.!?\n]{0,30}?\bmedic`
+  + String.raw`|\bnon\s+basta(?:no|va|vano)?\s+${RIEMPITIVI}${FARMACO_DETTO}`,
+  'iu',
+);
+
+/** Le frasi di un paziente che dicono di aver smesso o ridotto un farmaco, con le parole trovate. */
+export function farmaciSmessi(testo: string): { frase: string; parole: string }[] {
+  return trova(String(testo || ''), FARMACO_SMESSO).filter(({ frase }) => !FARMACO_TENUTO.test(frase));
+}
+
 /**
  * Recensioni o frasi di pazienti che raccontano un esito, un tempo o un numero
  * di sedute: in una grafica diventano una promessa anche se le ha scritte il
@@ -239,7 +299,7 @@ const CONFRONTI = new RegExp(
  * professionista («meglio dell'ortopedico») e i farmaci smessi («non prendo
  * più antidolorifici»): revisione v5.
  */
-export function esitiInRecensione(testo: string): Voce[] {
+export function esitiInRecensione(testo: string, opz: { soloFrasiFatte?: boolean } = {}): Voce[] {
   const t = String(testo || '');
   const voci: Voce[] = trova(t, ESITI).map(({ frase, parole }) => ({
     tipo: 'recensione' as const,
@@ -249,6 +309,20 @@ export function esitiInRecensione(testo: string): Voce[] {
     sostituzione: tagliaEsito(frase),
   }));
   const viste = new Set(voci.map((v) => v.frase));
+  // Revisione 16, secondo giro: il farmaco smesso o ridotto detto con altre
+  // parole. `soloFrasiFatte` lo salta: serve a chi guarda i titoli delle idee,
+  // che non sono frasi di pazienti.
+  for (const { frase, parole } of opz.soloFrasiFatte ? [] : farmaciSmessi(t)) {
+    if (viste.has(frase)) continue;
+    viste.add(frase);
+    voci.push({
+      tipo: 'recensione',
+      frase,
+      perche: `Dice di aver smesso o ridotto un farmaco («${parole}»): pubblicato da uno studio diventa una promessa.`,
+      proposta: tagliaEsito(frase) || 'Tieni la parte sull\'esperienza in studio (accoglienza, spiegazioni, attenzione), togli la parte sui farmaci.',
+      sostituzione: tagliaEsito(frase),
+    });
+  }
   for (const { frase, parole } of trova(t, CONFRONTI)) {
     if (viste.has(frase)) continue;
     voci.push({
@@ -267,7 +341,7 @@ export function esitiInRecensione(testo: string): Voce[] {
 const SEDUTE_CONTATE = /\b(?:\d+|una|due|tre|quattro|cinque|sei|sette|otto|dieci|poche)\s+sedut[ae]\b/iu;
 
 function haEsito(pezzo: string): boolean {
-  return new RegExp(ESITI.source, 'iu').test(pezzo) || new RegExp(CONFRONTI.source, 'iu').test(pezzo) || SEDUTE_CONTATE.test(pezzo);
+  return new RegExp(ESITI.source, 'iu').test(pezzo) || new RegExp(CONFRONTI.source, 'iu').test(pezzo) || SEDUTE_CONTATE.test(pezzo) || farmaciSmessi(pezzo).length > 0;
 }
 
 /**
