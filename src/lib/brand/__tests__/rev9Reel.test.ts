@@ -237,8 +237,8 @@ describe('v7 · 5. lotto: tesi che non si contraddicono, script falliti, durata'
   const B = 'Il tuo cuscino forse non c\'entra nulla: conta come muovi il collo appena sveglio.';
 
   it('trova le cose che uno script dice che non c\'entrano', () => {
-    expect(coseNegate(B)).toContain('cusci');
-    expect(coseNegate('Non è colpa del materasso.')).toContain('mater');
+    expect(coseNegate(B)).toContain('cuscin');
+    expect(coseNegate('Non è colpa del materasso.')).toContain('materass');
     expect(coseNegate('Non è il problema principale.')).toEqual([]);
   });
 

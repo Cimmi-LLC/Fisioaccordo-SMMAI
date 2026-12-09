@@ -627,6 +627,19 @@ const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'lug
 const GIORNI_SETTIMANA = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const DATE_FATTO = new RegExp(String.raw`\b\d{1,2}\s+(?:${MESI.join('|')})\b`, 'giu');
 
+// Prova dal vivo del 09/12/2026 dopo la #51: «Questo schema si presenta spesso
+// nei pazienti che arrivano in studio», «È un quadro frequente nei pazienti
+// che vedo in studio», «Molti dei pazienti che arrivano in studio…». Le frasi
+// fisse non bastano: si guarda la frase intera, una parola di frequenza o di
+// quantità vicina (entro 60 lettere, senza passare il punto) ai pazienti dello
+// studio. «Sempre» da solo no: «ai pazienti che vedo dico sempre…» è metodo.
+const FREQUENZA_STUDIO = String.raw`\b(?:spesso|frequent\p{L}*|molt[ei]|tant[ei]|sempre\s+più|la\s+maggior\s+parte|quasi\s+tutt[ei]|ricorrent\p{L}*|tipic\p{L}*|di\s+solito|solitamente|regolarmente|continuamente)(?![\p{L}])`;
+const PAZIENTI_DELLO_STUDIO = String.raw`\b(?:pazienti|persone|clienti)\s+che\s+(?:(?:vedo|visito|tratto|seguo|valuto|incontro|ricevo|accolgo)(?![\p{L}])|(?:arrivano|vengono)\s+(?:in\s+studio|da\s+me|in\s+visita|nel\s+mio\s+studio|nel\s+nostro\s+studio|in\s+ambulatorio|alla\s+prima\s+visita)(?![\p{L}]))`;
+const QUANTI_PAZIENTI = String.raw`\b(?:molt[ei]|tant[ei]|la\s+maggior\s+parte|quasi\s+tutt[ei])\s+(?:(?:dei|delle|degli)\s+)?(?:pazienti|persone|casi)(?![\p{L}])`;
+// Solo lo studio di chi parla: «andare in studio» da solo è di chi ascolta.
+const MIO_STUDIO = String.raw`\b(?:nel\s+mio\s+studio|nel\s+nostro\s+studio|qui\s+in\s+studio|in\s+studio\s+da\s+me|da\s+me)(?![\p{L}])`;
+const VICINO = String.raw`[^.!?\n]{0,60}?`;
+
 // Esperienza dello studio raccontata come fatto (v5: «Ogni settimana in studio
 // vedo persone...»): è un numero sullo studio anche senza cifre.
 const ESPERIENZA_INVENTATA = new RegExp(
@@ -642,7 +655,9 @@ const ESPERIENZA_INVENTATA = new RegExp(
   + String.raw`|\b(?:spesso|sempre\s+più(?:\s+spesso)?|di\s+frequente|frequentemente|regolarmente|continuamente|quotidianamente|di\s+continuo|tutti\s+i\s+giorni)\s+(?:(?:in\s+studio|nel\s+mio\s+studio|in\s+ambulatorio|in\s+visita)\s+)?(?:vedo|visito|tratto|incontro|ricevo|seguo|valuto)(?![\p{L}])`
   // E chi «arriva in studio» detto come abitudine: «Molti pazienti arrivano
   // in visita convinti che…», «Spesso vengono da me persone…».
-  + String.raw`|\b(?:spesso|sempre\s+più(?:\s+spesso)?|molt[eiao]|tant[eiao])\s+(?:(?:persone|pazienti)\s+)?(?:arrivano|vengono)\s+(?:in\s+studio|in\s+visita|da\s+me|nel\s+mio\s+studio|in\s+ambulatorio)(?![\p{L}])`,
+  + String.raw`|\b(?:spesso|sempre\s+più(?:\s+spesso)?|molt[eiao]|tant[eiao])\s+(?:(?:persone|pazienti)\s+)?(?:arrivano|vengono)\s+(?:in\s+studio|in\s+visita|da\s+me|nel\s+mio\s+studio|in\s+ambulatorio)(?![\p{L}])`
+  + `|${FREQUENZA_STUDIO}${VICINO}${PAZIENTI_DELLO_STUDIO}|${PAZIENTI_DELLO_STUDIO}${VICINO}${FREQUENZA_STUDIO}`
+  + `|${QUANTI_PAZIENTI}${VICINO}${MIO_STUDIO}|${MIO_STUDIO}${VICINO}${QUANTI_PAZIENTI}`,
   'giu',
 );
 
