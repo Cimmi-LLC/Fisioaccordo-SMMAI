@@ -45,7 +45,8 @@ export function righeDelloScript(
     nuovo: { titolo: s.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta, formato: 'reel' },
     // Rev8: la durata è una voce del semaforo (riga «Durata e forma»).
     // 09/12/2026: anche la persona sbagliata («lavoriamo» con «io»).
-    forma: vociDurataEForma(s, { durata: s.durata_scelta ?? opz.durata, campoAltrui: s.campo_altrui, persona: brand?.persona_scrittura }),
+    // 09/12/2026, dopo: anche il femminile a chi ascolta con un target misto.
+    forma: vociDurataEForma(s, { durata: s.durata_scelta ?? opz.durata, campoAltrui: s.campo_altrui, persona: brand?.persona_scrittura, target: brand ? (brand.target_pazienti ?? '') : undefined, tema: opz.tema }),
   });
   return righe.map((r) => {
     if (r.id !== 'fatti') return r;

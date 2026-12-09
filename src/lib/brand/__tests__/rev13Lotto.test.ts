@@ -94,6 +94,6 @@ describe('3. persona sbagliata: arriva al semaforo della pagina', () => {
     const pagina = readFileSync(resolve(__dirname, '../../../components/reel/semaforoReel.ts'), 'utf8');
     expect(pagina).toContain('persona: brand?.persona_scrittura');
     const server = readFileSync(resolve(__dirname, '../../../../supabase/functions/generate-reel-script/index.ts'), 'utf8');
-    expect(server).toContain('...vociPersona(parlato(parsed), personaIo ? "io" : isPlural ? "noi" : "")');
+    expect(server).toContain('...vociPersona(parlato(parsed), personaIo ? "io" : isPlural ? "noi" : ""');
   });
 });

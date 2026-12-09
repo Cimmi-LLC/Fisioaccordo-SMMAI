@@ -349,6 +349,73 @@ export function primaPersonaSingolare(testo: string): string[] {
   return [...trovate];
 }
 
+// ── Il femminile a chi ascolta ──────────────────────────────────────────
+//
+// Prova dal vivo del 09/12/2026: con un target misto («Pazienti con
+// cervicalgia, vertigini…») due script dicevano «Quando ti svegli bloccata» e
+// «Quando passi ore seduta». Chi ascolta non ha un genere finché il target non
+// è solo di donne: o una frase senza genere («ti svegli col collo bloccato»),
+// o il maschile.
+
+/** Il target (o il tema) parla solo di donne: gravidanza, menopausa, mamme… */
+const PAROLE_DA_DONNE = /(?:^|[^\p{L}])(?:donn[ae]|ragazze|signore|mamm[ae]|neomamm[ae]|gravidanza|incinta|gestant\p{L}*|puerper\p{L}*|post[\s-]?parto|dopo\s+il\s+parto|allattamento|menopausa|ciclo\s+mestruale|mestruazion\p{L}*|endometriosi|femminil\p{L}*)(?![\p{L}])/iu;
+export function parlaDiDonne(testo: unknown): boolean {
+  return PAROLE_DA_DONNE.test(String(testo ?? ''));
+}
+
+// Un verbo al «tu» che può avere vicino un aggettivo riferito a chi ascolta.
+const VERBO_AL_TU = /(?:^|[^\p{L}])((?:ti\s+sei(?:\s+mai)?|ti\s+(?:senti|svegli|alzi|ritrovi|trovi|siedi|sdrai|metti|corichi)|sei|stai|resti|rimani|passi|arrivi|torni|lavori|dormi|vivi|esci|sembri))(?=[^\p{L}]|$)/giu;
+// Parole che stanno davanti a un nome: la parola dopo è una cosa, non chi ascolta.
+const DAVANTI_A_UN_NOME = new Set(['la', 'le', 'il', 'lo', 'i', 'gli', 'una', 'un', 'uno', "l'", 'l’', 'della', 'delle', 'dello', 'del', 'dei', 'degli', 'alla', 'alle', 'allo', 'al', 'ai', 'agli', 'nella', 'nelle', 'nello', 'nel', 'nei', 'negli', 'sulla', 'sulle', 'sul', 'sui', 'dalla', 'dalle', 'dal', 'dai', 'col', 'coi', 'di', 'a', 'da', 'in', 'con', 'su', 'per', 'tra', 'fra', 'senza', 'ogni', 'questa', 'quella', 'questo', 'quello', 'tua', 'tue', 'tuo', 'tuoi', 'mia', 'mio', 'sua', 'suo', 'nostra', 'nostro', 'qualche', 'nessuna', 'nessun', 'altra', 'altro', 'stessa', 'stesso']);
+// Dopo una di queste parole un aggettivo femminile può stare con una cosa
+// («ti svegli con la schiena bloccata»): non si segna.
+const DETERMINANTE_FEMMINILE = new Set(['la', 'le', 'una', "l'", 'l’', 'della', 'delle', 'alla', 'alle', 'nella', 'nelle', 'sulla', 'sulle', 'dalla', 'dalle', 'questa', 'quella', 'tua', 'tue', 'mia', 'sua', 'nostra', 'qualche', 'nessuna', 'altra', 'stessa']);
+// Qui ricomincia un'altra frase.
+const NUOVA_FRASE = new Set(['e', 'ed', 'o', 'ma', 'che', 'perché', 'perche', 'quando', 'se', 'come', 'mentre', 'poi', 'cosi', 'così', 'anche']);
+// Nomi che finiscono come un participio («la giornata», «una passeggiata»).
+const NOMI_COME_PARTICIPI = new Set(['vita', 'salita', 'uscita', 'partita', 'ferita', 'matita', 'gita', 'dita', 'giornata', 'serata', 'nottata', 'mattinata', 'passeggiata', 'risata', 'chiamata', 'entrata', 'camminata', 'insalata', 'spremuta', 'pedalata', 'nuotata', 'data', 'durata', 'parata', 'visita']);
+const AGGETTIVI_FEMMINILI = new Set(['stanca', 'sola', 'pronta', 'sicura', 'convinta', 'tesa', 'stesa', 'rigida', 'tranquilla', 'nervosa', 'contenta', 'attiva', 'sedentaria', 'anziana', 'costretta', 'distrutta', 'ferma', 'dritta', 'curva', 'gonfia', 'chiesta', 'accorta', 'resa', 'messa', 'rimasta', 'scesa', 'presa', 'sorpresa', 'contratta']);
+
+/** La regola per il prompt sul genere di chi ascolta (vuota se il target è solo di donne). */
+export function regolaGenereDiChiAscolta(target: unknown): string {
+  if (parlaDiDonne(target)) return '';
+  return 'GENERE DI CHI ASCOLTA: il target non è solo di donne, quindi chi legge o ascolta non ha un genere. Mai aggettivi al femminile riferiti a lei o a lui («ti svegli bloccata», «passi ore seduta», «sei stanca»): scrivi frasi senza genere («ti svegli col collo bloccato», «passi ore alla scrivania») o al maschile.';
+}
+
+function eFemminileATu(parola: string): boolean {
+  const w = parola.toLocaleLowerCase('it');
+  if (AGGETTIVI_FEMMINILI.has(w)) return true;
+  return /^\p{L}{2,}(?:at|ut|it)a$/u.test(w) && !NOMI_COME_PARTICIPI.has(w);
+}
+
+/**
+ * Gli aggettivi al femminile riferiti a chi ascolta («ti svegli bloccata»,
+ * «passi ore seduta», «sei stanca»), con il verbo davanti. Fuori dalle
+ * virgolette; vuoto se il testo parla di donne (gravidanza, menopausa…).
+ */
+export function femminileATu(testo: unknown): string[] {
+  const t = String(testo ?? '').replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/gu, ' ');
+  if (parlaDiDonne(t)) return [];
+  const trovate = new Set<string>();
+  for (const m of t.matchAll(VERBO_AL_TU)) {
+    const dopo = t.slice((m.index ?? 0) + m[0].length).split(/[.,;:!?\n()]/u)[0];
+    const parole = dopo.split(/\s+/u).filter(Boolean).map((p) => p.replace(/^[^\p{L}]+|[^\p{L}'’]+$/gu, '')).filter(Boolean).slice(0, 4);
+    let femminileInMezzo = false;
+    for (let k = 0; k < parole.length; k++) {
+      const w = parole[k].toLocaleLowerCase('it');
+      if (NUOVA_FRASE.has(w)) break;
+      const prima = k > 0 ? parole[k - 1].toLocaleLowerCase('it') : '';
+      if (DETERMINANTE_FEMMINILE.has(w)) femminileInMezzo = true;
+      if (DAVANTI_A_UN_NOME.has(prima) || femminileInMezzo) continue;
+      if (eFemminileATu(w)) {
+        trovate.add(`${m[1]} ${parole.slice(0, k + 1).join(' ')}`.replace(/\s+/gu, ' ').trim());
+        break;
+      }
+    }
+  }
+  return [...trovate];
+}
+
 // ── Numeri di telefono: a schermo, non a voce ───────────────────────────
 
 const UNITA: Record<string, number> = { uno: 1, un: 1, una: 1, due: 2, tre: 3, 'tré': 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9 };

@@ -20,7 +20,7 @@ import {
   istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
   tempiDaParole, temaChiedeFattiStudio, vociPersona, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
-import { AVVISO_TELEFONO, jsonDaTesto, letturaGemini, primaPersonaSingolare, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
+import { AVVISO_TELEFONO, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
 
 // Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
@@ -117,6 +117,8 @@ serve(async (req) => {
     let brandContext = "";
     let isPlural = false;
     let personaIo = false;
+    // 09/12/2026: per il femminile a chi ascolta (undefined = brand non letto).
+    let targetPazienti: string | undefined;
     let coseDaNonDire: string[] = [];
     let tonoVoce: unknown = "";
     let fattiStudio = "";
@@ -158,6 +160,7 @@ serve(async (req) => {
             prof = resolveProfession(brand, topic);
             isPlural = brand.persona_scrittura === "noi";
             personaIo = brand.persona_scrittura === "io";
+            targetPazienti = typeof brand.target_pazienti === "string" ? brand.target_pazienti : "";
             citta = typeof brand.citta === "string" ? brand.citta.trim() : "";
             // La CTA del Kit NON entra più: chiudeva un reel sul mal di testa
             // con «Hai vertigini? Scopri il nostro trattamento…» (18/11/2026).
@@ -187,6 +190,7 @@ Usale SOLO nel GANCIO, riformulate come le diresti tu alla persona (es. «mi si 
 ${convinzione ? `Convinzione del settore da ribaltare quando il tema lo permette: «${convinzione}»` : ""}
 
 REGOLA DI PERSONA (revisione v7): la persona del Kit vale SOLO per chi parla, cioè lo studio (${isPlural ? "«noi valutiamo», «nel nostro studio», «scrivici», «ti rispondiamo»" : "«io valuto», «nel mio studio», «scrivimi», «ti rispondo»"}). Chi ascolta è SEMPRE una persona sola, «tu»: «ti svegli», «prova», «puoi prenotare», «scrivi», mai «vi svegliate», «provate», «potete», «scrivete».
+${regolaGenereDiChiAscolta(brand.target_pazienti)}
 La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video resta sul tema chiesto e non devia verso la nicchia dello studio.`;
           }
 
@@ -540,6 +544,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       // diceva «Ti spiego come lavoriamo». Lo stesso controllo dei post.
       const noi = personaIo ? pluraleConIo(parlato(p)) : [];
       if (noi.length) correggi.push(`hai scelto la persona «io», ma qui c'è il plurale ${noi.slice(0, 3).map((v) => `«${v}»`).join(", ")}: riscrivi con io, mio, verbi al singolare (a chi ascolta sempre «tu»)`);
+      // Prova dal vivo del 09/12/2026: «Quando ti svegli bloccata» con un target misto.
+      const fem = targetPazienti !== undefined && !parlaDiDonne(targetPazienti) && !parlaDiDonne(topic) ? femminileATu(parlato(p)) : [];
+      if (fem.length) correggi.push(`a chi ascolta parli al femminile (${fem.slice(0, 4).map((v) => `«${v}»`).join(", ")}), ma il target non è solo di donne: scrivi frasi senza genere («ti svegli col collo bloccato») o al maschile`);
       if (io.length) correggi.push(`lo studio parla al plurale nel Brand Kit, ma qui dice ${io.slice(0, 4).map((v) => `«${v}»`).join(", ")}: usa «noi» (valutiamo, nel nostro studio, scrivici), a chi ascolta sempre «tu»`);
       if (telefoniDetti(parlato(p)).length) correggi.push("togli il numero di telefono dal parlato: di' «trovi il numero sullo schermo» e metti il numero nel testo a schermo");
       const w = ctaAltrui(p);
@@ -613,7 +620,7 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       ...(parolaAltrui ? [`la CTA invita su «${parolaAltrui}», che è il lavoro di un'altra professione: cambiala con una parola sul tuo lavoro`] : []),
       // Prova dal vivo del 09/12/2026: «come lavoriamo» con la persona «io»
       // restava dopo i due giri di correzione e nessuno lo sapeva.
-      ...vociPersona(parlato(parsed), personaIo ? "io" : isPlural ? "noi" : "").map((v) => `${v.perche}${v.frase ? ` «${v.frase}»` : ""} ${v.proposta || ""}`.trim()),
+      ...vociPersona(parlato(parsed), personaIo ? "io" : isPlural ? "noi" : "", { target: targetPazienti, tema: topic }).map((v) => `${v.perche}${v.frase ? ` «${v.frase}»` : ""} ${v.proposta || ""}`.trim()),
     ];
     // Gli ultimi contenuti per la riga «Già detto» del semaforo sotto lo script.
     parsed.ultimi = ultimi;
