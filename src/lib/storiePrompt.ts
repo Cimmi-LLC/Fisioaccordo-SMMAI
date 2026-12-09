@@ -20,7 +20,7 @@ import {
 } from './brand/semaforo';
 import { regolaServiziDelloStudio } from './brand/serviziDelloStudio';
 import { getProfession, type ChiPubblica, type ProfessionEsempi, type ResolvedProfession } from './brand/profession';
-import { bloccoChiPubblica, delMovimento, profiloDelTema } from './brand/specialisti';
+import { bloccoChiPubblica, centroDaMovimento, delMovimento, profiloDelTema } from './brand/specialisti';
 import { distrettiIn } from './brand/fotoStorie';
 import { TIPI_STORIA, etichettaTipo, limitaEsclamativi, titoloConPromessa } from './storie';
 
@@ -165,6 +165,12 @@ export type ChiDelleStorie = {
   S: ProfessionEsempi['storie'];
   /** Vero se chi parla lavora sul corpo e sul movimento: valgono zone del corpo, esercizi e frase di cautela. */
   movimento: boolean;
+  /**
+   * Vero se il Mini Esercizio prende sempre la frase di cautela: chi lavora
+   * sul movimento, chi non ha una professione, e il centro che ha fra i
+   * servizi chi lavora sul movimento (o non dice i servizi), su ogni argomento.
+   */
+  cautelaEsercizio: boolean;
   luogo: string;
   ilLuogo: string;
   delLuogo: string;
@@ -186,13 +192,15 @@ export function chiDelleStorie(c: ClienteStorie | null | undefined, tema = ''): 
   const pt = R ? profiloDelTema(R, { tema, servizi }) : null;
   const luogo = R?.profile.luogo || 'studio';
   const palestra = luogo === 'palestra';
+  // Senza professione indicata vale il movimento, come sempre: il Mini
+  // Esercizio tiene la frase di cautela (revisione della PR #54).
+  const movimento = R ? delMovimento(R, { tema, servizi }) : true;
   return {
     resolved: R,
     chi: pt?.chi || null,
     S: (pt?.esempi || getProfession('fisioterapista').esempi).storie,
-    // Senza professione indicata vale il movimento, come sempre: il Mini
-    // Esercizio tiene la frase di cautela (revisione della PR #54).
-    movimento: R ? delMovimento(R, { tema, servizi }) : true,
+    movimento,
+    cautelaEsercizio: movimento || (R?.id === 'poliambulatorio' && centroDaMovimento(servizi)),
     luogo,
     ilLuogo: palestra ? 'la palestra' : luogo === 'centro' ? 'il centro' : 'lo studio',
     delLuogo: palestra ? 'della palestra' : luogo === 'centro' ? 'del centro' : 'dello studio',
@@ -256,7 +264,14 @@ const LUNGHEZZE: Record<string, string> = {
 /** La riga del Mini Esercizio con i passi e la zona di chi pubblica (revisione 15). */
 function lunghezzaMiniEsercizio(L: ChiDelleStorie): string {
   if (L.movimento && L.S.passi[0] === 'Siediti' && L.luogo === 'studio') return LUNGHEZZE.mini_esercizio;
-  const dove = L.movimento ? `Solo sulla zona che ${L.ilLuogo} tratta. Per un profilo sanitario l'ultima riga è la frase di cautela (non conta nei 200 caratteri)` : `Solo su quello di cui ${L.ilLuogo} si occupa: un gesto semplice, che non sostituisce la visita`;
+  // In un centro che ha anche chi lavora sul movimento la cautela resta in
+  // ogni Mini Esercizio, anche quando l'argomento è di un altro specialista.
+  const cautela = `Per un profilo sanitario l'ultima riga è la frase di cautela (non conta nei 200 caratteri)`;
+  const dove = L.movimento
+    ? `Solo sulla zona che ${L.ilLuogo} tratta. ${cautela}`
+    : L.cautelaEsercizio
+      ? `Solo su quello di cui ${L.ilLuogo} si occupa. ${cautela}`
+      : `Solo su quello di cui ${L.ilLuogo} si occupa: un gesto semplice, che non sostituisce la visita`;
   return `mini_esercizio: 3-4 passi numerati separati da \\n, ogni passo col tu all'imperativo («${L.S.passi[0]}», «${L.S.passi[1]}»), mai all'infinito («${L.S.infinito}») (max 200 caratteri). ${dove}`;
 }
 
@@ -840,9 +855,10 @@ export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: Cli
   const io = testo(cliente?.kit?.persona_scrittura) === 'io';
   const out = storie.map((s) => ({ ...s, corretto: [...(s.corretto || [])] }));
   const nota = (s: PerRifinire, frase: string) => { if (!s.corretto!.includes(frase)) s.corretto!.push(frase); };
-  const delLotto = chiDelleStorie(cliente, opz.tema || '');
-  const delMovimentoLotto = delLotto.movimento;
-  const eCentro = delLotto.resolved?.id === 'poliambulatorio';
+  // La cautela del Mini Esercizio: la decide chi pubblica e, per chi parla di
+  // movimento solo su certi temi, l'argomento del lotto. Il centro che ha fra
+  // i servizi chi lavora sul movimento la tiene sempre (centroDaMovimento).
+  const cautelaEsercizio = chiDelleStorie(cliente, opz.tema || '').cautelaEsercizio;
 
   for (const s of out) {
     const prima = { headline: s.headline, text: s.text };
@@ -865,11 +881,7 @@ export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: Cli
       s.typeLabel = etichettaTipo(s);
       nota(s, `L'etichetta «${da}» non combaciava col contenuto: ora è «${s.typeLabel}».`);
     }
-    // Chi parla lavora sul movimento? Lo dice l'argomento del lotto; in un
-    // centro, senza argomento o con un argomento d'altri, lo dice la storia
-    // stessa (un Mini Esercizio per il collo in un centro con la fisioterapia).
-    const movimento = delMovimentoLotto || (eCentro && chiDelleStorie(cliente, `${s.headline || ''}\n${s.text || ''}`).movimento);
-    const cauto = conCautelaStoria(s, sanitario, movimento);
+    const cauto = conCautelaStoria(s, sanitario, cautelaEsercizio);
     if (cauto !== String(s.text || '').trim()) { s.text = cauto; nota(s, 'Aggiunta la frase di cautela: la storia propone un gesto da fare.'); }
     // Revisione v7: il titolo non ripete l'etichetta.
     const senza = titoloSenzaEtichetta(s);

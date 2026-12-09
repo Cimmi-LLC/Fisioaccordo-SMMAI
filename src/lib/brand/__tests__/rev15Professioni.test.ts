@@ -3,11 +3,12 @@
 // tema per tema, con lo specialista giusto fra i servizi del Brand Kit.
 // Tutti i dati qui sono inventati («Studio Prova», «Centro Medico Prova»).
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import ts from 'typescript';
 import { PROFESSIONS, chiPubblica, esempiDi, getProfession, resolveProfession, soloDalBrand, type ProfessionId } from '../profession';
 import {
-  bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, profiloPerImmagini, regolaDelCentro, specialistaPerTema, specialistiDelKit,
+  bloccoChiPubblica, centroDaMovimento, delMovimento, figurePerRiscrivere, profiloDelTema, profiloPerImmagini, regolaDelCentro, specialistaPerTema, specialistiDelKit,
 } from '../specialisti';
 import {
   REGOLA_SEMAFORO, esempioTono, esteticaPropria, farmaciSenzaMedico, fattiSulloStudio, figureDentro, professionistaDiFuori, regolaAltraProfessione,
@@ -20,6 +21,7 @@ import { regolaServiziDelloStudio } from '../serviziDelloStudio';
 import { avvisoTema } from '../ideeSicure';
 import { briefStorie, chiDelleStorie, compitiDelLotto, conCautelaStoria, promptBlocco, regoleDelloStudio, rifinisciStorie, type ClienteStorie } from '../../storiePrompt';
 import { chiDelBrand, opzioniDalBrand } from '../../semaforoBrand';
+import { righeStoria } from '../../storieSemaforo';
 import { promptCopione, regoleColLuogo, type AnalisiVideo } from '../virali';
 
 const SERVIZI_CENTRO = ['Cardiologia', 'Ortopedia', 'Fisioterapia', 'Nutrizione', 'Ginecologia', 'Dermatologia', 'Ecografie'];
@@ -484,10 +486,14 @@ describe('revisione della PR #54', () => {
       name: 'Centro Medico Prova', sanitario: true, kit: { servizi, persona_scrittura: 'noi' } as never,
       profession: { label: 'Poliambulatorio', settore: 'salute', clientePlurale: 'pazienti', resolved: resolveProfession({ ...CENTRO, servizi } as never) },
     };
-    // Il centro: decide il tema del lotto e, senza tema, il testo della storia.
+    // Il centro che ha la fisioterapia fra i servizi: come prima della
+    // revisione 15, la cautela va sul Mini Esercizio qualunque sia il tema.
+    // Quello senza nessun gesto (carta e penna) diventa un «Consiglio», come
+    // sempre, e resta senza.
     for (const tema of ['', 'Mal di schiena e cervicale', 'Nei e controlli della pelle']) {
-      const fatte = rifinite(delCentro, tema);
+      const fatte = rifinisciStorie(storie as never, delCentro, { tema }) as Array<{ text?: unknown; type?: unknown }>;
       expect(String(fatte[0].text), tema).toMatch(cautela);
+      expect(fatte[1].type, tema).toBe('consiglio');
       expect(String(fatte[1].text), tema).not.toMatch(cautela);
     }
     // La pagina passa il tema del lotto.
@@ -525,6 +531,220 @@ describe('revisione della PR #54', () => {
     expect(regolaDelCentro(centro, opz)).not.toMatch(/radiolog/iu);
     expect(bloccoChiPubblica(centro, opz)).not.toMatch(/radiolog/iu);
     expect(figureDentro('Centro Medico Prova', opz.servizi, chiCentro).map((f) => f.id)).not.toContain('radiologo');
+  });
+});
+
+describe('seconda revisione della PR #54', () => {
+  const RADICE = resolve(__dirname, '../../../../');
+  const sorgente = (f: string) => readFileSync(join(RADICE, f), 'utf8');
+  const CAUTELA = 'Se il sintomo è nuovo, forte o peggiora, fatti vedere prima da un medico.';
+  const centroCon = (servizi: string[]): ClienteStorie => ({
+    name: 'Centro Medico Prova', sanitario: true, kit: { servizi, persona_scrittura: 'noi' } as never,
+    profession: { label: 'Poliambulatorio', settore: 'salute', clientePlurale: 'pazienti', resolved: resolveProfession({ ...CENTRO, servizi } as never) },
+  });
+
+  it('A · post singolo con un avviso: nel prompt c\'è il luogo, non «${ilLuogo}» scritto così', () => {
+    const src = sorgente('supabase/functions/generate-content/index.ts').split('\n');
+    const rigaLuogo = src.find((r) => /^\s*const ilLuogo = /.test(r))!;
+    const riga = src.find((r) => r.startsWith('Prima compila il brief, poi scrivi. Il post è UNA slide:'))!;
+    expect(rigaLuogo).toBeTruthy();
+    expect(riga).toBeTruthy();
+    // La riga vera della funzione, valutata come la valuta Deno.
+    const prompt = (luogo: string, avviso: boolean) => new Function('P', 'avviso', `${rigaLuogo}\nreturn \`${riga}\`;`)({ luogo }, avviso) as string;
+    expect(prompt(getProfession('fisioterapista').luogo, true)).toContain('il testo come prenotare o contattare lo studio;');
+    expect(prompt(getProfession('poliambulatorio').luogo, true)).toContain('il testo come prenotare o contattare il centro;');
+    expect(prompt(getProfession('personal_trainer').luogo, true)).toContain('contattare la palestra;');
+    for (const luogo of ['studio', 'centro', 'palestra']) for (const avviso of [true, false]) expect(prompt(luogo, avviso)).not.toContain('${');
+    expect(prompt('studio', false)).toContain("il titolo è l'hook");
+  });
+
+  it('A · in nessun file una stringa fra virgolette contiene «${»: è un segnaposto che non verrebbe riempito', () => {
+    const file: string[] = [];
+    const giro = (dir: string) => {
+      for (const e of readdirSync(join(RADICE, dir), { withFileTypes: true })) {
+        const f = `${dir}/${e.name}`;
+        if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== '__tests__' && !e.name.startsWith('.')) giro(f); }
+        else if (/\.(?:ts|tsx|jsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) file.push(f);
+      }
+    };
+    giro('src');
+    giro('supabase/functions');
+    expect(file.length).toBeGreaterThan(100);
+    const trovate: string[] = [];
+    for (const f of file) {
+      const testo = sorgente(f);
+      if (!testo.includes('${')) continue;
+      const sf = ts.createSourceFile(f, testo, ts.ScriptTarget.Latest, true, /\.(?:tsx|jsx)$/.test(f) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+      const visita = (n: ts.Node) => {
+        if (n.kind === ts.SyntaxKind.StringLiteral && n.getText(sf).includes('${')) {
+          trovate.push(`${f}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`);
+        }
+        ts.forEachChild(n, visita);
+      };
+      visita(sf);
+    }
+    expect(trovate).toEqual([]);
+  });
+
+  it('B · Mini Esercizio in un centro che ha chi lavora sul movimento: la cautela c\'è sempre', () => {
+    const passi = { type: 'mini_esercizio', headline: 'Muoviti un minuto', text: '1. Alzati dalla sedia.\n2. Fai dieci passi.\n3. Torna seduto.' };
+    const rifinita = (c: ClienteStorie, tema = '') => String((rifinisciStorie([passi] as never, c, { tema }) as Array<{ text?: unknown }>)[0].text);
+    const rigaDelPrompt = (c: ClienteStorie, tema = '') => promptBlocco({ cliente: c, compiti: compitiDelLotto(2, ['mini_esercizio', 'consiglio'], c, tema), tema, oggi: OGGI })
+      .split('\n').find((r) => r.startsWith('- mini_esercizio:')) || '';
+    const cautelaDalSemaforo = (c: ClienteStorie, tema = '') => righeStoria(passi as never, { cliente: c, tema, oggi: OGGI })
+      .flatMap((r) => r.voci).some((v) => (v.proposta || '').includes(CAUTELA));
+
+    // Fisioterapia, osteopatia, chinesiologia fra i servizi, oppure nessun servizio nel Kit.
+    expect(centroDaMovimento(['Cardiologia', 'Fisioterapia'])).toBe(true);
+    expect(centroDaMovimento(['Cardiologia', 'Osteopatia'])).toBe(true);
+    expect(centroDaMovimento(['Cardiologia', 'Chinesiologia'])).toBe(true);
+    expect(centroDaMovimento(['Cardiologia', 'Riabilitazione'])).toBe(true);
+    expect(centroDaMovimento([])).toBe(true);
+    expect(centroDaMovimento(null)).toBe(true);
+    expect(centroDaMovimento(['Cardiologia', 'Nutrizione', 'Dermatologia'])).toBe(false);
+
+    for (const servizi of [['Cardiologia', 'Fisioterapia'], ['Cardiologia', 'Osteopatia'], ['Nutrizione', 'Chinesiologia'], []]) {
+      const c = centroCon(servizi);
+      expect(c.profession!.resolved!.id).toBe('poliambulatorio');
+      expect(chiDelleStorie(c).cautelaEsercizio, servizi.join()).toBe(true);
+      // Senza argomento, con un argomento di movimento e con uno di un altro specialista.
+      for (const tema of ['', 'Mal di schiena in ufficio', 'Il cuore e lo sport', 'Colazione e glicemia']) {
+        expect(rifinita(c, tema), `${servizi.join()} · ${tema}`).toContain(CAUTELA);
+        expect(rigaDelPrompt(c, tema), `${servizi.join()} · ${tema}`).toContain("l'ultima riga è la frase di cautela");
+        expect(cautelaDalSemaforo(c, tema), `${servizi.join()} · ${tema}`).toBe(true);
+      }
+    }
+    // Chi parla resta lo specialista del tema: cambia solo la cautela.
+    expect(chiDelleStorie(centroCon(['Cardiologia', 'Fisioterapia']), 'Il cuore e lo sport').movimento).toBe(false);
+
+    // Un centro senza nessuno che lavora sul movimento: come nella revisione
+    // 15, la cautela arriva solo se il testo la chiede.
+    const senzaMovimento = centroCon(['Cardiologia', 'Nutrizione', 'Dermatologia']);
+    expect(chiDelleStorie(senzaMovimento).cautelaEsercizio).toBe(false);
+    expect(rigaDelPrompt(senzaMovimento)).not.toContain('frase di cautela');
+    const frigo = { type: 'mini_esercizio', headline: 'Guarda nel frigo', text: '1. Apri il frigo.\n2. Conta le verdure.\n3. Scrivi cosa manca.' };
+    const fatta = (c: ClienteStorie) => (rifinisciStorie([frigo] as never, c) as Array<{ text?: unknown; type?: unknown }>)[0];
+    expect(fatta(senzaMovimento).type).toBe('mini_esercizio');
+    expect(String(fatta(senzaMovimento).text)).not.toContain(CAUTELA);
+    // Nel centro con la fisioterapia la prende anche questo, come prima della revisione 15.
+    expect(String(fatta(centroCon(['Nutrizione', 'Fisioterapia'])).text)).toContain(CAUTELA);
+
+    // Il fisioterapista scelto: la riga del prompt è quella di sempre.
+    const delFisio: ClienteStorie = { name: 'Studio Prova', sanitario: true, kit: { servizi: ['Fisioterapia'], persona_scrittura: 'io' } as never, profession: { label: 'Fisioterapista', settore: 'salute', clientePlurale: 'pazienti', resolved: fisio } };
+    expect(rigaDelPrompt(delFisio)).toBe("- mini_esercizio: 3-4 passi numerati separati da \\n, ogni passo col tu all'imperativo («Siediti», «Inclina la testa»), mai all'infinito («Inclinare») (max 200 caratteri). Solo sulla zona che lo studio tratta. Per un profilo sanitario l'ultima riga è la frase di cautela (non conta nei 200 caratteri)");
+    expect(rifinita(delFisio)).toContain(CAUTELA);
+  });
+
+  it('C · i modi di dire non chiamano uno specialista; i temi veri sì', () => {
+    const TUTTI = ['Fisioterapia', 'Nutrizione', 'Psicologia', 'Odontoiatria', 'Logopedia', 'Podologia', 'Ostetricia', 'Ginecologia', 'Dermatologia', 'Cardiologia', 'Ortopedia', 'Oculistica', 'Otorinolaringoiatria', 'Gastroenterologia', 'Neurologia', 'Pediatria', 'Angiologia', 'Pneumologia', 'Allergologia', 'Radiologia', 'Chinesiologia'];
+    const chi = (tema: string) => specialistaPerTema(tema, TUTTI)?.id || null;
+    const casi: Array<[string, string | null]> = [
+      // occhi, naso, gola, bocca, denti
+      ['Esercizi di equilibrio a occhi chiusi per gli over 65', null],
+      ['Chiudi gli occhi e respira: due minuti per rilassarti', null],
+      ['Tieni gli occhi aperti quando scendi le scale', null],
+      ['Occhi stanchi davanti allo schermo: cosa fare', 'oculista'],
+      ['Occhi secchi e lenti a contatto', 'oculista'],
+      ['Inspira dal naso ed espira dalla bocca: la respirazione diaframmatica', null],
+      ['Naso chiuso da settimane: quando farsi vedere', 'otorino'],
+      ['Nodo alla gola prima di una riunione', null],
+      ['Col cuore in gola dopo due rampe di scale', null],
+      ['Mal di gola che non passa', 'otorino'],
+      ['Stringere i denti non serve: il dolore va ascoltato', null],
+      ['Stringi i denti di notte? Può essere bruxismo', 'dentista'],
+      ['In bocca al lupo a chi corre la maratona', null],
+      ['Protesi dentale: come pulirla', 'dentista'],
+      ['Protesi d\'anca: quando si torna a camminare', 'fisioterapista'],
+      ['Gli impianti sportivi del quartiere riaprono', null],
+      // piedi, pelle, capelli
+      ['Esercizi di equilibrio da fare in piedi', null],
+      ['Andare a piedi al lavoro: i benefici', null],
+      ['Sali in punta di piedi: l\'esercizio per i polpacci', null],
+      ['Parti col piede giusto: la prima settimana di allenamento', 'chinesiologo'],
+      ['Piedi piatti nei ragazzi', 'podologo'],
+      ['Callo osseo: quanto ci mette una frattura a guarire', 'ortopedico'],
+      ['Calli e duroni: come trattarli', 'podologo'],
+      ['Appoggio su una gamba sola: il test dell\'equilibrio', null],
+      ['Pelle d\'oca quando fa freddo: perché succede', null],
+      ['Pelle secca in inverno', 'dermatologo'],
+      ['Ne ho fin sopra i capelli del mal di schiena', 'fisioterapista'],
+      // cuore, pressione, stomaco, fegato
+      ['Il cuore pulsante del nostro centro è l\'accoglienza', null],
+      ['Grazie di cuore a chi ci ha scelto quest\'anno', null],
+      ['Problemi di cuore e attività fisica: cosa sapere', 'cardiologo'],
+      ['Camminare fa bene al cuore', 'cardiologo'],
+      ['Sotto pressione? Tre pause attive in ufficio', null],
+      ['Pressione alta: i valori da conoscere', 'cardiologo'],
+      ['Allenarsi a stomaco vuoto: sì o no?', 'chinesiologo'],
+      ['Farfalle nello stomaco prima della gara', null],
+      ['Dolore alla bocca dello stomaco dopo i pasti', 'gastroenterologo'],
+      ['Ci vuole fegato per ricominciare a cinquant\'anni', null],
+      ['Fegato grasso: cosa cambia a tavola', 'gastroenterologo'],
+      // memoria, bambini, vene, polmoni, allergie, esami
+      ['Impara la sequenza a memoria in tre giorni', null],
+      ['I muscoli hanno memoria? Come si riparte dopo un infortunio', 'fisioterapista'],
+      ['Memoria che perde colpi dopo i 70 anni', 'neurologo'],
+      ['Dormire come un bambino: la routine della sera', null],
+      ['Febbre nel bambino: quando chiamare', 'pediatra'],
+      ['Varicella: quando si torna a scuola', 'pediatra'],
+      ['Vene varicose: quando farsi vedere', 'angiologo'],
+      ['Una presenza capillare sul territorio', null],
+      ['Respira a pieni polmoni: l\'esercizio del mattino', null],
+      ['Fame d\'aria sotto sforzo', 'pneumologo'],
+      ['Allergico alla palestra? Parti da dieci minuti', 'chinesiologo'],
+      ['Allergia ai pollini: come prepararsi', 'allergologo'],
+      ['Cassa di risonanza: perché parliamo di prevenzione', null],
+      // parto, voce, parole
+      ['Da dove parto per tornare a correre?', null],
+      ['Dopo il parto: quando riprendere a muoversi', 'ostetrica'],
+      ['Un percorso travagliato: la storia di un rientro in campo', null],
+      ['Collo dell\'utero: quando fare la visita', 'ginecologo'],
+      ['Il collo di bottiglia della tua giornata è la sedia', null],
+      ['Te lo spieghiamo a voce in visita', null],
+      ['Leggi ad alta voce l\'etichetta prima di comprare', null],
+      ['Voce rauca da settimane', 'logopedista'],
+      ['Lordosi pronunciata: cosa vuol dire', null],
+      ['Mio figlio non pronuncia la erre', 'logopedista'],
+      // stress, coppia, panico, lutto
+      ['Frattura da stress nei runner', 'ortopedico'],
+      ['Stress meccanico sui tendini: quanto carico', 'fisioterapista'],
+      ['Stress da lavoro e sonno', 'psicologo'],
+      ['Esercizi da fare in coppia a casa', null],
+      ['Terapia di coppia: quando serve', 'psicologo'],
+      ['Un traguardo emozionante: dieci anni del centro', null],
+      ['Riconoscere le emozioni nei bambini', 'psicologo'],
+      ['Febbre alta nel bambino? Niente panico', 'pediatra'],
+      ['Attacchi di panico: i segnali', 'psicologo'],
+      ['Il centro resta chiuso per lutto lunedì', null],
+      ['Distorsioni cognitive: i pensieri che ingannano', 'psicologo'],
+      ['Distorsione alla caviglia: cosa fare subito', 'fisioterapista'],
+      // forza, chili, pranzo, strappi
+      ['I punti di forza del nostro centro', null],
+      ['Per forza devo operarmi?', null],
+      ['Allenamento di forza dopo i 60 anni', 'chinesiologo'],
+      ['Allenamento con manubri da 2 chili', 'chinesiologo'],
+      ['Ho preso cinque chili in inverno', 'nutrizionista'],
+      ['Tre esercizi da fare in pausa pranzo', null],
+      ['Cosa mettere nel pranzo al lavoro', 'nutrizionista'],
+      ['Uno strappo alla regola a Natale non rovina la dieta', 'nutrizionista'],
+      ['Strappo al polpaccio: i tempi di recupero', 'fisioterapista'],
+      ['Lasciati l\'inverno alle spalle', null],
+      ['Dolore alle spalle dopo il nuoto', 'fisioterapista'],
+      ['Ernia iatale: i sintomi', 'gastroenterologo'],
+      ['Ernia del disco: quando operare', 'fisioterapista'],
+      ['Muscoli agonisti e antagonisti: come lavorano insieme', null],
+      ['La scheda paziente: cosa annotiamo', null],
+      ['La scheda di allenamento per chi inizia', 'chinesiologo'],
+    ];
+    const sbagliati = casi.filter(([tema, atteso]) => chi(tema) !== atteso).map(([tema, atteso]) => `${tema} → ${chi(tema)} (atteso ${atteso})`);
+    expect(sbagliati).toEqual([]);
+    // Il caso della revisione, in un centro che ha proprio l'oculista.
+    expect(specialistaPerTema('Esercizi di equilibrio a occhi chiusi per gli over 65', ['Oculistica', 'Fisioterapia'])).toBeNull();
+    // I temi fissati dal punto 7 della prima revisione restano com'erano.
+    const K = ['Cardiologia', 'Psicologia', 'Fisioterapia'];
+    expect(specialistaPerTema('Il cuore dello sportivo: quando fare una visita', K)?.id).toBe('cardiologo');
+    expect(specialistaPerTema('Ci sta a cuore la tua salute', K)).toBeNull();
+    expect(specialistaPerTema('Ti si chiude lo stomaco prima di una gara', [...K, 'Gastroenterologia'])).toBeNull();
   });
 });
 

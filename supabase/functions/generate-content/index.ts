@@ -460,7 +460,7 @@ Rispondi SOLO con JSON valido.`;
     const userPrompt = isSinglePost
       ? `Scrivi un post singolo Instagram su: "${topic.trim()}"${angoloRichiesto}
 
-Prima compila il brief, poi scrivi. Il post è UNA slide: ${avviso ? "il titolo dice l'avviso, il sottotitolo le date o cosa cambia, il testo come prenotare o contattare ${ilLuogo}" : "il titolo è l'hook, il testo dà la contrarian take con la prova e il payoff"}; la caption porta il resto del corpo e la CTA.
+Prima compila il brief, poi scrivi. Il post è UNA slide: ${avviso ? `il titolo dice l'avviso, il sottotitolo le date o cosa cambia, il testo come prenotare o contattare ${ilLuogo}` : "il titolo è l'hook, il testo dà la contrarian take con la prova e il payoff"}; la caption porta il resto del corpo e la CTA.
 
 Rispondi con questo JSON esatto:
 {
