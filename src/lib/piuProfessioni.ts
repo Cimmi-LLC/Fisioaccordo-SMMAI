@@ -88,11 +88,15 @@ const elenco = (l: string[]): string => (l.length <= 1 ? l.join('') : `${l.slice
 export function testoAvvisoPiuProfessioni(esito: EsitoPiuProfessioni, professione: unknown, professioneCustom?: unknown): { titolo: string; frasi: string[] } {
   const frasi: string[] = [];
   if (esito.professioni.length >= 2) frasi.push(`Sul sito vedo ${elenco(esito.professioni.slice(0, 4))}.`);
-  else if (esito.parola) frasi.push(`Lo studio si presenta come ${esito.parola}.`);
+  else if (esito.parola) frasi.push(`${professione === 'poliambulatorio' ? 'Il centro' : 'Lo studio'} si presenta come ${esito.parola}.`);
 
   const custom = typeof professioneCustom === 'string' ? professioneCustom.trim() : '';
   if (professione === 'poliambulatorio') {
-    frasi.push('Per ora scrivo per lo studio nel suo insieme, non per ogni singola professione.');
+    // Revisione 15 (09/12/2026): il centro parla come centro e, tema per
+    // tema, con le parole dello specialista che se ne occupa.
+    frasi.push('Scrivo come centro: su ogni argomento parla lo specialista che se ne occupa, fra quelli dei servizi del Brand Kit.');
+    frasi.push('Tieni i servizi del Brand Kit aggiornati e, prima di pubblicare, fai rileggere il contenuto a quello specialista.');
+    return { titolo: 'Il tuo centro ha più professioni', frasi };
   } else if (isProfessionId(professione)) {
     const nome = professione === 'altro' ? custom : getProfession(professione).label;
     frasi.push(nome

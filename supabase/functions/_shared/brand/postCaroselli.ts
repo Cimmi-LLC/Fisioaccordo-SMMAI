@@ -102,9 +102,58 @@ const PAROLE_VUOTE = new Set([
   'mentre', 'invece', 'quindi', 'allora', 'mal', 'peggiore', 'migliore', 'meglio', 'peggio', 'bisogna',
 ]);
 
+// Revisione 15: i temi delle altre professioni. Si guardano DOPO quelli sopra,
+// così «Stress e cervicale» resta COLLO; servono dove prima vinceva la parola
+// più lunga («Paura del parto al terzo trimestre» dava TRIMESTRE).
+const TEMI_ALTRI: Array<[RegExp, string]> = [
+  [/^(?:dent[ei]|dental\p{L}*|carie)$/u, 'DENTI'],
+  [/^(?:gengiv\p{L}*)$/u, 'GENGIVE'],
+  [/^(?:apparecchi\p{L}*|ortodon\p{L}*)$/u, 'APPARECCHIO'],
+  [/^(?:impiant\p{L}*)$/u, 'IMPIANTO'],
+  [/^(?:ansi[ae]|ansios\p{L}*)$/u, 'ANSIA'],
+  [/^(?:panico)$/u, 'PANICO'],
+  [/^(?:stress)$/u, 'STRESS'],
+  [/^(?:autostima)$/u, 'AUTOSTIMA'],
+  [/^(?:umore)$/u, 'UMORE'],
+  [/^(?:coppia)$/u, 'COPPIA'],
+  [/^(?:parto|preparto|travagli\p{L}*)$/u, 'PARTO'],
+  [/^(?:allattament\p{L}*)$/u, 'ALLATTAMENTO'],
+  [/^(?:menopaus\p{L}*)$/u, 'MENOPAUSA'],
+  [/^(?:linguaggio)$/u, 'LINGUAGGIO'],
+  [/^(?:voce|disfoni\p{L}*)$/u, 'VOCE'],
+  [/^(?:balbuz\p{L}*)$/u, 'BALBUZIE'],
+  [/^(?:deglutizion\p{L}*)$/u, 'DEGLUTIZIONE'],
+  [/^(?:unghi[ae])$/u, 'UNGHIA'],
+  [/^(?:scarp[ae]|calzatur\p{L}*)$/u, 'SCARPE'],
+  [/^(?:pelle|cutane\p{L}*)$/u, 'PELLE'],
+  [/^(?:macchi[ae])$/u, 'MACCHIE'],
+  [/^(?:rugh[ae])$/u, 'RUGHE'],
+  [/^(?:acne)$/u, 'ACNE'],
+  [/^(?:pression\p{L}*|ipertension\p{L}*)$/u, 'PRESSIONE'],
+  [/^(?:colesterol\p{L}*)$/u, 'COLESTEROLO'],
+  [/^(?:cuore|cardiac\p{L}*)$/u, 'CUORE'],
+  [/^(?:tiroid\p{L}*)$/u, 'TIROIDE'],
+  [/^(?:glicemi\p{L}*|diabet\p{L}*)$/u, 'GLICEMIA'],
+  [/^(?:vista|occhi\p{L}*)$/u, 'VISTA'],
+  [/^(?:udito|orecchi\p{L}*)$/u, 'UDITO'],
+  [/^(?:allergi\p{L}*)$/u, 'ALLERGIA'],
+  [/^(?:prevenzion\p{L}*)$/u, 'PREVENZIONE'],
+  [/^(?:colazion\p{L}*)$/u, 'COLAZIONE'],
+  [/^(?:spesa)$/u, 'SPESA'],
+  [/^(?:fame)$/u, 'FAME'],
+  [/^(?:metabolism\p{L}*)$/u, 'METABOLISMO'],
+  [/^(?:peso|dimagr\p{L}*)$/u, 'PESO'],
+  [/^(?:allenament\p{L}*)$/u, 'ALLENAMENTO'],
+  [/^(?:forza)$/u, 'FORZA'],
+];
+
 /** La parola del tema in maiuscolo per «Commenta PAROLA»: «collo e vertigini» → «COLLO». */
 function temaDi(parola: string): string | null {
   for (const [re, tema] of TEMI) if (re.test(parola)) return tema;
+  return null;
+}
+function temaAltroDi(parola: string): string | null {
+  for (const [re, tema] of TEMI_ALTRI) if (re.test(parola)) return tema;
   return null;
 }
 
@@ -114,10 +163,12 @@ function temaDi(parola: string): string | null {
  * Il primo testo comanda: il tema chiesto dallo studio vince sul titolo.
  */
 export function parolaChiave(...testi: Array<string | null | undefined>): string {
-  for (const t of testi) {
-    for (const w of paroleDi(String(t || ''))) {
-      const tema = temaDi(w);
-      if (tema) return tema;
+  for (const cerca of [temaDi, temaAltroDi]) {
+    for (const t of testi) {
+      for (const w of paroleDi(String(t || ''))) {
+        const tema = cerca(w);
+        if (tema) return tema;
+      }
     }
   }
   for (const t of testi) {
@@ -163,7 +214,7 @@ export function parolaSulTema(parola: string, ...testi: Array<string | null | un
   if (!p) return false;
   for (const t of testi) {
     for (const w of paroleDi(String(t || ''))) {
-      if (w === p || temaDi(w) === p.toLocaleUpperCase('it') || (p.length >= 5 && w.startsWith(p.slice(0, 5)))) return true;
+      if (w === p || temaDi(w) === p.toLocaleUpperCase('it') || temaAltroDi(w) === p.toLocaleUpperCase('it') || (p.length >= 5 && w.startsWith(p.slice(0, 5)))) return true;
     }
   }
   return false;
@@ -272,6 +323,17 @@ export function ctaPerPersona(lista: unknown, persona: 'io' | 'noi'): string[] {
 export const REGOLA_AFFERMAZIONI = `=== AFFERMAZIONI SUL CORPO DI CHI LEGGE ===
 - Mai sentenze assolute su chi legge («Non hai i muscoli corti, hai i muscoli deboli», «il tuo problema è X»): non l'hai visitato. Dillo come possibilità frequente: «spesso», «in molti casi», «può succedere che».
 - La contrarian take resta forte, ma vale per tanti, non per tutti: lascia sempre spazio alla visita.`;
+
+/**
+ * Come REGOLA_AFFERMAZIONI, senza l'esempio sui muscoli per chi non lavora
+ * sul movimento (revisione 15: finiva nei prompt di nutrizionisti e dentisti).
+ */
+export function regolaAffermazioni(movimento = true): string {
+  if (movimento) return REGOLA_AFFERMAZIONI;
+  return `=== AFFERMAZIONI SU CHI LEGGE ===
+- Mai sentenze assolute su chi legge («il tuo problema è X», «a te serve Y», «è colpa di Z»): non l'hai visitato. Dillo come possibilità frequente: «spesso», «in molti casi», «può succedere che».
+- La contrarian take resta forte, ma vale per tanti, non per tutti: lascia sempre spazio alla visita.`;
+}
 
 // ── Ultimi contenuti del brand ──────────────────────────────────────
 
@@ -684,11 +746,11 @@ export function confrontoFarmaci(testo: string): Voce[] {
 }
 
 /** Perché una copertina va cambiata, in poche parole; vuota se va bene. */
-export function motivoCopertina(titolo: unknown, sanitario: boolean): string {
+export function motivoCopertina(titolo: unknown, sanitario: boolean, disciplina?: string | null): string {
   const t = String(titolo ?? '');
   if (!t.trim()) return '';
   if (sanitario && claimSanitari(t).length > 0) return 'prometteva un risultato';
-  if (sanitario && confrontoFarmaci(t).length > 0) return 'metteva a confronto farmaco e fisioterapia';
+  if (sanitario && confrontoFarmaci(t).length > 0) return disciplina && disciplina !== 'la fisioterapia' ? `metteva un farmaco a confronto con ${disciplina}` : 'metteva a confronto farmaco e fisioterapia';
   if (sanitario && promozioniSanitarie(t).length > 0) return 'era una promozione';
   if (sanitario && minacceDaPrenotazione(t).length > 0) return 'faceva paura per far prenotare';
   if (formuleDaVenditore(t).length > 0) return 'era una formula da venditore';
@@ -774,9 +836,20 @@ export function copertinaSenzaPromesse<T extends { slides?: SlideCopia[]; titolo
  * fisioterapica?»). Vuota se il tema non li tocca.
  */
 export function regolaFarmaci(...testi: Array<string | null | undefined>): string {
+  return regolaFarmaciDi(null, ...testi);
+}
+
+/**
+ * Come regolaFarmaci, con la disciplina di chi pubblica («il percorso
+ * alimentare», «la psicoterapia»: revisione 15). Senza, è la regola di sempre.
+ */
+export function regolaFarmaciDi(disciplina: string | null | undefined, ...testi: Array<string | null | undefined>): string {
   if (!testi.some((t) => toccaFarmaci(String(t || '')))) return '';
+  const confronto = disciplina && disciplina !== 'la fisioterapia'
+    ? `- Mai mettere un farmaco a confronto con ${disciplina} («meglio questo dei farmaci», «la pillola nasconde il dolore», «invece degli antinfiammatori»): chi legge può avere quella terapia prescritta dal medico.`
+    : '- Mai mettere a confronto farmaco e fisioterapia («farmaci o fisioterapia?», «la pillola nasconde il dolore», «invece degli antinfiammatori»): chi legge può avere quella terapia prescritta dal medico.';
   return `=== FARMACI, PRESIDI E PRESCRIZIONI ===
-- Mai mettere a confronto farmaco e fisioterapia («farmaci o fisioterapia?», «la pillola nasconde il dolore», «invece degli antinfiammatori»): chi legge può avere quella terapia prescritta dal medico.
+${confronto}
 - Spiega cosa fa il tuo lavoro, senza dire niente contro farmaci, collari, plantari o terapie prescritte; le terapie le decide il medico.
 - Nella caption e nell'ultima slide (sopra il pulsante) c'è sempre questa frase, uguale: «${FRASE_MEDICO_FARMACI}»
 - Nessuna promessa in copertina («Risolvi…», «Elimina…», «Dimentica…»).`;
@@ -1045,6 +1118,8 @@ export type OpzioniRifinitura = {
   /** La richiesta scritta dallo studio. */
   tema: string;
   oggi?: Date;
+  /** Revisione 15: la disciplina di chi pubblica («il percorso alimentare»), per dire perché una copertina è stata cambiata. */
+  disciplina?: string | null;
 };
 
 type CopiaDaRifinire = CopiaConTesti & { hook_principale?: unknown; brief?: unknown };
@@ -1074,7 +1149,7 @@ export function rifinisci<T extends CopiaDaRifinire>(c: T, o: OpzioniRifinitura)
   const cop = copertinaSenzaPromesse(copia, o.sanitario, o.tema);
   copia = cop.copia;
   if (cop.tolta && cop.messa) {
-    const motivo = motivoCopertina(cop.tolta, o.sanitario);
+    const motivo = motivoCopertina(cop.tolta, o.sanitario, o.disciplina);
     const da = cop.fonte === 'brief' ? "un'alternativa del brief" : cop.fonte === 'titolo' ? 'il titolo del carosello' : 'una copertina scritta dal tema, senza promesse';
     di(`Copertina cambiata: «${cop.tolta}» ${motivo || 'prometteva un risultato'}; ho messo «${cop.messa}», ${da}.`);
   }

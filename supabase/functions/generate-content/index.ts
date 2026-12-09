@@ -4,7 +4,8 @@ import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { callGeminiWithRetry, type GeminiCallResult } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
-import { resolveProfession, professionPromptBlock, professionKeywordExamples, delLuogo, nelMioLuogo, ilCliente } from "../_shared/brand/profession.ts";
+import { resolveProfession, professionKeywordExamples, delLuogo, nelMioLuogo, ilCliente } from "../_shared/brand/profession.ts";
+import { bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, profiloPerImmagini } from "../_shared/brand/specialisti.ts";
 import {
   pubblicoDelBrand, formatoPerId, bloccoFormato, elencoFormati, regoleMetodo, SCHEMA_BRIEF,
   controlliMeccanici, promptGiudice, leggiGiudizio, regolaCoseDelBrand, senzaClaim,
@@ -12,7 +13,7 @@ import {
 } from "../_shared/brand/metodoCopy.ts";
 import {
   avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, causeEscluse, anniSbagliati, hashtagSicuri, alSingolare,
-  giaDetto, regolaUltimiContenuti, REGOLA_SEMAFORO, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
+  giaDetto, regolaUltimiContenuti, regolaSemaforo, figureDentro, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
   farmaciSenzaMedico, formuleDaVenditore, esempioToCopiato, fattiNonNelKit, giorniSbagliati, regolaAltraProfessione,
   linguaggioCheAllarma, storieConEsito, datiNelTesto, fattiSulloStudio,
   regolaCampoDelloStudio, professionistaDiFuori, serviziInCattivaLuce,
@@ -20,8 +21,8 @@ import {
 import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shared/brand/serviziDelloStudio.ts";
 import {
   eAvvisoDiServizio, regolaAvvisoServizio, parolaChiaveSicura, ctaDecisa, unaSolaCta, pluraleConIo, ctaPerPersona,
-  REGOLA_AFFERMAZIONI, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
-  regolaFarmaci, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, minacceDaPrenotazione,
+  regolaAffermazioni, slideDaCopy, copertinaTroppoLunga, COPERTINA_MAX_CARATTERI,
+  regolaFarmaciDi, testoDaArchiviare, suOgniTesto, rifinisci, correzioniPersona, avvisoHashtagTolti, minacceDaPrenotazione,
   parolaCoerente,
 } from "../_shared/brand/postCaroselli.ts";
 import { testoDelKit } from "../_shared/brand/ideeSicure.ts";
@@ -264,7 +265,6 @@ serve(async (req) => {
       }
     }
 
-    const brandName = brandData?.nome_business || "Studio";
     const tema = typeof temaRichiesto === "string" && temaRichiesto.trim() ? temaRichiesto.trim() : topic.trim();
     const personaIo = brandData?.persona_scrittura === "io";
     const persona: "io" | "noi" = personaIo ? "io" : "noi";
@@ -278,6 +278,16 @@ serve(async (req) => {
     // dal brand e dal topic. Decide lessico, esempi e immagini del prompt.
     const prof = resolveProfession(brandData, topic);
     const P = prof.profile;
+    const brandName = brandData?.nome_business || (P.luogo === "centro" ? "Centro" : P.luogo === "palestra" ? "Palestra" : "Studio");
+    // Revisione 15 (09/12/2026): esempi, campo e disciplina di chi pubblica;
+    // per un centro sono quelli dello specialista che parla su questo tema.
+    const serviziKit = Array.isArray(brandData?.servizi) ? brandData.servizi : [];
+    const pt = profiloDelTema(prof, { tema, servizi: serviziKit });
+    const chi = pt.chi;
+    const E = pt.esempi;
+    const movimento = delMovimento(prof, { tema, servizi: serviziKit });
+    const ilLuogo = P.luogo === "palestra" ? "la palestra" : P.luogo === "centro" ? "il centro" : "lo studio";
+    const delTuoLuogo = P.luogo === "palestra" ? "della tua palestra" : `del tuo ${P.luogo}`;
 
     // A chi si parla: B2B scelto nel kit, oppure un target fatto solo di
     // professionisti (avatar_type resta B2C di default anche per GestioMed).
@@ -287,6 +297,9 @@ serve(async (req) => {
       pubblico,
       lettori: pubblico === "B2B" ? (target || "i titolari degli studi") : P.clientePlurale,
       sanitario: prof.id !== "altro",
+      unaCausa: chi.unaCausa,
+      luogo: P.luogo,
+      ovvieta: movimento ? null : E.azioneVaga,
     };
     const chiLegge = pubblico === "B2B" ? "il titolare che legge" : ilCliente(P);
     // GestioMed o un'agenzia parlano agli studi ma uno studio non ce l'hanno:
@@ -328,12 +341,12 @@ ${brand.identita_core ? `Identità: ${brand.identita_core}` : ""}
 ${target || "pubblico generale"}
 
 === VOCE OBBLIGATORIA ===
-${regolaTono(brand.tono_voce)}
+${regolaTono(brand.tono_voce, undefined, E)}
 Persona: ${fornitore ? (brand.persona_scrittura === "io" ? "prima persona singolare" : "prima persona plurale") : persona}
 ${fornitore
   ? `→ Chi pubblica NON è uno studio: è ${brandName}, che lavora per gli studi. Usa '${persona.includes("singolare") ? "io" : "noi"}' come ${brandName}. MAI 'nel nostro studio', 'i nostri pazienti', 'abbiamo risolto in studio': lo studio e i pazienti sono di chi legge.`
   : persona.includes("singolare") ? `→ Usa 'io', 'il mio ${luogo}', verbi alla prima persona singolare («uso», «ti spiego», «chiamami»). MAI 'noi', 'il nostro team', «utilizziamo», «chiamaci».` : `→ Usa 'noi', '${nelMioLuogo(P, true)}'. MAI 'io'.`}
-${regolaGenereDiChiAscolta(brand.target_pazienti)}
+${regolaGenereDiChiAscolta(brand.target_pazienti, E.senzaGenere)}
 
 === SERVIZI DEL BRAND (riferisciti SOLO a questi; funzioni o risultati non scritti qui non esistono) ===
 ${servizi.length > 0 ? servizi.join(" · ") : "(non indicati: non nominare servizi)"}
@@ -368,18 +381,23 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
     // Tema di un'altra professione confermato dalla pagina (revisione v5: «La
     // dieta giusta per dimagrire dopo le feste»): si resta sul proprio campo.
     const kitTesto = `${prof.label}\n${testoDelKit(brandData)}`;
-    const regolaTemaAltrui = metodo.sanitario ? regolaAltraProfessione(tema, kitTesto, brandData?.servizi) : "";
+    const regolaTemaAltrui = metodo.sanitario ? regolaAltraProfessione(tema, kitTesto, brandData?.servizi, chi) : "";
     // Farmaci e presidi (revisione v5, bloccante): frase fissa, niente confronto.
-    const regolaFarmaciTema = regolaFarmaci(tema, topic, angolo);
+    const regolaFarmaciTema = regolaFarmaciDi(chi.disciplina, tema, topic, angolo);
     // Revisione v7 (08/12/2026): il nutrizionista fra i servizi del Kit è
     // «il nutrizionista del nostro studio», mai «affidati a un nutrizionista»;
     // un servizio del Kit non è mai l'errore da ribaltare («L'errore di
     // rilassare la schiena bloccata» in uno studio con la massoterapia).
-    const serviziKit = Array.isArray(brandData?.servizi) ? brandData.servizi : [];
-    // Il nutrizionista (o lo psicologo) che scrive per sé non rimanda a sé stesso.
-    const conAltriNelloStudio = !!brandData && !fornitore && prof.id !== "nutrizionista" && prof.id !== "psicologo";
-    const regolaStudio = conAltriNelloStudio ? regolaCampoDelloStudio(tema, kitTesto, serviziKit) : "";
-    const regolaServizi = brandData && !fornitore ? regolaServiziDelloStudio(serviziKit) : "";
+    // Chi scrive per sé non rimanda a sé stesso (il nutrizionista, lo
+    // psicologo…): lo salta il semaforo, che conosce chi pubblica (revisione 15:
+    // prima erano due professioni scritte qui a mano).
+    const conAltriNelloStudio = !!brandData && !fornitore;
+    const regolaStudio = conAltriNelloStudio ? regolaCampoDelloStudio(tema, kitTesto, serviziKit, chi) : "";
+    const regolaServizi = brandData && !fornitore ? regolaServiziDelloStudio(serviziKit, { luogo: P.luogo, movimento }) : "";
+    // Le figure che il Kit ha dentro (nel centro tutti gli specialisti).
+    const figureDelKit = conAltriNelloStudio ? figureDentro(kitTesto, serviziKit, chi) : [];
+    // Scene e parole per le foto: per un centro sono quelle dello specialista del tema.
+    const PI = profiloPerImmagini(prof, { tema, servizi: serviziKit });
     const suffissoStudio = delloStudio(P.luogo, personaIo);
 
     const isSinglePost = postType === "post-singolo" || postType === "reel";
@@ -405,13 +423,13 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
 Scegli il format che porta il topic al contrasto più forte, e segui le sue parti in ordine (slide 1 = copertina, ultima = CTA):
 ${elencoFormati()}`;
 
-    const systemPrompt = `Sei il copywriter di "${brandName}" (${prof.label}). Scrivi caroselli Instagram che si salvano e portano contatti, con il metodo della Short Form Academy di Kallaway.
+    const systemPrompt = `Sei il copywriter di "${brandName}"${prof.source === "default" ? "" : ` (${prof.label})`}. Scrivi caroselli Instagram che si salvano e portano contatti, con il metodo della Short Form Academy di Kallaway.
 ${brandContext}
 
-${professionPromptBlock(prof)}
+${bloccoChiPubblica(prof, { tema, servizi: serviziKit, io: personaIo })}
 
 ${regoleMetodo(metodo)}
-${metodo.sanitario ? `\n${REGOLA_SEMAFORO}\n` : ""}${metodo.sanitario && pubblico === "B2C" ? `\n${REGOLA_AFFERMAZIONI}\n` : ""}
+${metodo.sanitario ? `\n${regolaSemaforo(chi)}\n` : ""}${metodo.sanitario && pubblico === "B2C" ? `\n${regolaAffermazioni(movimento)}\n` : ""}
 === DATA ===
 ${regolaData(oggi)}
 
@@ -424,21 +442,21 @@ ${sceltaFormato}
 ${regolaCta}
 
 === REGOLE keywords_stock ===
-Per ogni slide: qual è il messaggio emotivo → quale scena fotografabile lo mostra, ambientata dove lavora chi pubblica (${P.imageScene}) → 3 keywords inglesi CONCRETE per Pixabay.
-- Una scena, non un concetto. Sempre in inglese. ${P.imageSubject} deve essere riconoscibile.
+Per ogni slide: qual è il messaggio emotivo → quale scena fotografabile lo mostra, ambientata dove lavora chi pubblica (${PI.imageScene}) → 3 keywords inglesi CONCRETE per Pixabay.
+- Una scena, non un concetto. Sempre in inglese. ${PI.imageSubject} deve essere riconoscibile.
 - Vietate le parole generiche: "health", "wellness", "people", "man", "woman", "person", "lifestyle". Vietate le keywords di un altro mestiere.
 Esempi corretti:
-${professionKeywordExamples(prof)}
+${professionKeywordExamples({ ...prof, profile: PI })}
 
 Rispondi SOLO con JSON valido.`;
 
     const angoloRichiesto = (avviso ? "" : typeof angolo === "string" && angolo.trim() ? `\nAngolo già scelto (la contrarian take da sviluppare): «${angolo.trim()}»` : "")
-      + (tema !== topic.trim() ? `\nRichiesta originale dello studio: «${tema}»` : "");
+      + (tema !== topic.trim() ? `\nRichiesta originale ${delLuogo(P)}: «${tema}»` : "");
 
     const userPrompt = isSinglePost
       ? `Scrivi un post singolo Instagram su: "${topic.trim()}"${angoloRichiesto}
 
-Prima compila il brief, poi scrivi. Il post è UNA slide: ${avviso ? "il titolo dice l'avviso, il sottotitolo le date o cosa cambia, il testo come prenotare o contattare lo studio" : "il titolo è l'hook, il testo dà la contrarian take con la prova e il payoff"}; la caption porta il resto del corpo e la CTA.
+Prima compila il brief, poi scrivi. Il post è UNA slide: ${avviso ? "il titolo dice l'avviso, il sottotitolo le date o cosa cambia, il testo come prenotare o contattarci" : "il titolo è l'hook, il testo dà la contrarian take con la prova e il payoff"}; la caption porta il resto del corpo e la CTA.
 
 Rispondi con questo JSON esatto:
 {
@@ -570,7 +588,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       if (metodo.sanitario) {
         // Rev8: anche il linguaggio che allarma e la storia di un paziente
         // raccontata col risultato.
-        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t), ...formuleDaVenditore(t), ...linguaggioCheAllarma(t), ...storieConEsito(t), ...minacceDaPrenotazione(t)]) {
+        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t, chi), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t, chi), ...formuleDaVenditore(t), ...linguaggioCheAllarma(t), ...storieConEsito(t), ...minacceDaPrenotazione(t)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }
@@ -579,7 +597,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       // di riapertura inventata, «45 minuti» della prima visita usati per ogni
       // appuntamento). Tono: l'esempio del Kit copiato parola per parola.
       // Rev8: parcheggio, indirizzo e frasi «in studio…» col solo Kit.
-      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...datiNelTesto(t, fontiKit), ...fattiSulloStudio(t, fontiKit), ...esempioToCopiato(t)]) {
+      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...datiNelTesto(t, fontiKit), ...fattiSulloStudio(t, fontiKit, chi), ...esempioToCopiato(t)]) {
         out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
       }
       if (personaIo && !fornitore) {
@@ -587,12 +605,12 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       }
       // Prova dal vivo del 09/12/2026: «Mentre sei seduta» con un target misto.
       if (brandData && !parlaDiDonne(target) && !parlaDiDonne(`${topic} ${tema}`)) {
-        for (const f of femminileATu(t).slice(0, 4)) out.push(`genere sbagliato: il target non è solo di donne, ma qui chi legge è al femminile («${f}»). Riscrivi la frase senza genere («ti svegli col collo bloccato») o al maschile.`);
+        for (const f of femminileATu(t).slice(0, 4)) out.push(`genere sbagliato: il target non è solo di donne, ma qui chi legge è al femminile («${f}»). Riscrivi la frase senza genere («${E.senzaGenere[0]}») o al maschile.`);
       }
       // Revisione v7: professionista dello studio mandato fuori, servizio del
       // Kit chiamato errore.
       if (brandData && !fornitore) {
-        for (const v of [...(conAltriNelloStudio ? professionistaDiFuori(t, kitTesto, serviziKit) : []), ...serviziInCattivaLuce(t, kitTesto, serviziKit)]) {
+        for (const v of [...(conAltriNelloStudio ? professionistaDiFuori(t, kitTesto, serviziKit, chi) : []), ...serviziInCattivaLuce(t, kitTesto, serviziKit, chi)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }
@@ -682,7 +700,7 @@ Riscrivi il JSON completo, stessa struttura.`;
     // formule da venditore, copertina senza promesse né confronti (scritta
     // dal tema se il brief non ne ha una pulita), giorno della settimana e
     // date sull'immagine (avviso), frase del medico (farmaci e presidi).
-    const rifinito = rifinisci(parsed, { sanitario: metodo.sanitario, avviso, tema, oggi });
+    const rifinito = rifinisci(parsed, { sanitario: metodo.sanitario, avviso, tema, oggi, disciplina: chi.disciplina });
     parsed = rifinito.copia;
     correzioni.push(...rifinito.correzioni.filter((x) => !correzioni.includes(x)));
 
@@ -690,16 +708,17 @@ Riscrivi il JSON completo, stessa struttura.`;
     // professionista dello studio si porta dentro qui («Affidati a un
     // nutrizionista» → «Affidati al nutrizionista del nostro studio»).
     if (conAltriNelloStudio) {
-      const fuori = professionistaDiFuori(testoDi(parsed), kitTesto, serviziKit).map((v) => v.frase);
+      const fuori = professionistaDiFuori(testoDi(parsed), kitTesto, serviziKit, chi).map((v) => v.frase);
+      const figure = figurePerRiscrivere(figureDelKit.map((x) => x.id));
       if (fuori.length > 0) {
         const fatti: Array<{ da: string; a: string }> = [];
         parsed = suOgniTesto(parsed, (t: string) => {
-          const r = frasiAlloStudio(t, fuori, suffissoStudio);
+          const r = frasiAlloStudio(t, fuori, suffissoStudio, figure || undefined);
           fatti.push(...r.cambi);
           return r.testo;
         });
         for (const x of fatti) {
-          const frase = `Ho corretto «${x.da}» in «${x.a}»: il professionista è fra i servizi del tuo studio.`;
+          const frase = `Ho corretto «${x.da}» in «${x.a}»: il professionista è fra i servizi ${delTuoLuogo}.`;
           if (!correzioni.includes(frase)) correzioni.push(frase);
         }
       }
@@ -729,6 +748,8 @@ Riscrivi il JSON completo, stessa struttura.`;
       // Rev8: sta a parte dalle fonti, così i fatti si leggono sul testo finito.
       richiesta: richiestaIntera,
       fattiStudio,
+      // Revisione 15: i messaggi parlano del luogo e della disciplina di chi pubblica.
+      chi,
     });
     // Minacce per far prenotare: regola del modulo Post, il nucleo del
     // semaforo non la conosce (la pagina la mostra nella stessa riga).

@@ -5,20 +5,21 @@ import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
-import { resolveProfession, professionPromptBlock, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { delLuogo, nelMioLuogo, resolveProfession, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, type ProfiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
-  FRASE_CAUTELA, REGOLA_SEMAFORO, alSingolare, avvisiSemaforo, datiChiestiNonNelKit, regolaAltraProfessione, regolaData, regolaFattiStudio,
+  FRASE_CAUTELA, alSingolare, avvisiSemaforo, datiChiestiNonNelKit, esteticaPropria, figureDentro, regolaAltraProfessione, regolaData, regolaFattiStudio, regolaSemaforo,
   regolaTono, regolaUltimiContenuti, temaDaConfermare, temaFuoriRegole, type ContenutoPrecedente,
   professionistaDiFuori, regolaCampoDelloStudio,
 } from "../_shared/brand/semaforo.ts";
 import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shared/brand/serviziDelloStudio.ts";
 import {
-  PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, TIPI_GANCIO, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente,
+  PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente,
   captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
   ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, gestoDellAzione, hashtagDiNicchia,
   istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
-  tempiDaParole, temaChiedeFattiStudio, vociPersona, type AngoloReel, type PezziScript,
+  tempiDaParole, temaChiedeFattiStudio, tipiGancio, vociPersona, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
 import { AVVISO_TELEFONO, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
@@ -30,7 +31,9 @@ import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
 const AVVISO_FATTI = "Il tema chiede un fatto dello studio (durata della visita, prezzi, orari, come si prenota) che nel Brand Kit non c'è: compila «Fatti dello studio» nel Brand Kit. Nello script non ho messo numeri sullo studio.";
 
 // Revisione v7: la finestra prima di generare su un tema di medicina estetica.
-function messaggioFuoriRegole(tema: string): string {
+function messaggioFuoriRegole(tema: string, suo = false): string {
+  // Revisione 15: a chi fa medicina estetica non si dice che è «fuori» dal suo lavoro.
+  if (suo) return `«${tema.trim()}» è un tema di medicina estetica, che ha regole sue su quello che si può pubblicare: io non le controllo. Vuoi generarlo lo stesso? Se sì, prima di pubblicarlo rileggilo con le regole del tuo Ordine.`;
   return `«${tema.trim()}» è un tema di medicina estetica: le regole che conosco valgono per fisioterapia, osteopatia, nutrizione e riabilitazione, e la pubblicità della medicina estetica ne ha di sue. Vuoi generarlo lo stesso? Se sì, prima di pubblicarlo fallo rileggere a chi conosce quelle regole.`;
 }
 
@@ -45,6 +48,29 @@ const REGOLE_CLINICHE = `=== SPIEGAZIONI E AUTOTEST (profilo sanitario) ===
 - A chi ha vertigini, formicolii o dolore che scende nel braccio o nella gamba proponi solo gesti lenti e da seduto.
 - Quando l'AZIONE propone un gesto col corpo, un esercizio o un autotest, o parla di un sintomo, con qualunque tono e su qualunque tema, finisce con: «${FRASE_CAUTELA}» La stessa frase va nella caption, dopo il gesto. Non va dopo un'azione che non tocca il corpo: annotare i pasti, guardarsi allo specchio, scrivere qualcosa, prenotare.
 - Niente esperienza dello studio raccontata come fatto («ogni settimana in studio vedo…», «centinaia di pazienti», «in vent'anni di lavoro», «si presenta spesso nei pazienti che arrivano in studio», «molti dei pazienti che vedo…»): se non è nei Fatti dello studio non si scrive. Spiega il meccanismo, non quante volte lo vedi.`;
+
+/**
+ * Revisione 15: le righe su colonna, ernia e vertebre valgono per chi lavora
+ * sul movimento (fisioterapista, osteopata, chiropratico, personal trainer, o
+ * il centro quando sul tema parla uno di loro). Agli altri restano le regole
+ * che valgono per tutti: niente diagnosi da un test, cautela, niente
+ * esperienza raccontata come fatto.
+ */
+function regoleCliniche(movimento: boolean, delLuogoDiChi = "dello studio", inLuogo = "in studio", persone = "pazienti"): string {
+  let sue = REGOLE_CLINICHE.replace("Niente esperienza dello studio raccontata", `Niente esperienza ${delLuogoDiChi} raccontata`);
+  // Revisione 15: gli esempi parlano del luogo e delle persone di chi pubblica.
+  if (inLuogo !== "in studio") sue = sue.split("in studio").join(inLuogo);
+  if (persone === "clienti") sue = sue.split("pazienti").join("clienti");
+  if (movimento) return sue;
+  const r = sue.split("\n");
+  return [
+    "=== SPIEGAZIONI E SEGNALI (profilo sanitario) ===",
+    "- Niente immagini o paragoni sbagliati su come funziona il corpo: se l'immagine non è corretta, spiega senza immagine.",
+    "- Un segnale da notare serve a notare, non a fare una diagnosi: mai «se senti X allora è Y», «allora è sicuramente…». Di' che è un segnale da far guardare a un professionista.",
+    r[4],
+    r[5],
+  ].join("\n");
+}
 
 function str(v: unknown, max = 300): string {
   return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -100,7 +126,6 @@ serve(async (req) => {
     // corrispondevano alle parole).
     const durata = [30, 45, 60].includes(Number(durataChiesta)) ? Number(durataChiesta) : 45;
     const P = parolePerDurata(durata);
-    const gancio = (angolo && TIPI_GANCIO.find((t) => t.id === angolo.tipo_gancio)) || gancioPerVariante(variante);
     const quanti = Math.max(1, Math.min(10, Number(totale) || 1));
 
     if (!topic || typeof topic !== "string" || topic.trim().length < 2) {
@@ -128,6 +153,9 @@ serve(async (req) => {
     let citta = "";
     let ultimi: ContenutoPrecedente[] = [];
     let prof: ResolvedProfession = resolveProfession(null, topic);
+    // Revisione 15: esempi, campo e luogo di chi pubblica; per un centro sono
+    // quelli dello specialista che parla su questo tema.
+    let pt: ProfiloDelTema = profiloDelTema(prof, { tema: topic });
     let resolvedUserId: string | null = null;
     let resolvedBrandId: string | null = null;
     const authHeader = req.headers.get("authorization");
@@ -172,26 +200,32 @@ serve(async (req) => {
             fattiStudio = typeof brand.fatti_studio === "string" ? brand.fatti_studio.trim() : "";
             const lista = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && x.trim().length > 0);
             serviziKit = lista(brand.servizi);
-            kitHashtag = [prof.label, prof.profile.settore, ...serviziKit, ...lista(brand.categorie), ...lista(brand.temi_chiave)];
+            pt = profiloDelTema(prof, { tema: topic, servizi: serviziKit });
+            const Ek = pt.esempi;
+            const luogoK = prof.profile.luogo;
+            const ilLuogoK = luogoK === "palestra" ? "la palestra" : luogoK === "centro" ? "il centro" : "lo studio";
+            // Revisione 15: senza professione nel Kit non si scrive «Fisioterapista» da nessuna parte.
+            const nota = prof.source !== "default";
+            kitHashtag = [...(nota ? [prof.label, prof.profile.settore] : []), ...serviziKit, ...lista(brand.categorie), ...lista(brand.temi_chiave)];
             testoKit = [brand.nome_business, ...kitHashtag, brand.target_pazienti, brand.descrizione, brand.mission, brand.identita_core, fattiStudio]
               .filter((x) => typeof x === "string" && x.trim()).join("\n");
             const frasiPazienti = (Array.isArray(brand.frasi_pazienti) ? brand.frasi_pazienti : []).filter(Boolean);
             const convinzione = typeof brand.convinzione_da_ribaltare === "string" ? brand.convinzione_da_ribaltare.trim() : "";
             brandContext = `
 DATI DEL PROFESSIONISTA:
-Nome/Studio: ${brand.nome_business || "Studio"}
-Professione: ${prof.label}
-Specializzazione: ${(brand.categorie || []).join(", ") || prof.profile.settore}
+Nome/${luogoK === "centro" ? "Centro" : luogoK === "palestra" ? "Palestra" : "Studio"}: ${brand.nome_business || (luogoK === "centro" ? "Centro" : luogoK === "palestra" ? "Palestra" : "Studio")}
+Professione: ${nota ? prof.label : "non indicata nel Brand Kit"}
+Specializzazione: ${(brand.categorie || []).join(", ") || (nota ? prof.profile.settore : "non indicata")}
 Servizi principali: ${(brand.servizi || []).join(", ")}
 Target: ${brand.target_pazienti || "pubblico generale"}
-Come parla lo studio: ${isPlural ? "al PLURALE (noi valutiamo, nel nostro studio, scrivici)" : "al SINGOLARE (io valuto, nel mio studio, scrivimi)"}
+Come parla ${ilLuogoK}: ${isPlural ? `al PLURALE (noi valutiamo, ${nelMioLuogo(prof.profile, true)}, scrivici)` : `al SINGOLARE (io valuto, ${nelMioLuogo(prof.profile, false)}, scrivimi)`}
 ${frasiPazienti.length > 0 ? `Frasi testuali dei pazienti, per sapere come parlano: ${frasiPazienti.map((f: string) => `«${f}»`).join(" · ")}
-Usale SOLO nel GANCIO, riformulate come le diresti tu alla persona (es. «mi si blocca il collo» → «Ti si blocca il collo appena ti svegli?»). Mai tra virgolette, mai incollate dentro una frase tua.` : ""}
+Usale SOLO nel GANCIO, riformulate come le diresti tu alla persona (es. «${Ek.frasePaziente}» → «${Ek.gancioDaFrase}»). Mai tra virgolette, mai incollate dentro una frase tua.` : ""}
 ${convinzione ? `Convinzione del settore da ribaltare quando il tema lo permette: «${convinzione}»` : ""}
 
-REGOLA DI PERSONA (revisione v7): la persona del Kit vale SOLO per chi parla, cioè lo studio (${isPlural ? "«noi valutiamo», «nel nostro studio», «scrivici», «ti rispondiamo»" : "«io valuto», «nel mio studio», «scrivimi», «ti rispondo»"}). Chi ascolta è SEMPRE una persona sola, «tu»: «ti svegli», «prova», «puoi prenotare», «scrivi», mai «vi svegliate», «provate», «potete», «scrivete».
-${regolaGenereDiChiAscolta(brand.target_pazienti)}
-La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video resta sul tema chiesto e non devia verso la nicchia dello studio.`;
+REGOLA DI PERSONA (revisione v7): la persona del Kit vale SOLO per chi parla, cioè ${ilLuogoK} (${isPlural ? `«noi valutiamo», «${nelMioLuogo(prof.profile, true)}», «scrivici», «ti rispondiamo»` : `«io valuto», «${nelMioLuogo(prof.profile, false)}», «scrivimi», «ti rispondo»`}). Chi ascolta è SEMPRE una persona sola, «tu»: «ti svegli», «prova», «puoi prenotare», «scrivi», mai «vi svegliate», «provate», «potete», «scrivete».
+${regolaGenereDiChiAscolta(brand.target_pazienti, Ek.senzaGenere)}
+La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video resta sul tema chiesto e non devia verso la nicchia ${delLuogo(prof.profile)}.`;
           }
 
           // Rev8 (note v6): «Già detto» guarda tutto l'archivio del brand,
@@ -204,44 +238,65 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     }
 
     const sanitario = prof.id !== "altro";
+    const chi = pt.chi;
+    const E = pt.esempi;
+    const movimento = delMovimento(prof, { tema: topic, servizi: serviziKit });
+    const luogo = prof.profile.luogo;
+    const inLuogo = luogo === "centro" ? "nel centro" : luogo === "palestra" ? "in palestra" : "in studio";
+    const ilLuogo = luogo === "palestra" ? "la palestra" : luogo === "centro" ? "il centro" : "lo studio";
+    const delTuoLuogo = luogo === "palestra" ? "della tua palestra" : `del tuo ${luogo}`;
+    const campoMio = chi.campo || "movimento, postura, abitudini";
+    const tipi = tipiGancio(E, isPlural);
+    const gancio = (angolo && tipi.find((t) => t.id === angolo.tipo_gancio)) || gancioPerVariante(variante, tipi);
     if (!testoKit) testoKit = [prof.label, prof.profile.settore].join("\n");
-    if (kitHashtag.length === 0) kitHashtag = [prof.label, prof.profile.settore];
+    if (kitHashtag.length === 0 && prof.source !== "default") kitHashtag = [prof.label, prof.profile.settore];
 
     // Pertinenza (revisione v5): un tema che non c'entra con professione e
     // servizi del Kit («la ricetta della carbonara») o che è il lavoro di
     // un'altra professione sanitaria («la dieta giusta per dimagrire dopo le
     // feste», farmaci, psicologia) si genera solo dopo la conferma. Il codice
     // resta TEMA_FUORI_MESTIERE per le pagine già aperte; `motivo` dice quale.
-    const domanda = temaDaConfermare(topic, testoKit, serviziKit);
+    const domanda = temaDaConfermare(topic, testoKit, serviziKit, chi);
     // Revisione v7 (08/12/2026): fili biostimolanti e peeling uscivano senza
     // nessuna finestra (il Kit dello studio ha la medicina estetica fra i
     // servizi, quindi non è «un'altra professione»). Un tema fuori dalle
     // regole che il semaforo conosce chiede conferma come gli altri.
-    const fuoriRegole = sanitario && temaFuoriRegole(topic).length > 0;
+    const fuoriRegole = sanitario && temaFuoriRegole(topic, chi, serviziKit).length > 0;
+    // Revisione 15: per il medico estetico ogni tema è «di medicina estetica».
+    // La finestra a ogni script non serve: resta l'avviso in testa e la riga del
+    // semaforo. Al centro che ha la medicina estetica fra i servizi la finestra
+    // resta, con parole sue.
+    const esteticaSua = esteticaPropria(chi, serviziKit);
     if (!confermaTema && !angolo && domanda) {
       return json({ codice: "TEMA_FUORI_MESTIERE", motivo: domanda.motivo, messaggio: domanda.messaggio });
     }
-    if (!confermaTema && !angolo && fuoriRegole) {
-      return json({ codice: "TEMA_FUORI_MESTIERE", motivo: "fuori_regole", messaggio: messaggioFuoriRegole(topic) });
+    if (!confermaTema && !angolo && fuoriRegole && prof.id !== "medico_estetico") {
+      return json({ codice: "TEMA_FUORI_MESTIERE", motivo: "fuori_regole", messaggio: messaggioFuoriRegole(topic, esteticaSua) });
     }
     // Tema di un'altra professione confermato: si resta sul proprio campo.
-    const regolaAltra = regolaAltraProfessione(topic, testoKit, serviziKit);
+    const regolaAltra = regolaAltraProfessione(topic, testoKit, serviziKit, chi);
     const altraProfessione = regolaAltra.length > 0;
     // Revisione v7 (come nei post): il nutrizionista fra i servizi del Kit è
     // «il nutrizionista del nostro studio», e un servizio del Kit non è mai
     // l'errore da ribaltare. Il nutrizionista che scrive per sé non rimanda a
     // sé stesso (regolaCampoDelloStudio salta con la sua professione).
-    const regolaStudio = sanitario ? regolaCampoDelloStudio(topic, testoKit, serviziKit, prof.id) : "";
-    const regolaServizi = sanitario ? regolaServiziDelloStudio(serviziKit) : "";
-    const conAltriNelloStudio = regolaStudio.length > 0;
+    const regolaStudio = sanitario ? regolaCampoDelloStudio(topic, testoKit, serviziKit, chi) : "";
+    const regolaServizi = sanitario ? regolaServiziDelloStudio(serviziKit, { luogo, movimento }) : "";
+    // Revisione 15: le figure che il Kit ha dentro (nel centro tutti gli
+    // specialisti): servono a riportare «rivolgiti a un cardiologo» al
+    // cardiologo del centro.
+    const figureDelKit = sanitario ? figureDentro(testoKit, serviziKit, chi) : [];
+    const conAltriNelloStudio = regolaStudio.length > 0 || figureDelKit.length > 0;
     const suffissoStudio = delloStudio(prof.profile.luogo, !isPlural);
 
     // Avvisi in testa: richiesta riscritta (promozione, regalo, promessa di
     // guarigione o di sedute), tema di un'altra professione, Kit senza fatti
     // dello studio quando il tema li chiede.
     const avvisi: string[] = [...avvisiDellaRichiesta(topic, sanitario)];
-    if (altraProfessione) avvisi.push(avvisoAltraProfessione(topic, testoKit, serviziKit));
-    if (fuoriRegole) avvisi.push("Tema di medicina estetica: le mie regole non lo coprono. Prima di pubblicare, fai rileggere lo script a chi conosce le regole della pubblicità in medicina estetica.");
+    if (altraProfessione) avvisi.push(avvisoAltraProfessione(topic, testoKit, serviziKit, chi));
+    if (fuoriRegole) avvisi.push(esteticaSua
+      ? "Tema di medicina estetica: ha regole sue su quello che si può pubblicare, e io non le controllo. Prima di pubblicare rileggi lo script con le regole del tuo Ordine."
+      : "Tema di medicina estetica: le mie regole non lo coprono. Prima di pubblicare, fai rileggere lo script a chi conosce le regole della pubblicità in medicina estetica.");
     // Costo, parcheggio, orari… chiesti e non nei Fatti li dice la riga Fatti
     // del semaforo sotto lo script; qui solo quello che quella riga non copre.
     if (temaChiedeFattiStudio(topic) && !fattiStudio && datiChiestiNonNelKit(topic, fattiStudio).length === 0) avvisi.push(AVVISO_FATTI);
@@ -249,15 +304,15 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     const oggi = new Date();
 
     const regoleComuni = [
-      professionPromptBlock(prof),
+      bloccoChiPubblica(prof, { tema: topic, servizi: serviziKit, io: !isPlural }),
       sanitario ? REGOLA_CLAIM : "",
-      sanitario ? REGOLA_SEMAFORO : "",
-      sanitario ? REGOLE_CLINICHE : "",
+      sanitario ? regolaSemaforo(chi) : "",
+      sanitario ? regoleCliniche(movimento, delLuogo(prof.profile), inLuogo, prof.profile.clientePlurale) : "",
       regolaAltra,
       regolaStudio,
       regolaServizi,
       regolaCoseDelBrand(coseDaNonDire),
-      regolaTono(tonoVoce, Number(variante) || undefined),
+      regolaTono(tonoVoce, Number(variante) || undefined, E),
       regolaFattiStudio(fattiStudio),
       regolaUltimiContenuti(ultimi),
       regolaData(oggi),
@@ -268,7 +323,7 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // ── Fase 1 del lotto: N angoli diversi in una sola chiamata ──
     if (faseAngoli) {
       const n = Math.max(2, Math.min(10, Number(totale) || 2));
-      const tipi = Array.from({ length: n }, (_, i) => TIPI_GANCIO[i % TIPI_GANCIO.length]);
+      const tipiLotto = Array.from({ length: n }, (_, i) => tipi[i % tipi.length]);
       const sys = `Sei il content strategist di ${prof.profile.labelPlural} per i reel (metodo Short Form Academy). Proponi angoli DIVERSI sullo stesso tema: ognuno diventerà un reel a sé, registrato dalla stessa persona, e nessuno deve sembrare la copia di un altro.
 ${brandContext}
 
@@ -280,15 +335,15 @@ Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "tipo_gancio": quello indicato sotto, nell'ordine;
 - "titolo": l'angolo in una riga;
 - "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA);
-- "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con i muscoli che restano contratti per ore, nessun altro usa questa spiegazione);
+- "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con ${E.perche}, nessun altro usa questa spiegazione);
 - "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre errori»): il reel ne spiega una sola;
-- "errore": solo per «negativo», l'errore concreto in parole semplici (es. «girare il collo di scatto appena sveglio»), che il reel dirà subito; altrimenti "";
-- "azione": UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento);
-- "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (non tutte la stessa zona del corpo).
-Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa non c'entra (il cuscino, la postura, il materasso), nessun altro la mette fra le cause, e viceversa.
+- "errore": solo per «negativo», l'errore concreto in parole semplici (es. «${E.erroreConcreto}»), che il reel dirà subito; altrimenti "";
+- "azione": ${movimento ? "UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento)" : `UNA cosa concreta e sicura da provare da soli (${E.azioneSicura}), DIVERSA per ogni angolo (mai due volte la stessa)`};
+- "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (${movimento ? "non tutte la stessa zona del corpo" : "non tutte la stessa parola"}).
+Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa non c'entra (${E.nonCause}), nessun altro la mette fra le cause, e viceversa.
 
 Tipi di gancio, nell'ordine:
-${tipi.map((t, i) => `${i + 1}. ${t.id} (${t.nome}): ${t.istruzione}`).join("\n")}
+${tipiLotto.map((t, i) => `${i + 1}. ${t.id} (${t.nome}): ${t.istruzione}`).join("\n")}
 
 Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche":"…","gancio":"…","errore":"…","azione":"…","parola_cta":"…"}]}`;
       const r = await callGeminiWithRetry({
@@ -320,8 +375,8 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche
 
 PARLATO NATURALE:
 - Scrivi come si PARLA, non come si titola. Frasi intorno alle 8-12 parole, legate tra loro: una conversazione con UNA persona («tu»), non slogan staccati.
-- Chi ascolta è sempre UNA persona: «tu» («ti svegli», «prova», «puoi prenotare», «scrivi»), MAI «voi» («vi svegliate», «provate», «potete», «scrivete»), qualunque sia la persona dello studio.
-- VIETATO il ritmo a stacchi di 3-4 parole. Esempio SBAGLIATO: "Non la causa. ${isPlural ? "Cerchiamo l'origine. Valutiamo il tuo corpo." : "Io cerco l'origine. Valuto il tuo corpo."}" Esempio GIUSTO: "${isPlural ? "Non ci fermiamo al punto dove ti fa male: cerchiamo da dove parte, e per farlo guardiamo come si muove tutto il corpo." : "Io non mi fermo al punto dove ti fa male: cerco da dove parte, e per farlo guardo come si muove tutto il corpo."}"
+- Chi ascolta è sempre UNA persona: «tu» («ti svegli», «prova», «puoi prenotare», «scrivi»), MAI «voi» («vi svegliate», «provate», «potete», «scrivete»), qualunque sia la persona ${delLuogo(prof.profile)}.
+- VIETATO il ritmo a stacchi di 3-4 parole. Esempio SBAGLIATO: "${E.parlato[isPlural ? 1 : 0]}" Esempio GIUSTO: "${E.parlato[isPlural ? 3 : 2]}"
 - Livello prima media, zero gergo non spiegato, mai linguaggio aziendale.
 - Chi parla è sicuro di quello che dice: VIETATE le frasi di permesso o di comprensione come «Forse ci dici», «Magari senti», «Magari ti capita», «Noi capiamo bene», «Sappiamo quanto sia», «Non preoccuparti». Si dice la cosa e basta.
 - Niente frasi tra virgolette nel parlato: le parole dei pazienti, riformulate, stanno solo nel GANCIO.
@@ -335,23 +390,24 @@ LUNGHEZZA (si misura, non si stima):
 STRUTTURA (5 sezioni, in quest'ordine):
 1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito. Se il gancio promette un numero di cose («due abitudini», «tre errori»), lo script le dice tutte, una per una; meglio un gancio su una cosa sola.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
-3. SPIEGAZIONE: il meccanismo in parole semplici (cosa succede nel corpo e perché), con un'immagine che resta in testa ed è corretta (es. «è un falso allarme: la testa fa male, ma il problema è sotto»). È il meccanismo che convince.
-4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «Prova questo domattina: prima di alzarti, gira piano la testa a destra e a sinistra…»). Deve essere sicura per chiunque: un test di movimento, un'abitudine, un segnale da notare, mai un esercizio rischioso o una cura. Non vale «senti la rigidità del collo»: serve un gesto da fare.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}
-5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} COLLO nei commenti e ti dico cosa guardare»). Niente link, niente «contattaci ora», niente servizi dello studio che c'entrano con un altro tema.${altraProfessione ? " Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (movimento, postura, abitudini), mai DIETA, FARMACI o simili, e niente invito a iniziare un percorso in studio per quella parte." : ""}
+3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}), con un'immagine che resta in testa ed è corretta (es. «${E.immagine}»). È il meccanismo che convince.
+4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}
+5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} ${E.parolaCta} nei commenti e ti ${isPlural ? "diciamo" : "dico"} cosa guardare»). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro), e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
 
-INQUADRATURA: per ogni sezione cosa si vede (primo piano, mano sul punto, movimento mostrato, schema). Senza secondi: i tempi li calcola l'app dalle parole.
+INQUADRATURA: per ogni sezione cosa si vede (${E.inquadratura}). Senza secondi: i tempi li calcola l'app dalle parole.
 
-HASHTAG: 5-8, come nei post: sul TEMA del video (zona, sintomo, gesto di cui parla)${citta ? ` e sulla città dello studio (${citta})` : ""}. Puoi partire da questo elenco: ${nicchia.join(", ") || prof.label}. Al massimo due sulla professione o sui servizi dello studio, e solo se c'entrano col tema${fuoriRegole ? "; su questo tema NESSUN hashtag della professione (niente #fisioterapia, #osteopatia, #medicinadellosport)" : ""}. Mai parole prese dal titolo, mai generici come «salute», «benessere», «trattamento», «dolori», «terapia» o «manuale».
+HASHTAG: 5-8, come nei post: sul TEMA del video (${movimento ? "zona, sintomo, gesto di cui parla" : "l'argomento, il problema o l'abitudine di cui parla"})${citta ? ` e sulla città ${delLuogo(prof.profile)} (${citta})` : ""}. Puoi partire da questo elenco: ${nicchia.join(", ") || (prof.source !== "default" ? prof.label : "le parole del tema")}. Al massimo due sulla professione o sui servizi ${delLuogo(prof.profile)}, e solo se c'entrano col tema${fuoriRegole && !esteticaSua ? "; su questo tema NESSUN hashtag della professione (niente #fisioterapia, #osteopatia, #medicinadellosport)" : ""}. Mai parole prese dal titolo, mai generici come «salute», «benessere», «trattamento», «dolori», «terapia» o «manuale».
 ${brandContext}
 
 ${regoleComuni}
 
 Rispondi SOLO con JSON valido.`;
 
+    const primaNonCausa = E.nonCause.split(",")[0].trim();
     const userPrompt = `TEMA DEL REEL: "${topic.trim()}"${istruzionePromozione}
-Resta su QUESTO tema dall'inizio alla fine, anche se lo studio si occupa di altro.
+Resta su QUESTO tema dall'inizio alla fine, anche se ${ilLuogo} si occupa di altro.
 DURATA: ${durata} secondi = ${P.obiettivo} parole in tutto (tra ${P.min} e ${P.max}).
 TIPO DI GANCIO: ${gancio.nome}, cioè ${gancio.istruzione}.${angolo ? `
 ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: seguilo):
@@ -364,7 +420,7 @@ ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: 
 Questo è lo script ${Number(variante) + 1} di ${quanti}: gli altri usano altri tipi di gancio. Scegli anche un angolo tuo sul tema (una causa, un errore, un segnale, un falso mito), non il più ovvio.` : ""}${altri.length ? `
 GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (gancio, azione, parola della CTA e perché succede devono essere diversi: la SPIEGAZIONE di questo script non racconta il meccanismo di un altro, nemmeno con altre parole):
 ${altri.map((a) => `- gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · chiusura «${a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}`).join("\n")}${altri.some((a) => a.tesi) ? `
-E dicono queste cose: lo script è diverso ma NON le contraddice (se un altro mette il cuscino fra le cause, questo non dice che il cuscino non c'entra, e viceversa):
+E dicono queste cose: lo script è diverso ma NON le contraddice (se un altro mette ${primaNonCausa} fra le cause, questo non dice che ${primaNonCausa} non c'entra, e viceversa):
 ${altri.filter((a) => a.tesi).map((a) => `- «${a.tesi}»`).join("\n")}` : ""}` : ""}
 
 Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
@@ -374,7 +430,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     { "nome": "GANCIO", "testo": "parlato", "testo_a_schermo": "max 7 parole", "inquadratura": "Primo piano, guarda in camera" },
     { "nome": "RISPOSTA", "testo": "parlato", "testo_a_schermo": "max 7 parole", "inquadratura": "..." },
     { "nome": "SPIEGAZIONE", "testo": "parlato", "testo_a_schermo": "max 7 parole", "inquadratura": "..." },
-    { "nome": "AZIONE", "testo": "parlato", "testo_a_schermo": "max 7 parole", "inquadratura": "mostra il gesto" },
+    { "nome": "AZIONE", "testo": "parlato", "testo_a_schermo": "max 7 parole", "inquadratura": "${movimento ? "mostra il gesto" : "mostra la cosa da fare"}" },
     { "nome": "CTA", "testo": "parlato", "testo_a_schermo": "Scrivi PAROLA nei commenti", "inquadratura": "Primo piano, tono caldo" }
   ],
   "caption_instagram": "Gancio\\n\\nParagrafo breve\\n\\nL'azione da provare (con la frase di cautela solo se è un gesto col corpo o parla di un sintomo)\\n\\n👉 la stessa CTA (niente hashtag qui)",
@@ -506,6 +562,8 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
         // Revisione v7: i servizi del Kit per le voci «professionista di
         // fuori» e «servizio chiamato errore» (vanno anche nella correzione).
         servizi: serviziKit,
+        // Revisione 15: i messaggi parlano del luogo e della disciplina di chi pubblica.
+        chi,
         ...(completo ? { fattiStudio } : {}),
       });
     };
@@ -546,11 +604,11 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (noi.length) correggi.push(`hai scelto la persona «io», ma qui c'è il plurale ${noi.slice(0, 3).map((v) => `«${v}»`).join(", ")}: riscrivi con io, mio, verbi al singolare (a chi ascolta sempre «tu»)`);
       // Prova dal vivo del 09/12/2026: «Quando ti svegli bloccata» con un target misto.
       const fem = targetPazienti !== undefined && !parlaDiDonne(targetPazienti) && !parlaDiDonne(topic) ? femminileATu(parlato(p)) : [];
-      if (fem.length) correggi.push(`a chi ascolta parli al femminile (${fem.slice(0, 4).map((v) => `«${v}»`).join(", ")}), ma il target non è solo di donne: scrivi frasi senza genere («ti svegli col collo bloccato») o al maschile`);
-      if (io.length) correggi.push(`lo studio parla al plurale nel Brand Kit, ma qui dice ${io.slice(0, 4).map((v) => `«${v}»`).join(", ")}: usa «noi» (valutiamo, nel nostro studio, scrivici), a chi ascolta sempre «tu»`);
+      if (fem.length) correggi.push(`a chi ascolta parli al femminile (${fem.slice(0, 4).map((v) => `«${v}»`).join(", ")}), ma il target non è solo di donne: scrivi frasi senza genere («${E.senzaGenere[0]}») o al maschile`);
+      if (io.length) correggi.push(`${ilLuogo} parla al plurale nel Brand Kit, ma qui dice ${io.slice(0, 4).map((v) => `«${v}»`).join(", ")}: usa «noi» (valutiamo, ${nelMioLuogo(prof.profile, true)}, scrivici), a chi ascolta sempre «tu»`);
       if (telefoniDetti(parlato(p)).length) correggi.push("togli il numero di telefono dal parlato: di' «trovi il numero sullo schermo» e metti il numero nel testo a schermo");
       const w = ctaAltrui(p);
-      if (w) correggi.push(`la CTA usa «${w}», che è il lavoro di un'altra professione: chiudi con una parola chiave sul tuo lavoro (movimento, postura, abitudini), senza invito in studio per quella parte`);
+      if (w) correggi.push(`la CTA usa «${w}», che è il lavoro di un'altra professione: chiudi con una parola chiave sul tuo lavoro (${campoMio}), senza invito ${inLuogo} per quella parte`);
       return { fuori, correggi, durataFuori: lungo || corto };
     };
     // Revisione v7: fino a due giri di correzione (prima uno). Una
@@ -582,12 +640,13 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
     // ancora fuori il professionista dello studio si porta dentro qui
     // («Affidati a un nutrizionista» → «… al nutrizionista del nostro studio»).
     if (conAltriNelloStudio) {
-      const fuoriStudio = professionistaDiFuori(testoScript(parsed), testoKit, serviziKit).map((v) => v.frase);
+      const fuoriStudio = professionistaDiFuori(testoScript(parsed), testoKit, serviziKit, chi).map((v) => v.frase);
+      const figure = figurePerRiscrivere(figureDelKit.map((x) => x.id));
       if (fuoriStudio.length > 0) {
         const cambi: string[] = [];
         const alloStudio = (t: string) => {
-          const r = frasiAlloStudio(t, fuoriStudio, suffissoStudio);
-          for (const c of r.cambi) cambi.push(`Ho corretto «${c.da}» in «${c.a}»: il professionista è fra i servizi del tuo studio.`);
+          const r = frasiAlloStudio(t, fuoriStudio, suffissoStudio, figure || undefined);
+          for (const c of r.cambi) cambi.push(`Ho corretto «${c.da}» in «${c.a}»: il professionista è fra i servizi ${delTuoLuogo}.`);
           return r.testo;
         };
         parsed.sezioni = sezioniDi(parsed).map((x: any) => ({ ...x, testo: alloStudio(String(x?.testo || "")), testo_a_schermo: alloStudio(String(x?.testo_a_schermo || "")) }));
@@ -620,7 +679,7 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       ...(parolaAltrui ? [`la CTA invita su «${parolaAltrui}», che è il lavoro di un'altra professione: cambiala con una parola sul tuo lavoro`] : []),
       // Prova dal vivo del 09/12/2026: «come lavoriamo» con la persona «io»
       // restava dopo i due giri di correzione e nessuno lo sapeva.
-      ...vociPersona(parlato(parsed), personaIo ? "io" : isPlural ? "noi" : "", { target: targetPazienti, tema: topic }).map((v) => `${v.perche}${v.frase ? ` «${v.frase}»` : ""} ${v.proposta || ""}`.trim()),
+      ...vociPersona(parlato(parsed), personaIo ? "io" : isPlural ? "noi" : "", { target: targetPazienti, tema: topic, senzaGenere: E.senzaGenere, luogo }).map((v) => `${v.perche}${v.frase ? ` «${v.frase}»` : ""} ${v.proposta || ""}`.trim()),
     ];
     // Gli ultimi contenuti per la riga «Già detto» del semaforo sotto lo script.
     parsed.ultimi = ultimi;
@@ -641,7 +700,7 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       // Revisione v7: come nei post, tema e città; su un tema di medicina
       // estetica niente #fisioterapia o #osteopatia dal Kit.
       citta,
-      fuoriRegole,
+      fuoriRegole: fuoriRegole && !esteticaSua,
     }).hashtag;
 
     if (resolvedUserId) {

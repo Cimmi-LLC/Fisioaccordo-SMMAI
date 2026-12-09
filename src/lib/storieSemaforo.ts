@@ -20,7 +20,7 @@ import {
 import { giudicaFoto } from './brand/fotoStorie';
 import { etichettaTipo, titoloConPromessa } from './storie';
 import {
-  avvisiDoppioni, conCautelaStoria, diagnosiNelQuiz, eSanitario, frasiCheScelgono, fuoriNicchia, opzioniDelQuiz, senzaCommenti,
+  avvisiDoppioni, chiDelleStorie, conCautelaStoria, diagnosiNelQuiz, eSanitario, frasiCheScelgono, fuoriNicchia, opzioniDelQuiz, senzaCommenti,
   serviziDelCliente, testoDelKit, tipoCheCombacia, titoloSenzaEtichetta, type ClienteStorie,
 } from './storiePrompt';
 import { riquadroFotoStoria, voltoTagliato, type Fuoco } from './storieDisegno';
@@ -151,6 +151,7 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
   const cliente = ctx.cliente;
   const sanitario = eSanitario(cliente);
   const kit = testoDelKit(cliente, ctx.tema);
+  const L = chiDelleStorie(cliente, ctx.tema);
   const testo = testoStoria(storia);
   const titolo = String(storia?.headline || '').trim();
   const righe = semaforo(testo, {
@@ -164,6 +165,8 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
     // Revisione v7: coi servizi del Kit il semaforo dice quando il
     // nutrizionista dello studio è mandato fuori o un servizio è l'errore.
     servizi: serviziDelCliente(cliente),
+    // Revisione 15: i messaggi parlano del luogo e della disciplina di chi pubblica.
+    ...(L.chi ? { chi: L.chi } : {}),
   });
 
   // Promesse: il titolo che promette un esito.
@@ -181,7 +184,7 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
     aggiungi(righe, 'fatti', {
       tipo: 'fatto',
       frase: '',
-      perche: `Parla di ${d}, che nel Brand Kit non compare: è un tema del tuo studio?`,
+      perche: `Parla di ${d}, che nel Brand Kit non compare: è un tema ${L.luogo === 'palestra' ? 'della tua palestra' : `del tuo ${L.luogo}`}?`,
       proposta: 'Rigenera la storia: resta sulle zone che tratti.',
     });
   }
@@ -253,7 +256,7 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
       });
     }
   }
-  const cauto = conCautelaStoria(storia, sanitario);
+  const cauto = conCautelaStoria(storia, sanitario, L.movimento);
   const attuale = String(storia?.text || '').trim();
   if (cauto !== attuale && !righe.find((r) => r.id === 'cautele')?.voci.some((v) => (v.proposta || '').includes(FRASE_CAUTELA))) {
     const ultima = attuale.split('\n').map((x) => x.trim()).filter(Boolean).pop() || '';

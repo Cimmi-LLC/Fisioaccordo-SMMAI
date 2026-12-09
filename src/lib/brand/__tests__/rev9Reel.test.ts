@@ -188,7 +188,7 @@ describe('v7 · 3. risposta del modello letta per intero e script chiesto di nuo
 describe('v7 · 4. medicina estetica: conferma e hashtag sul tema', () => {
   it('il server chiede conferma col motivo «fuori_regole» e la pagina ha il suo titolo', () => {
     const f = leggi('supabase/functions/generate-reel-script/index.ts');
-    expect(f).toContain('temaFuoriRegole(topic)');
+    expect(f).toContain('temaFuoriRegole(topic, chi, serviziKit)');
     expect(f).toContain('motivo: "fuori_regole"');
     expect(leggi('src/pages/ReelPage.tsx')).toContain("'Il tema è di medicina estetica'");
     expect(leggi('src/types/reel.ts')).toContain("'fuori_regole'");

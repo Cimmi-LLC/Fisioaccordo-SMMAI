@@ -126,7 +126,7 @@ describe('rev8 · altra professione: servizi del Kit, anche nei Trend', () => {
     expect(avvisoAltraProfessione('Perdere peso dopo le feste', 'Fisioterapista', ['Fisioterapia ortopedica'])).toMatch(/altra professione/);
   });
   it('find-trends passa i servizi alla regola', () => {
-    expect(sorgente('supabase/functions/find-trends/index.ts')).toMatch(/regolaAltraProfessione\(niche, .*\?\.servizi\)/);
+    expect(sorgente('supabase/functions/find-trends/index.ts')).toMatch(/regolaAltraProfessione\(niche, .*\?\.servizi, chi\)/);
   });
 });
 

@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Save, X, Plus, Pencil, Globe, Palette, Type, Upload, Image as ImageIcon, MapPin, User2, RefreshCw } from 'lucide-react';
 import { BrandProfile, EMPTY_BRAND, TONO_OPTIONS, PERSONA_OPTIONS, FONT_OPTIONS, categorieOptionsFor } from '@/types/brand';
 import { detectProfession, isProfessionId, getProfession } from '@/lib/brand/profession';
+import { chiDelBrand } from '@/lib/semaforoBrand';
 import ProfessionSelect from '@/components/brand/ProfessionSelect';
 import { POST_TEMPLATES, POST_TEMPLATE_NONE, POST_TEMPLATE_RANDOM } from '@/data/postTemplates';
 import PostTemplateOverlay from '@/components/carousel/PostTemplateOverlay';
@@ -463,7 +464,8 @@ const BrandPage = () => {
   const ignoraVoce = (v: FraseDaRiscrivere) => setIgnorate((prev) => new Set(prev).add(`${v.campo}|${v.frase}`));
   // Persona «Io» con CTA scritte al plurale («Chiamaci», «il nostro trattamento»).
   const ctaAlPlurale = brand.persona_scrittura === 'io' ? brand.cta_suggerite.filter((c) => eAlPlurale(c)) : [];
-  const tono = esempioTono(brand.tono_voce);
+  // Revisione 15: l'esempio del tono è della professione scelta nel Kit.
+  const tono = esempioTono(brand.tono_voce, chiDelBrand(brand).esempi);
 
   const tabs = [
     { id: 'brand' as const, label: 'Brand Kit' },

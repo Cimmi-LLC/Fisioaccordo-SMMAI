@@ -377,9 +377,11 @@ const NOMI_COME_PARTICIPI = new Set(['vita', 'salita', 'uscita', 'partita', 'fer
 const AGGETTIVI_FEMMINILI = new Set(['stanca', 'sola', 'pronta', 'sicura', 'convinta', 'tesa', 'stesa', 'rigida', 'tranquilla', 'nervosa', 'contenta', 'attiva', 'sedentaria', 'anziana', 'costretta', 'distrutta', 'ferma', 'dritta', 'curva', 'gonfia', 'chiesta', 'accorta', 'resa', 'messa', 'rimasta', 'scesa', 'presa', 'sorpresa', 'contratta']);
 
 /** La regola per il prompt sul genere di chi ascolta (vuota se il target è solo di donne). */
-export function regolaGenereDiChiAscolta(target: unknown): string {
+export function regolaGenereDiChiAscolta(target: unknown, senzaGenere?: [string, string] | null): string {
   if (parlaDiDonne(target)) return '';
-  return 'GENERE DI CHI ASCOLTA: il target non è solo di donne, quindi chi legge o ascolta non ha un genere. Mai aggettivi al femminile riferiti a lei o a lui («ti svegli bloccata», «passi ore seduta», «sei stanca»): scrivi frasi senza genere («ti svegli col collo bloccato», «passi ore alla scrivania») o al maschile.';
+  // Revisione 15: gli esempi senza genere sono della professione di chi pubblica.
+  const [a, b] = senzaGenere && senzaGenere[0] && senzaGenere[1] ? senzaGenere : ['ti svegli col collo bloccato', 'passi ore alla scrivania'];
+  return `GENERE DI CHI ASCOLTA: il target non è solo di donne, quindi chi legge o ascolta non ha un genere. Mai aggettivi al femminile riferiti a lei o a lui («ti svegli bloccata», «passi ore seduta», «sei stanca»): scrivi frasi senza genere («${a}», «${b}») o al maschile.`;
 }
 
 function eFemminileATu(parola: string): boolean {

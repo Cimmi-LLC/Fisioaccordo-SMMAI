@@ -35,6 +35,7 @@ import {
 import { estimateGenesisCost, COST_GEMINI_FLASH_CALL } from "../_shared/brand/costs.ts";
 import { buildSemanticsPrompt, parseSemanticsResponse } from "./semantics.ts";
 import { resolveProfession, placeholderCopyFor } from "../_shared/brand/profession.ts";
+import { profiloPerImmagini } from "../_shared/brand/specialisti.ts";
 import { SENZA_PERSONE_EN } from "../_shared/brand/fotoSenzaPersone.ts";
 
 const IMAGE_MODEL = "gemini-3.1-flash-image";
@@ -122,10 +123,18 @@ async function generateOneImage(
  * studio e non lo erano).
  */
 function promptFotoLayout(b: BrandRow): string {
+  // Revisione 15 (09/12/2026): il posto è quello della professione del Kit
+  // (la stanza del centro medico, lo studio del dentista, la palestra), non
+  // sempre la stanza dei trattamenti. Il fisioterapista resta com'era.
+  const prof = resolveProfession(b);
+  const storico = prof.id === "fisioterapista" && prof.source !== "default";
+  const posto = storico
+    ? "for example an empty treatment room or a studio reception"
+    : `with no people in it (described in Italian): ${profiloPerImmagini(prof, { servizi: (b as { servizi?: unknown }).servizi }).imageScene}`;
   return [
-    `Editorial photograph for the Instagram carousel of ${b.nome_business || "a healthcare studio"} (${resolveProfession(b).label}).`,
+    `Editorial photograph for the Instagram carousel of ${b.nome_business || "a healthcare studio"}${prof.source === "default" ? "" : ` (${prof.label})`}.`,
     b.descrizione ? `About the business: ${String(b.descrizione).slice(0, 300)}` : "",
-    "Show a real, bright, tidy place where this work happens, for example an empty treatment room or a studio reception, " +
+    `Show a real, bright, tidy place where this work happens, ${posto}, ` +
       "natural window light, shallow depth of field, calm and warm, shot on a full-frame camera. Vertical 4:5.",
     "Absolutely no text, letters, numbers, logos or signs. No computer screens or documents with readable data.",
     SENZA_PERSONE_EN,

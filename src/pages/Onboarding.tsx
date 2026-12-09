@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, Globe, Instagram, X, Plus, CheckCircle2 } from 'lucide-react';
 import { BrandProfile, EMPTY_BRAND, TONO_OPTIONS, PERSONA_OPTIONS, categorieOptionsFor } from '@/types/brand';
-import { detectProfession, isProfessionId } from '@/lib/brand/profession';
+import { detectProfession, getProfession, isProfessionId } from '@/lib/brand/profession';
 import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
 import { risultatoAnalisi, ETICHETTA_PERSONA } from '@/lib/analisiSito';
 import { analizzaIlBrand } from '@/services/siteAnalysis';
@@ -524,6 +524,12 @@ const Onboarding = () => {
     website_url: brand.website_url,
   };
   const effectiveProfession = brand.professione ?? detectProfession(professionSignals)?.id ?? null;
+  // Revisione 15 (09/12/2026): gli esempi nei campi sono della professione
+  // scelta o riconosciuta (un centro medico non legge «fisioterapia sportiva»).
+  const profiloScelto = effectiveProfession ? getProfession(effectiveProfession) : null;
+  const segnaposto = profiloScelto?.esempi.segnaposto || null;
+  const delLuogoScelto = profiloScelto?.luogo === 'palestra' ? 'della palestra' : profiloScelto?.luogo === 'centro' ? 'del centro' : 'dello studio';
+  const delTuoLuogo = profiloScelto?.luogo === 'palestra' ? 'della tua palestra' : profiloScelto?.luogo === 'centro' ? 'del tuo centro' : 'del tuo studio';
   // Senza professione riconosciuta non propongo le categorie di fisioterapia:
   // solo quelle generiche, piu quelle gia scelte o scritte dall'utente.
   const categorieOptions = effectiveProfession
@@ -859,7 +865,7 @@ const Onboarding = () => {
                 <Textarea
                   value={brand.descrizione}
                   onChange={e => setBrand({ ...brand, descrizione: e.target.value })}
-                  placeholder="Breve descrizione del tuo studio..."
+                  placeholder={`Breve descrizione ${delTuoLuogo}...`}
                   rows={3}
                   className="text-sm"
                   style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}
@@ -920,7 +926,7 @@ const Onboarding = () => {
                 label="Servizi offerti"
                 tags={brand.servizi}
                 onChange={servizi => setBrand({ ...brand, servizi })}
-                placeholder="Es. Fisioterapia sportiva, piani alimentari, personal training"
+                placeholder={segnaposto?.servizi || "Es. Fisioterapia sportiva, piani alimentari, personal training"}
               />
 
               {/* Target */}
@@ -931,7 +937,7 @@ const Onboarding = () => {
                 <Input
                   value={brand.target_pazienti}
                   onChange={e => setBrand({ ...brand, target_pazienti: e.target.value })}
-                  placeholder="Es. Sportivi, anziani, lavoratori in ufficio"
+                  placeholder={segnaposto?.target || "Es. Sportivi, anziani, lavoratori in ufficio"}
                   className="text-sm"
                   style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}
                 />
@@ -977,7 +983,7 @@ const Onboarding = () => {
                   id="onb-citta"
                   value={brand.citta || ''}
                   onChange={e => setBrand({ ...brand, citta: e.target.value })}
-                  placeholder="Es. la città dello studio"
+                  placeholder={`Es. la città ${delLuogoScelto}`}
                   className="text-sm"
                   style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}
                 />
@@ -1016,7 +1022,7 @@ const Onboarding = () => {
                 <Textarea
                   value={brand.mission}
                   onChange={e => setBrand({ ...brand, mission: e.target.value })}
-                  placeholder="La mission del tuo studio..."
+                  placeholder={`La mission ${delTuoLuogo}...`}
                   rows={2}
                   className="text-sm"
                   style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)', borderRadius: '9px' }}
@@ -1028,7 +1034,7 @@ const Onboarding = () => {
                 label="Temi chiave per i post"
                 tags={brand.temi_chiave}
                 onChange={t => setBrand({ ...brand, temi_chiave: t })}
-                placeholder="Es. Prevenzione infortuni"
+                placeholder={profiloScelto && effectiveProfession !== "fisioterapista" ? `Es. ${profiloScelto.temiEsempio[0]}` : "Es. Prevenzione infortuni"}
               />
 
               {/* CTA */}

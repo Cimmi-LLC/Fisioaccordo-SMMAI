@@ -67,11 +67,11 @@ describe('nel semaforo dei reel, nella correzione e nei prompt', () => {
     const pagina = readFileSync(resolve(__dirname, '../../../components/reel/semaforoReel.ts'), 'utf8');
     expect(pagina).toContain("target: brand ? (brand.target_pazienti ?? '') : undefined, tema: opz.tema");
     const reel = readFileSync(resolve(__dirname, '../../../../supabase/functions/generate-reel-script/index.ts'), 'utf8');
-    expect(reel).toContain('${regolaGenereDiChiAscolta(brand.target_pazienti)}');
+    expect(reel).toContain('${regolaGenereDiChiAscolta(brand.target_pazienti, Ek.senzaGenere)}');
     expect(reel).toContain('femminileATu(parlato(p))');
-    expect(reel).toContain('{ target: targetPazienti, tema: topic }');
+    expect(reel).toContain('{ target: targetPazienti, tema: topic, senzaGenere: E.senzaGenere, luogo }');
     const post = readFileSync(resolve(__dirname, '../../../../supabase/functions/generate-content/index.ts'), 'utf8');
-    expect(post).toContain('${regolaGenereDiChiAscolta(brand.target_pazienti)}');
+    expect(post).toContain('${regolaGenereDiChiAscolta(brand.target_pazienti, E.senzaGenere)}');
     expect(post).toContain('femminileATu(t)');
     expect(post).toContain('femminileATu(testoFinale)');
   });

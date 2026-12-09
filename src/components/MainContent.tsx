@@ -14,7 +14,7 @@ import DaRivedere from "./DaRivedere";
 import { avvisiFuoriSemaforo, caroselloDaRisposta, copiaConParti, kitPerPertinenza, partiDellaCopia, riportaModifica } from "@/lib/carouselText";
 import { conMinacce } from "@/lib/brand/postCaroselli";
 import { SemaforoPannello } from "./semaforo/Semaforo";
-import { brandSanitario, semaforoDelBrand } from "@/lib/semaforoBrand";
+import { brandSanitario, chiDelBrand, semaforoDelBrand } from "@/lib/semaforoBrand";
 import { richiestaRiscritta, temaDaConfermare, type ContenutoPrecedente, type TemaDaConfermare } from "@/lib/brand/semaforo";
 import { costoStimato, fraseCostoPost, immaginiAPagamento } from "@/lib/costiImmagini";
 import {
@@ -133,11 +133,11 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
     const desc = formData.description.trim();
     if (!desc) { void generateContent(); return; }
     // Rev8: coi servizi del Kit (uno studio che offre nutrizione la tratta).
-    const t = temaDaConfermare(desc, kitTesto, activeBrand?.servizi);
+    const t = temaDaConfermare(desc, kitTesto, activeBrand?.servizi, activeBrand ? chiDelBrand(activeBrand, desc).chi : null);
     if (t) { setDaConfermare(t); return; }
     setRichiestaUsata(desc);
     void generateContent();
-  }, [formData.description, kitTesto, activeBrand?.servizi, generateContent]);
+  }, [formData.description, kitTesto, activeBrand, generateContent]);
   const generaConfermato = useCallback(() => {
     setDaConfermare(null);
     setRichiestaUsata(formData.description.trim());

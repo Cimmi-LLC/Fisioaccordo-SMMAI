@@ -213,7 +213,7 @@ describe('difetto 6: il server dice sempre cosa ha corretto', () => {
 
   it('il server restituisce le correzioni e le salva col carosello', () => {
     const f = sorgente('supabase/functions/generate-content/index.ts');
-    expect(f).toMatch(/const rifinito = rifinisci\(parsed, \{ sanitario: metodo\.sanitario, avviso, tema, oggi \}\);/);
+    expect(f).toMatch(/const rifinito = rifinisci\(parsed, \{ sanitario: metodo\.sanitario, avviso, tema, oggi, disciplina: chi\.disciplina \}\);/);
     expect(f).toMatch(/correzioni,\n\s+content: parsed\.caption_instagram/);
     expect(f).toMatch(/copiaCarosello\(parsed, topic\.trim\(\)\.slice\(0, 80\), avvisi, correzioni\)/);
     // Il vecchio avviso della copertina («ho messo un'alternativa del brief» anche quando non c'era) non c'è più.

@@ -14,10 +14,11 @@ import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit 
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, TempoScaduto, eTempoScaduto, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
-import { professionPromptBlock, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
+import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
+import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
-  REGOLA_SEMAFORO, quantiGialli, regolaAltraProfessione, regolaData, regolaFattiStudio, regolaTono, regolaUltimiContenuti, semaforo,
+  regolaSemaforo, quantiGialli, regolaAltraProfessione, regolaData, regolaFattiStudio, regolaTono, regolaUltimiContenuti, semaforo,
   type ContenutoPrecedente, type OpzioniSemaforo, type RigaSemaforo,
 } from "../_shared/brand/semaforo.ts";
 import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
@@ -307,14 +308,22 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
   const fonti = testoDelKit(g);
   // Rev8 (note v6): il copione segue le regole dei post: cose da non dire,
   // tema di un'altra professione (coi servizi del Kit), ultimi contenuti.
+  // Revisione 15 (09/12/2026): chi pubblica, coi suoi esempi; per un centro
+  // lo specialista che parla sull'argomento.
+  const io = String((g as { persona_scrittura?: unknown }).persona_scrittura ?? "") === "io";
+  const pt = profiloDelTema(prof, { tema: argomento, servizi: g.servizi });
+  const movimento = delMovimento(prof, { tema: argomento, servizi: g.servizi });
   const regole = [
-    professionPromptBlock(prof),
+    bloccoChiPubblica(prof, { tema: argomento, servizi: g.servizi, io }),
+    // Gli esempi del metodo parlano di spalla e respiri: a chi fa un altro
+    // mestiere si dà la forma con parole sue.
+    movimento ? "" : `=== ESEMPI PER QUESTA PROFESSIONE ===\nGli esempi delle regole qui sopra (la spalla, i respiri) mostrano solo la FORMA. Per chi pubblica, il richiamo del target suona così: «${pt.esempi.domanda}»; il consiglio pratico così: «${pt.esempi.azione}».`,
     sanitario ? REGOLA_CLAIM : "",
-    sanitario ? REGOLA_SEMAFORO : "",
-    sanitario && argomento ? regolaAltraProfessione(argomento, fonti, g.servizi) : "",
+    sanitario ? regolaSemaforo(pt.chi) : "",
+    sanitario && argomento ? regolaAltraProfessione(argomento, fonti, g.servizi, pt.chi) : "",
     regolaCoseDelBrand(brand.parole_da_evitare || []),
     regolaFattiStudio(fattiStudio),
-    regolaTono(brand.tono_voce),
+    regolaTono(brand.tono_voce, undefined, pt.esempi),
     regolaUltimiContenuti(ultimi),
     regolaData(),
   ].filter(Boolean).join("\n\n");
@@ -360,6 +369,8 @@ async function scriviCopione(gemini: string, analisi: AnalisiVideo, tipo: TipoCo
     fattiStudio,
     ultimi,
     ...(argomento ? { richiesta: argomento } : {}),
+    // Revisione 15: i messaggi parlano del luogo e della disciplina di chi pubblica.
+    chi: pt.chi,
   };
   // Il tema dell'originale: topic e seed (revisione v6: «mal di schiena»
   // da solo non diceva la zona, il seed sì).

@@ -9,6 +9,7 @@ import { useTrends, type TemaTolto, type TrendingTopic } from '@/hooks/useTrends
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useToast } from '@/hooks/use-toast';
 import { resolveProfession } from '@/lib/brand/profession';
+import { chiDelBrand } from '@/lib/semaforoBrand';
 import { avvisoDopoRisultati, avvisoTema, esempiInTema, nicchiaDelKit, testoDelKit, type KitPerIdee } from '@/lib/brand/ideeSicure';
 import { chiaveUltima, ricercaDelSito, rigaSopraIlCampo, sitoDellaRicerca, type OrigineDelTema } from '@/services/trendUltima';
 import { numeroBreve } from '@/lib/brand/virali';
@@ -162,7 +163,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
       ripristina(r.nuovi);
       // L'avviso dice quello che la lista mostra davvero (note revisione v5:
       // «pavimento pelvico» diceva «le idee sono in tema» sopra idee del Kit).
-      if (activeBrand) setAvviso(avvisoDopoRisultati(chiesto, kit, settore, r.nuovi.map((t) => `${t.topic} ${t.suggested_content || ''}`)));
+      if (activeBrand) setAvviso(avvisoDopoRisultati(chiesto, kit, settore, r.nuovi.map((t) => `${t.topic} ${t.suggested_content || ''}`), chiDelBrand(activeBrand, chiesto).chi));
     }
   };
 
@@ -171,7 +172,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
     if (!chiesto) return;
     // Tema fuori dal mestiere (es. criptovalute) o fuori dai servizi del Kit:
     // lo si dice in una riga; se è fuori mestiere si cerca sulla nicchia del Kit.
-    const riga = activeBrand ? avvisoTema(chiesto, kit, settore) : null;
+    const riga = activeBrand ? avvisoTema(chiesto, kit, settore, chiDelBrand(activeBrand, chiesto).chi) : null;
     setAvviso(riga);
     const fuoriMestiere = !!riga && riga.includes("non c'entra con il tuo lavoro");
     const daCercare = fuoriMestiere ? nicchiaDelKit(kit, settore) : chiesto;
@@ -213,7 +214,7 @@ const TrendExplorer: React.FC<TrendExplorerProps> = ({ onUseTrend }) => {
             <Input
               id={idCampo}
               aria-describedby={avviso ? idAvviso : undefined}
-              placeholder="es: cervicale e vertigini, mal di schiena, alimentazione in gravidanza…"
+              placeholder={activeBrand ? chiDelBrand(activeBrand).esempi.segnaposto.trend : "es: cervicale e vertigini, mal di schiena, alimentazione in gravidanza…"}
               value={niche}
               onChange={e => { setNiche(e.target.value); setOrigine('scritto'); }}
               onKeyDown={e => e.key === 'Enter' && handleSearch()}

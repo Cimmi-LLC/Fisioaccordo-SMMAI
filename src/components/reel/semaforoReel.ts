@@ -7,7 +7,7 @@
 import { pezziDelloScript, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
 import type { ContenutoPrecedente, RigaSemaforo } from '@/lib/brand/semaforo';
-import { semaforoDelBrand } from '@/lib/semaforoBrand';
+import { chiDelBrand, semaforoDelBrand } from '@/lib/semaforoBrand';
 import type { BrandProfile } from '@/types/brand';
 import type { ReelScript } from '@/types/reel';
 
@@ -46,7 +46,7 @@ export function righeDelloScript(
     // Rev8: la durata è una voce del semaforo (riga «Durata e forma»).
     // 09/12/2026: anche la persona sbagliata («lavoriamo» con «io»).
     // 09/12/2026, dopo: anche il femminile a chi ascolta con un target misto.
-    forma: vociDurataEForma(s, { durata: s.durata_scelta ?? opz.durata, campoAltrui: s.campo_altrui, persona: brand?.persona_scrittura, target: brand ? (brand.target_pazienti ?? '') : undefined, tema: opz.tema }),
+    forma: vociDurataEForma(s, { durata: s.durata_scelta ?? opz.durata, campoAltrui: s.campo_altrui, persona: brand?.persona_scrittura, target: brand ? (brand.target_pazienti ?? '') : undefined, tema: opz.tema, chi: brand ? chiDelBrand(brand, opz.tema).chi : null }),
   });
   return righe.map((r) => {
     if (r.id !== 'fatti') return r;

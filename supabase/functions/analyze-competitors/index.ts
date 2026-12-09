@@ -5,10 +5,10 @@ import { buildLegacyContext, LEGACY_SYSTEM_PROMPT, buildLegacyUserPrompt, filter
 import { callGemini } from "./llm.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, scadenzaDa } from "../_shared/durata.ts";
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
-import { resolveProfession } from "../_shared/brand/profession.ts";
+import { chiPubblica, resolveProfession } from "../_shared/brand/profession.ts";
 import { competitorFuoriNicchia, frequenzaDaDate, numeriDaiPost, pulisciAnalisiCompetitor, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
-import { REGOLA_SEMAFORO, regolaData } from "../_shared/brand/semaforo.ts";
+import { regolaData, regolaSemaforo } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE } from "../_shared/brand/ideeSicure.ts";
 import { messaggioPerLePersone } from "../_shared/brand/virali.ts";
 
@@ -221,7 +221,7 @@ serve(async (req) => {
     // Le cose che il brand non dice valgono anche nei consigli (note v5:
     // «Tre segnali posturali quotidiani» con «postura» vietata nel Kit).
     const coseDaNonDire = Array.isArray(kit?.parole_da_evitare) ? kit?.parole_da_evitare : [];
-    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
+    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? regolaSemaforo(owner ? chiPubblica(owner.prof) : null) : "", sanitario ? REGOLA_IDEE : "", regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
     const userPrompt = buildLegacyUserPrompt(competitorContext, owner, regole);
 
     // 4. Call Gemini

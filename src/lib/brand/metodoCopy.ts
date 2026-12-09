@@ -166,6 +166,15 @@ export type ContestoMetodo = {
   /** «i pazienti», «i clienti», «gli studi»: come si chiama chi legge. */
   lettori: string;
   sanitario: boolean;
+  /**
+   * Revisione 15: come si allargano le cause per chi pubblica («l'alimentazione
+   * può essere una delle cause»). Senza, l'esempio di sempre sul collo.
+   */
+  unaCausa?: string | null;
+  /** «studio», «centro», «palestra»: dove lavora chi pubblica (revisione 15). */
+  luogo?: string | null;
+  /** Un'ovvietà del mestiere di chi pubblica, al posto di «muoviti di più» (revisione 15). */
+  ovvieta?: string | null;
 };
 
 /** Regole del corso + regole di Attilio, per il prompt di sistema. */
@@ -174,7 +183,7 @@ export function regoleMetodo(c: ContestoMetodo): string {
     ? `Parli al titolare o al professionista (${c.lettori}): i suoi problemi sono tempo, soldi, agenda, collaboratori, pazienti persi. Mai consigli di salute ai pazienti.`
     : `Parli alla persona che ha il problema (${c.lettori}), con il tu: sintomi, giornata, cosa non riesce più a fare. Mai al professionista, mai parole come marketing, fatturato, posizionamento.`;
   const terapista = c.sanitario && c.pubblico === 'B2C'
-    ? `\n- Il post non deve MAI dire o far capire che si può fare a meno del professionista o dello studio (esercizi, app o video «al posto» della terapia). Criticare una pratica va bene; il professionista resta la persona giusta a cui chiedere.\n- La contrarian take non smentisce mai una causa medica («non è l'orecchio», «la pressione non c'entra»): allarga le cause («non è solo l'orecchio: anche il collo può contare, e si valuta in visita»).\n- Linguaggio da benessere e vita quotidiana, non da cartella clinica.`
+    ? `\n- Il post non deve MAI dire o far capire che si può fare a meno del professionista o ${c.luogo === 'centro' ? 'del centro' : c.luogo === 'palestra' ? 'della palestra' : 'dello studio'} (esercizi, app o video «al posto» della terapia). Criticare una pratica va bene; il professionista resta la persona giusta a cui chiedere.\n- La contrarian take non smentisce mai una causa medica («non è l'orecchio», «la pressione non c'entra»): allarga le cause («non è solo l'orecchio: ${c.unaCausa && c.unaCausa !== 'il collo (o la zona che tratti) può essere una delle cause' ? c.unaCausa : 'anche il collo può contare'}, e si valuta in visita»).\n- Linguaggio da benessere e vita quotidiana, non da cartella clinica.`
     : '';
   return `=== METODO (Short Form Academy di Kallaway): ORDINE DI LAVORO ===
 1. FORMAT per primo: il modo in cui l'informazione è organizzata (errore, lista, confronto…). Si riconosce in 3 secondi.
@@ -190,7 +199,7 @@ Nella prima frase della copertina il lettore deve capire che parla di lui: il ta
 === CONTRARIAN TAKE (il cuore del post) ===
 - Una cosa che credi vera e che il lettore non sa, dimostrabile in meno di un minuto di lettura.
 - Contrasto massimo fra quello che crede (A) e quello che sai tu (B): «tutti fanno A, ma è B».
-- Test: se chiunque nella nicchia potrebbe scriverla, scartala e cercane un'altra. Ovvietà come «muoviti di più», «ascolta il tuo corpo», «affidati a professionisti», «la prevenzione è importante», «organizzati meglio» sono vietate come idea centrale.
+- Test: se chiunque nella nicchia potrebbe scriverla, scartala e cercane un'altra. Ovvietà come «${c.ovvieta || 'muoviti di più'}», «ascolta il tuo corpo», «affidati a professionisti», «la prevenzione è importante», «organizzati meglio» sono vietate come idea centrale.
 
 === HOOK = COPERTINA (on target curiosity loop) ===
 - Contesto rapido + contrasto, dichiarato («Smetti di X, fai Y») o implicito.
@@ -222,7 +231,7 @@ Nella prima frase della copertina il lettore deve capire che parla di lui: il ta
 
 === PROVE E NUMERI ===
 - Numeri, percentuali, casi, studi, prezzi, durate: SOLO se sono nel brand kit o nel topic. Mai inventarli, nemmeno «tondi».
-- Le prove si buttano lì di lato («quando lo facciamo in studio…»), non si sbandierano.
+- Le prove si buttano lì di lato («quando lo facciamo ${c.luogo === 'centro' ? 'nel centro' : c.luogo === 'palestra' ? 'in palestra' : 'in studio'}…»), non si sbandierano.
 - Le opinioni si dichiarano come opinioni.
 - Mai promettere guarigioni o risultati garantiti.${c.sanitario ? '\n\n' + REGOLA_CLAIM : ''}
 

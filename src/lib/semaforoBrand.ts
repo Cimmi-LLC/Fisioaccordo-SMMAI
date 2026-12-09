@@ -10,11 +10,28 @@
 import { supabase } from '@/integrations/supabase/client';
 import { semaforo, type ContenutoPrecedente, type OpzioniSemaforo, type RigaSemaforo, type Voce } from '@/lib/brand/semaforo';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
+import { resolveProfession, type ChiPubblica, type ProfessionEsempi } from '@/lib/brand/profession';
+import { profiloDelTema } from '@/lib/brand/specialisti';
 import type { BrandProfile } from '@/types/brand';
 
 /** Vero se il brand è di un professionista sanitario (tutti tranne «altro»). */
 export function brandSanitario(brand: Partial<BrandProfile> | null | undefined): boolean {
   return String(brand?.professione ?? '') !== 'altro';
+}
+
+/**
+ * Chi pubblica, dal Brand Kit (revisione 15, 09/12/2026): professione, luogo,
+ * disciplina ed esempi. Per un centro, col tema, sono quelli dello specialista
+ * che parla su quel tema. Serve al semaforo, alle finestre prima di generare e
+ * agli esempi mostrati nelle pagine.
+ */
+export function chiDelBrand(
+  brand: Partial<BrandProfile> | null | undefined,
+  tema?: string | null,
+): { chi: ChiPubblica; esempi: ProfessionEsempi } {
+  const b = (brand || null) as Parameters<typeof resolveProfession>[0];
+  const pt = profiloDelTema(resolveProfession(b, tema || ''), { tema: tema || '', servizi: (brand as { servizi?: unknown } | null | undefined)?.servizi });
+  return { chi: pt.chi, esempi: pt.esempi };
 }
 
 /** Le opzioni del semaforo dal Brand Kit: sanitario, cose da non dire, fonti, fatti. */
@@ -28,6 +45,10 @@ export function opzioniDalBrand(
     coseDaNonDire: Array.isArray(b.parole_da_evitare) ? b.parole_da_evitare : [],
     fonti: testoDelKit(b as never),
     fattiStudio: b.fatti_studio ?? '',
+    // Revisione 15: i messaggi parlano del luogo e della disciplina di chi pubblica.
+    // Coi servizi del Kit il semaforo del sito dice, come il server, quando un
+    // collega del centro è mandato «fuori» o un servizio del Kit è l'errore.
+    ...(brand ? { chi: chiDelBrand(brand, typeof extra.richiesta === 'string' ? extra.richiesta : '').chi, servizi: b.servizi } : {}),
     ...extra,
   };
 }
