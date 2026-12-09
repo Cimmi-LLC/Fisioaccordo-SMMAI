@@ -633,8 +633,16 @@ const ESPERIENZA_INVENTATA = new RegExp(
   String.raw`\bogni\s+(?:giorno|settimana|mese|anno)\s+(?:in\s+studio\s+|nel\s+mio\s+studio\s+|in\s+ambulatorio\s+)?(?:vedo|visito|tratto|incontro|ricevo|seguo|arrivano|vengono)\b|\b(?:centinaia|migliaia|decine)\s+di\s+(?:pazienti|persone|casi)\b|\bin\s+(?:\d+|tanti|molti)\s+anni\s+di\s+(?:lavoro|esperienza|carriera)\b`
   // Revisione v6: «Vedo spesso pazienti che…», «Nel mio studio arrivano ogni
   // settimana…»: esperienza dichiarata anche senza numeri.
-  + String.raw`|\b(?:vedo|visito|tratto|incontro|ricevo|seguo)\s+(?:spesso|sempre\s+più|regolarmente|continuamente|quotidianamente|di\s+continuo|tutti\s+i\s+giorni|ogni\s+(?:giorno|settimana|mese))\b`
-  + String.raw`|\b(?:nel\s+mio\s+studio|nel\s+nostro\s+studio|in\s+studio|in\s+ambulatorio|da\s+me)\s+(?:arrivano|vengono|vedo|ricevo|tratto|seguo|incontro)\s+(?:spesso|sempre|ogni|tutti\s+i|di\s+continuo|tant\p{L}*|molt\p{L}*|decine|centinaia)`,
+  // Prove dal vivo dell'08-09/12/2026: anche «valuto», e «sempre più» non
+  // passava (\b dopo la «ù» non scatta).
+  + String.raw`|\b(?:vedo|visito|tratto|incontro|ricevo|seguo|valuto)\s+(?:spesso|sempre\s+più(?:\s+spesso)?|di\s+frequente|frequentemente|regolarmente|continuamente|quotidianamente|di\s+continuo|tutti\s+i\s+giorni|ogni\s+(?:giorno|settimana|mese))(?![\p{L}])`
+  + String.raw`|\b(?:nel\s+mio\s+studio|nel\s+nostro\s+studio|in\s+studio|in\s+ambulatorio|da\s+me)\s+(?:arrivano|vengono|vedo|ricevo|tratto|seguo|incontro|valuto)\s+(?:spesso|sempre|ogni|tutti\s+i|di\s+continuo|tant\p{L}*|molt\p{L}*|decine|centinaia)`
+  // Prova dal vivo del 09/12/2026: «Spesso vedo persone che arrivano in
+  // visita…», con la frequenza prima del verbo, passava senza avviso.
+  + String.raw`|\b(?:spesso|sempre\s+più(?:\s+spesso)?|di\s+frequente|frequentemente|regolarmente|continuamente|quotidianamente|di\s+continuo|tutti\s+i\s+giorni)\s+(?:(?:in\s+studio|nel\s+mio\s+studio|in\s+ambulatorio|in\s+visita)\s+)?(?:vedo|visito|tratto|incontro|ricevo|seguo|valuto)(?![\p{L}])`
+  // E chi «arriva in studio» detto come abitudine: «Molti pazienti arrivano
+  // in visita convinti che…», «Spesso vengono da me persone…».
+  + String.raw`|\b(?:spesso|sempre\s+più(?:\s+spesso)?|molt[eiao]|tant[eiao])\s+(?:(?:persone|pazienti)\s+)?(?:arrivano|vengono)\s+(?:in\s+studio|in\s+visita|da\s+me|nel\s+mio\s+studio|in\s+ambulatorio)(?![\p{L}])`,
   'giu',
 );
 

@@ -108,7 +108,10 @@ export const TIPI_GANCIO: TipoGancio[] = [
   {
     id: 'autorita',
     nome: 'Esperienza',
-    istruzione: 'quello che il professionista vede in studio, in prima persona (es. «Ogni settimana in studio vedo persone con mal di testa che…»), senza numeri o statistiche inventate',
+    // Prova dal vivo del 09/12/2026: l'esempio era «Ogni settimana in studio
+    // vedo persone…», proprio la frase che il semaforo segna come esperienza
+    // inventata; il modello scriveva «Spesso vedo persone che arrivano in visita…».
+    istruzione: 'quello che il professionista controlla o spiega in visita, in prima persona, come metodo e non come statistica (es. «Quando il mal di testa parte dal collo, la prima cosa che controllo in visita è…»); mai quante persone vede né quanto spesso («ogni settimana vedo…», «spesso arrivano in studio…»), salvo che sia scritto nei Fatti dello studio',
   },
   {
     id: 'curiosita',
