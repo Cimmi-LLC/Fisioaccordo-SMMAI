@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
-import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
+import { resolveProfession, soloDalBrand, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
+import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
-import { REGOLA_SEMAFORO, regolaAltraProfessione, regolaCampoDelloStudio, regolaData } from "../_shared/brand/semaforo.ts";
+import { regolaAltraProfessione, regolaCampoDelloStudio, regolaData, regolaSemaforo } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE, esempiPerTema, filtraIdee, temaFuoriDaiServizi, testoDelKit, type KitPerIdee, type VideoPerEsempio } from "../_shared/brand/ideeSicure.ts";
 import { eFuoriNicchia, messaggioPerLePersone, messaggioServizio } from "../_shared/brand/virali.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, fetchEntro } from "../_shared/durata.ts";
@@ -69,6 +70,16 @@ serve(async (req) => {
     }
     const prof = resolveProfession(brand, typeof niche === "string" ? niche : "");
     const sanitario = prof.id !== "altro";
+    // Revisione 15 (09/12/2026): chi pubblica, col suo luogo e il suo campo;
+    // per un centro lo specialista che parla sul tema cercato.
+    const tema = typeof niche === "string" ? niche : "";
+    const serviziDelKit = (brand as Grezzo | null)?.servizi;
+    // Chi pubblica, per il semaforo e gli avvisi, lo decide solo il Brand Kit.
+    const chi = profiloDelTema(soloDalBrand(prof), { tema, servizi: serviziDelKit }).chi;
+    const movimento = delMovimento(prof, { tema, servizi: serviziDelKit });
+    const luogo = prof.profile.luogo;
+    const unLuogo = luogo === "centro" ? "un centro medico" : luogo === "palestra" ? "una palestra" : "uno studio";
+    const diQuesto = luogo === "centro" ? "di questo centro" : luogo === "palestra" ? "di questa palestra" : "di questo studio";
     const kit = brand ? testoDelKit(brand) : (typeof contesto === "string" ? contesto.trim() : "");
     // Servizi e pubblico del brand: senza, uno studio che tratta solo
     // cervicale e vertigini riceveva temi da fisioterapia generica.
@@ -77,10 +88,12 @@ serve(async (req) => {
     // sotto ne spostava 7 su 10 sui servizi del Kit. Se il tema chiesto non è
     // fra i servizi, le idee restano sul tema chiesto e l'avviso lo dice.
     const temaFuori = !!brand && typeof niche === "string" && temaFuoriDaiServizi(niche, brand);
+    // Nel prompt la prima riga del Kit porta il nome del luogo giusto.
+    const kitPerPrompt = luogo === "studio" ? kit : kit.replace(/^Studio: /u, luogo === "centro" ? "Centro: " : "Palestra: ");
     const bloccoBrand = kit
       ? temaFuori
-        ? `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kit.slice(0, 1400)}\nIl tema chiesto («${niche}») non è fra i servizi scritti nel Kit: tutti i temi devono riguardare «${niche}», detti per il pubblico di questo studio. Non spostarti sui servizi del Kit.`
-        : `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kit.slice(0, 1400)}\nAlmeno 7 temi su ${count || 10} devono riguardare proprio questi servizi e questo pubblico; gli altri possono essere della nicchia in generale.`
+        ? `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kitPerPrompt.slice(0, 1400)}\nIl tema chiesto («${niche}») non è fra i servizi scritti nel Kit: tutti i temi devono riguardare «${niche}», detti per il pubblico ${diQuesto}. Non spostarti sui servizi del Kit.`
+        : `\n\nCHI PUBBLICA (dal suo Brand Kit)\n${kitPerPrompt.slice(0, 1400)}\nAlmeno 7 temi su ${count || 10} devono riguardare proprio questi servizi e questo pubblico; gli altri possono essere della nicchia in generale.`
       : "";
     // Le cose che il brand non dice valgono anche per le idee (note v5:
     // «Il ruolo della postura della testa in avanti» con «postura» vietata).
@@ -88,14 +101,16 @@ serve(async (req) => {
     const coseDaNonDire = Array.isArray(paroleKit) ? paroleKit : [];
     // Rev8 (note v6): tema di un'altra professione anche nei Trend, coi
     // servizi del Kit (uno studio che offre la nutrizione la tratta).
-    const regolaAltra = sanitario && typeof niche === "string" && kit ? regolaAltraProfessione(niche, `${prof.label}\n${kit}`, (brand as Grezzo | null)?.servizi) : "";
+    const regolaAltra = sanitario && typeof niche === "string" && kit ? regolaAltraProfessione(niche, `${prof.label}\n${kit}`, (brand as Grezzo | null)?.servizi, chi) : "";
     // Revisione v7 (08/12/2026): «curato dal nutrizionista dello studio» solo
     // se la nutrizione è fra i servizi del Kit (le idee che lo inventano si
     // tolgono col motivo, vedi filtraIdee).
     const serviziKit = (brand as Grezzo | null)?.servizi;
-    const campoProprio = prof.id === "nutrizionista" || prof.id === "psicologo";
-    const regolaStudio = sanitario && brand && !campoProprio ? regolaCampoDelloStudio(String(niche || ""), `${prof.label}\n${kit}`, serviziKit) : "";
-    const regole = [sanitario ? REGOLA_CLAIM : "", sanitario ? REGOLA_SEMAFORO : "", sanitario ? REGOLA_IDEE : "", regolaAltra, regolaStudio, regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
+    // Chi scrive per sé non rimanda a sé stesso: lo sa il semaforo, da chi pubblica.
+    const regolaStudio = sanitario && brand ? regolaCampoDelloStudio(String(niche || ""), `${prof.label}\n${kit}`, serviziKit, chi) : "";
+    // Il fisioterapista resta com'era: il suo prompt non aveva il blocco della professione.
+    const storico = prof.id === "fisioterapista" && prof.source !== "default";
+    const regole = [storico ? "" : bloccoChiPubblica(prof, { tema, servizi: serviziKit }), sanitario ? REGOLA_CLAIM : "", sanitario ? regolaSemaforo(chi) : "", sanitario ? REGOLA_IDEE : "", regolaAltra, regolaStudio, regolaCoseDelBrand(coseDaNonDire), regolaData()].filter(Boolean).join("\n\n");
     if (!niche) {
       return new Response(JSON.stringify({ error: "Specifica una nicchia" }), {
         status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -116,12 +131,12 @@ serve(async (req) => {
 
 Trova esattamente ${daChiedere} temi caldi per la nicchia "${niche}" sulla piattaforma ${platform || "Instagram"}.${excludeBlock}${bloccoBrand}
 
-Chi li usa è un professionista o uno studio LOCALE italiano che pubblica per i propri pazienti/clienti.
+Chi li usa è un professionista o ${luogo === "studio" ? "uno studio LOCALE italiano" : `${unLuogo} LOCALE in Italia`} che pubblica per i propri pazienti/clienti.
 I temi devono essere:
 - Argomenti di cui si parla DAVVERO adesso sui social di questa nicchia (stagionalità, abitudini, convinzioni diffuse, format che girano)
-- Rifattibili da uno studio locale col telefono: NIENTE temi da convegno di settore (tele-riabilitazione VR/AR, wearable, intelligenza artificiale, eSports) che un paziente non cerca
+- Rifattibili da ${unLuogo} locale col telefono: NIENTE temi da convegno di settore (${movimento ? "tele-riabilitazione VR/AR, wearable, intelligenza artificiale, eSports" : "tecnologie sperimentali, intelligenza artificiale, novità da congresso, studi appena usciti"}) che ${prof.profile.cliente === "donna" ? "una donna" : `un ${prof.profile.cliente}`} non cerca
 - Specifici per la nicchia indicata, tutti DIVERSI tra loro
-- NIENTE punteggi o percentuali inventate: in "why_trending" scrivi il motivo concreto e verificabile per cui il tema tira adesso (periodo dell'anno, comportamento diffuso, domanda ricorrente dei pazienti)
+- NIENTE punteggi o percentuali inventate: in "why_trending" scrivi il motivo concreto e verificabile per cui il tema tira adesso (periodo dell'anno, comportamento diffuso, domanda ricorrente ${prof.profile.cliente === "donna" ? "delle donne" : prof.profile.cliente === "cliente" ? "dei clienti" : "dei pazienti"})
 - Ogni idea deve poterla pubblicare un professionista sanitario così com'è: niente promesse di risultato, promozioni, regali o testimonianze
 
 ${regole}
@@ -174,7 +189,7 @@ Rispondi SOLO con JSON valido:
     const { tenute, tolte } = filtraIdee(
       grezzi,
       (t) => [t.topic, t.why_trending, t.content_idea].map((x) => String(x ?? "")).join("\n"),
-      { sanitario, coseDaNonDire, ...(brand ? { kit: `${prof.label}\n${kit}`, servizi: serviziKit } : {}) },
+      { sanitario, coseDaNonDire, ...(brand ? { kit: `${prof.label}\n${kit}`, servizi: serviziKit, chi } : {}) },
     );
     if (tolte.length) console.log("find-trends: idee tolte", tolte.map((t) => `${t.voce.topic}: ${t.motivo}`));
     const video = await videoDellaLibreria(supabaseAdmin, prof.id);

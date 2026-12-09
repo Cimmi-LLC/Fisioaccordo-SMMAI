@@ -42,7 +42,7 @@ const StoriesGenerator = () => {
       name: activeBrand.nome_business || 'Brand',
       city: activeBrand.citta || fisioaccordoClient.city,
       tone: activeBrand.tono_voce || fisioaccordoClient.tone,
-      focus: (activeBrand.servizi || []).slice(0, 3).join(', ') || prof.profile.settore,
+      focus: (activeBrand.servizi || []).slice(0, 3).join(', ') || (prof.source === 'default' ? '' : prof.profile.settore),
       brandFont: activeBrand.font_intestazioni || fisioaccordoClient.brandFont,
       brandColors: colors,
       bgIsLight: isLightHex(colors[0]),
@@ -61,6 +61,8 @@ const StoriesGenerator = () => {
         clientePlurale: prof.profile.clientePlurale,
         promptContext: prof.profile.promptContext,
         photoExamples: prof.profile.keywordExamples,
+        // Revisione 15: la professione risolta, per esempi, luogo e specialista del tema.
+        resolved: prof,
       },
       // Cose da non dire: per i profili sanitari vale la lista di base delle
       // promesse (metodoCopy.ts), più le voci scritte dal brand nel Kit.

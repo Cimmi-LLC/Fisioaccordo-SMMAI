@@ -14,11 +14,13 @@
 
 import { REGOLA_CLAIM, regolaCoseDelBrand, senzaClaim } from './brand/metodoCopy';
 import {
-  FRASE_CAUTELA, REGOLA_SEMAFORO, autotestSenzaCautela, avvisiSemaforo, esitiInRecensione, haAzionePerIlPaziente,
+  FRASE_CAUTELA, regolaSemaforo, autotestSenzaCautela, avvisiSemaforo, esitiInRecensione, haAzionePerIlPaziente,
   recensioneSenzaEsiti as recensioneSenzaEsitiNucleo, regolaCampoDelloStudio, regolaData, regolaFattiStudio, regolaUltimiContenuti,
   type ContenutoPrecedente,
 } from './brand/semaforo';
 import { regolaServiziDelloStudio } from './brand/serviziDelloStudio';
+import { getProfession, type ChiPubblica, type ProfessionEsempi, type ResolvedProfession } from './brand/profession';
+import { bloccoChiPubblica, centroDaMovimento, delMovimento, profiloDelTema } from './brand/specialisti';
 import { distrettiIn } from './brand/fotoStorie';
 import { TIPI_STORIA, etichettaTipo, limitaEsclamativi, titoloConPromessa } from './storie';
 
@@ -46,6 +48,8 @@ export type ProfessioneStorie = {
   promptContext?: string;
   clientePlurale: string;
   photoExamples?: string[];
+  /** La professione risolta dal Brand Kit (revisione 15): esempi, luogo e, per un centro, lo specialista del tema. */
+  resolved?: ResolvedProfession | null;
 };
 
 export type ClienteStorie = {
@@ -154,6 +158,58 @@ export function avvisiDoppioni(storie: Array<{ headline?: string | null; cardTyp
   });
 }
 
+export type ChiDelleStorie = {
+  resolved: ResolvedProfession | null;
+  chi: ChiPubblica | null;
+  /** Gli esempi per le storie della professione (o dello specialista del tema, in un centro). */
+  S: ProfessionEsempi['storie'];
+  /** Vero se chi parla lavora sul corpo e sul movimento: valgono zone del corpo, esercizi e frase di cautela. */
+  movimento: boolean;
+  /**
+   * Vero se il Mini Esercizio prende sempre la frase di cautela: chi lavora
+   * sul movimento, chi non ha una professione, e il centro che ha fra i
+   * servizi chi lavora sul movimento (o non dice i servizi), su ogni argomento.
+   */
+  cautelaEsercizio: boolean;
+  luogo: string;
+  ilLuogo: string;
+  delLuogo: string;
+  ilMio: string;
+  ilNostro: string;
+  /** «dallo studio», «dal centro», «dalla palestra». */
+  dalLuogo: string;
+};
+
+/**
+ * Chi pubblica le storie (revisione 15, 09/12/2026): esempi, luogo e campo
+ * della professione del Brand Kit; per un centro, quelli dello specialista
+ * che parla sul tema. Senza professione risolta restano gli esempi storici.
+ */
+export function chiDelleStorie(c: ClienteStorie | null | undefined, tema = ''): ChiDelleStorie {
+  const R = c?.profession?.resolved || null;
+  const k = lista(c?.kit?.servizi);
+  const servizi = k.length ? k : lista(c?.clientInfo?.services);
+  const pt = R ? profiloDelTema(R, { tema, servizi }) : null;
+  const luogo = R?.profile.luogo || 'studio';
+  const palestra = luogo === 'palestra';
+  // Senza professione indicata vale il movimento, come sempre: il Mini
+  // Esercizio tiene la frase di cautela (revisione della PR #54).
+  const movimento = R ? delMovimento(R, { tema, servizi }) : true;
+  return {
+    resolved: R,
+    chi: pt?.chi || null,
+    S: (pt?.esempi || getProfession('fisioterapista').esempi).storie,
+    movimento,
+    cautelaEsercizio: movimento || (R?.id === 'poliambulatorio' && centroDaMovimento(servizi)),
+    luogo,
+    ilLuogo: palestra ? 'la palestra' : luogo === 'centro' ? 'il centro' : 'lo studio',
+    delLuogo: palestra ? 'della palestra' : luogo === 'centro' ? 'del centro' : 'dello studio',
+    ilMio: palestra ? 'la mia palestra' : `il mio ${luogo}`,
+    ilNostro: palestra ? 'la nostra palestra' : `il nostro ${luogo}`,
+    dalLuogo: palestra ? 'dalla palestra' : luogo === 'centro' ? 'dal centro' : 'dallo studio',
+  };
+}
+
 /** Testo del Brand Kit (le «fonti» del semaforo: i numeri che stanno qui non sono inventati). */
 export function testoDelKit(cliente: ClienteStorie | null | undefined, tema = ''): string {
   const k = cliente?.kit || {};
@@ -178,17 +234,18 @@ export function briefStorie(cliente: ClienteStorie | null | undefined): string {
   const target = testo(k.target_pazienti) || testo(cliente?.clientInfo?.target_pazienti);
   const descrizione = testo(k.descrizione) || testo(cliente?.clientInfo?.description);
   const io = testo(k.persona_scrittura) === 'io';
+  const L = chiDelleStorie(cliente);
   const parti = [
     '=== BRIEF DEL BRAND ===',
     descrizione && `Chi è (serve a capire, non da riscrivere): ${descrizione}`,
     target && `A chi parli: ${target}`,
-    `Persona: ${io ? 'prima persona singolare (io, il mio studio). Mai «noi».' : 'prima persona plurale (noi, il nostro studio).'}`,
+    `Persona: ${io ? `prima persona singolare (io, ${L.ilMio}). Mai «noi».` : `prima persona plurale (noi, ${L.ilNostro}).`}`,
     `Servizi (parla SOLO di questi): ${servizi.length ? servizi.join(' · ') : '(non indicati: non nominare servizi)'}`,
     temi.length && `Temi chiave: ${temi.join(', ')}`,
-    vantaggi.length && `Prove dello studio (le uniche citabili): ${vantaggi.join(' · ')}`,
+    vantaggi.length && `Prove ${L.delLuogo} (le uniche citabili): ${vantaggi.join(' · ')}`,
     frasi.length && `=== LE PAROLE DEI PAZIENTI (frasi vere, come le dicono loro) ===\n${frasi.map((f) => `«${f}»`).join('\n')}\n→ Usale in tutte le tipologie, non solo nei quiz: titoli e testi con il loro registro.`,
-    convinzione && `=== LA CONVINZIONE DA RIBALTARE, scelta dallo studio ===\n«${convinzione}»`,
-    detestato && `=== COME NON SUONARE MAI ===\nLo studio NON vuole somigliare a: ${detestato}.`,
+    convinzione && `=== LA CONVINZIONE DA RIBALTARE, scelta ${L.dalLuogo} ===\n«${convinzione}»`,
+    detestato && `=== COME NON SUONARE MAI ===\n${L.ilLuogo.charAt(0).toLocaleUpperCase('it')}${L.ilLuogo.slice(1)} NON vuole somigliare a: ${detestato}.`,
   ];
   return parti.filter(Boolean).join('\n');
 }
@@ -203,6 +260,20 @@ const LUNGHEZZE: Record<string, string> = {
   cosa_succede_visita: 'cosa_succede_visita: cosa succede in visita, in 2-4 passi brevi separati da \\n (cosa ti chiedo, cosa guardo, cosa ti spiego). Durata, prezzo o esito mai, se non stanno nei fatti dello studio (max 200 caratteri)',
   quiz: 'quiz: vedi la regola dei quiz',
 };
+
+/** La riga del Mini Esercizio con i passi e la zona di chi pubblica (revisione 15). */
+function lunghezzaMiniEsercizio(L: ChiDelleStorie): string {
+  if (L.movimento && L.S.passi[0] === 'Siediti' && L.luogo === 'studio') return LUNGHEZZE.mini_esercizio;
+  // In un centro che ha anche chi lavora sul movimento la cautela resta in
+  // ogni Mini Esercizio, anche quando l'argomento è di un altro specialista.
+  const cautela = `Per un profilo sanitario l'ultima riga è la frase di cautela (non conta nei 200 caratteri)`;
+  const dove = L.movimento
+    ? `Solo sulla zona che ${L.ilLuogo} tratta. ${cautela}`
+    : L.cautelaEsercizio
+      ? `Solo su quello di cui ${L.ilLuogo} si occupa. ${cautela}`
+      : `Solo su quello di cui ${L.ilLuogo} si occupa: un gesto semplice, che non sostituisce la visita`;
+  return `mini_esercizio: 3-4 passi numerati separati da \\n, ogni passo col tu all'imperativo («${L.S.passi[0]}», «${L.S.passi[1]}»), mai all'infinito («${L.S.infinito}») (max 200 caratteri). ${dove}`;
+}
 
 export type OpzioniPrompt = {
   cliente: ClienteStorie;
@@ -268,6 +339,17 @@ export function serviziDelCliente(c: ClienteStorie | null | undefined): string[]
 export function regoleDelloStudio(c: ClienteStorie | null | undefined, tema = ''): string {
   const servizi = serviziDelCliente(c);
   if (servizi.length === 0) return '';
+  const L = chiDelleStorie(c, tema);
+  // Revisione 15: con la professione risolta, chi scrive per sé lo sa il
+  // semaforo (da chi pubblica); senza, e per il fisioterapista, vale la regola
+  // di prima, parola per parola.
+  const diSempre = L.chi?.professione === 'fisioterapista' && L.chi.indicata !== false;
+  if (L.resolved && !diSempre) {
+    return [
+      regolaCampoDelloStudio(tema, testoDelKit(c), servizi, L.chi),
+      regolaServiziDelloStudio(servizi, { luogo: L.luogo, movimento: L.movimento }),
+    ].filter(Boolean).join('\n\n');
+  }
   const proprio = /nutrizionist|dietist|dietolog|psicolog|psicoterap/iu.test(`${c?.profession?.label || ''} ${c?.focus || ''}`);
   return [proprio ? '' : regolaCampoDelloStudio(tema, testoDelKit(c), servizi), regolaServiziDelloStudio(servizi)].filter(Boolean).join('\n\n');
 }
@@ -358,13 +440,16 @@ export function promptBlocco(o: OpzioniPrompt): string {
   const tema = testo(o.tema);
   const tipiUsati = [...new Set(o.compiti.map((x) => x.tipo))];
   const etichetta = (id: string) => TIPI_STORIA.find((t) => t.id === id)?.label || id;
-  const nomeCliente = testo(c.name) || 'lo studio';
+  const L = chiDelleStorie(c, tema);
+  const S = L.S;
+  const io = testo(c.kit?.persona_scrittura) === 'io';
+  const nomeCliente = testo(c.name) || L.ilLuogo;
   const blocco = o.totaleBlocchi && o.totaleBlocchi > 1
     ? `\nQuesto è il blocco ${(o.blocco ?? 0) + 1} di ${o.totaleBlocchi}: gli altri blocchi li scrive un collega in parallelo. Per non ripetervi segui l'elenco qui sotto, storia per storia.`
     : '';
   const zone = zoneDelKit(c);
   const elenco = o.compiti
-    .map((x, i) => `${i + 1}. tipo "${x.tipo}" (${etichetta(x.tipo)}: ${COSA_E[x.tipo] || 'storia'})${x.tipo === 'quiz' ? ' = 2 card' : ''}${x.spunto ? ` — ${x.spunto}` : ''}${x.tipo === 'mini_esercizio' && zone.length ? ` — esercizio solo per: ${zone.join(', ')}` : ''}`)
+    .map((x, i) => `${i + 1}. tipo "${x.tipo}" (${etichetta(x.tipo)}: ${COSA_E[x.tipo] || 'storia'})${x.tipo === 'quiz' ? ' = 2 card' : ''}${x.spunto ? ` — ${x.spunto}` : ''}${x.tipo === 'mini_esercizio' && L.movimento && zone.length ? ` — esercizio solo per: ${zone.join(', ')}` : ''}`)
     .join('\n');
   const altri = o.lotto && o.lotto.compiti.length > o.compiti.length
     ? o.lotto.compiti
@@ -374,22 +459,29 @@ export function promptBlocco(o: OpzioniPrompt): string {
       .join('\n')
     : '';
   const ultimi = regolaUltimiContenuti(o.ultimi || []);
-  const profBlock = prof
-    ? `\nPROFESSIONE DI CHI PUBBLICA: ${prof.label} (${prof.settore}). ${prof.promptContext || ''} Chiama le persone che segue "${prof.clientePlurale}". Niente contenuti presi da un altro mestiere.`
-    : '';
-  const photoHint = prof?.photoExamples?.length ? `\n- Esempi coerenti con la professione: ${prof.photoExamples.slice(0, 3).join(' | ')}` : '';
+  // Revisione 15: un centro riceve la regola del centro (chi parla sul tema,
+  // i colleghi dei servizi del Kit); chi non ha indicato la professione non
+  // riceve «fisioterapista».
+  const profBlock = !prof
+    ? ''
+    : L.resolved?.id === 'poliambulatorio'
+      ? `\n\n${bloccoChiPubblica(L.resolved, { tema, servizi: serviziDelCliente(c), io })}\nNiente contenuti presi da un mestiere che nel centro non c'è.`
+      : L.resolved?.source === 'default'
+        ? `\nCHI PUBBLICA: un professionista della salute e del benessere (la professione non è indicata nel Brand Kit: resta sui servizi e sui temi qui sotto). Chiama le persone che segue "${prof.clientePlurale}".`
+        : `\nPROFESSIONE DI CHI PUBBLICA: ${prof.label} (${prof.settore}). ${prof.promptContext || ''} Chiama le persone che segue "${prof.clientePlurale}". Niente contenuti presi da un altro mestiere.`;
+  const photoHint = prof?.photoExamples?.length && L.resolved?.source !== 'default' ? `\n- Esempi coerenti con la professione: ${prof.photoExamples.slice(0, 3).join(' | ')}` : '';
   const sanitario = eSanitario(c);
   const coseBrand = regolaCoseDelBrand(c.coseDaNonDire || []);
   const studio = sanitario ? regoleDelloStudio(c, tema) : '';
 
   return `Crea ESATTAMENTE ${o.compiti.length} storie Instagram per "${nomeCliente}"${c.city ? ', ' + c.city : ''}.${blocco}
-Tono: ${c.tone || 'amichevole'}.${c.focus ? '\nFocus dello studio: ' + c.focus : ''}${profBlock}
+Tono: ${c.tone || 'amichevole'}.${c.focus ? `\nFocus ${L.delLuogo}: ` + c.focus : ''}${profBlock}
 
 ${briefStorie(c)}
 
 ${tema
     ? `=== ARGOMENTO SCELTO DA CHI PUBBLICA ===\n«${tema}»\nTutte le storie parlano di questo, ognuna da un lato diverso.`
-    : '=== ARGOMENTI ===\nSolo temi dello studio (servizi e temi chiave qui sopra), uno diverso per storia.'}
+    : `=== ARGOMENTI ===\nSolo temi ${L.delLuogo} (servizi e temi chiave qui sopra), uno diverso per storia.`}
 
 === STORIE DA SCRIVERE, IN QUEST'ORDINE ===
 ${elenco}
@@ -400,14 +492,16 @@ ${altri}` : ''}${ultimi ? `
 
 ${ultimi}` : ''}
 
-NICCHIA: parla solo dei disturbi e delle parti del corpo che lo studio tratta (servizi, temi chiave, focus${tema ? ', argomento scelto' : ''}). Niente esercizi o consigli su altre zone del corpo (es. niente schiena per uno studio di cervicale e vertigini).
+${L.movimento
+    ? `NICCHIA: parla solo dei disturbi e delle parti del corpo che ${L.ilLuogo} tratta (servizi, temi chiave, focus${tema ? ', argomento scelto' : ''}). Niente esercizi o consigli su altre zone del corpo (es. ${S.fuoriNicchia}).`
+    : `NICCHIA: parla solo di quello di cui ${L.ilLuogo} si occupa (servizi, temi chiave, focus${tema ? ', argomento scelto' : ''}). Niente consigli fuori da quel campo (es. ${S.fuoriNicchia}).`}
 
 TITOLI (headline):
-- Dicono cosa c'è nella storia: l'argomento, la domanda, il gesto («Il collo rigido al mattino», «Cosa guardo nella prima visita»).
+- Dicono cosa c'è nella storia: l'argomento, la domanda, il gesto («${S.titolo}», «Cosa ${io ? 'guardo' : 'guardiamo'} nella prima visita»).
 - Mai un esito o una promessa: vietati «Sollievo rapido…», «Addio al mal di…», «Risolvi…», «Via il dolore», «in pochi minuti», «subito».
 - Niente punti esclamativi (al massimo uno in tutto il blocco).
 - Massimo 50 caratteri.
-- Il titolo non ripete l'etichetta della tipologia, che la grafica mette già sopra: niente «Lo sapevi che…» sotto «Lo Sapevi Che?», niente «Mito o verità sulla cervicale» sotto «Mito o Verità?», niente «Curiosità:» o «Consiglio:» davanti. Scrivi direttamente il dato, la convinzione, il gesto.${o.titoliUsati && o.titoliUsati.length ? `
+- Il titolo non ripete l'etichetta della tipologia, che la grafica mette già sopra: niente «Lo sapevi che…» sotto «Lo Sapevi Che?», niente «${S.mito}» sotto «Mito o Verità?», niente «Curiosità:» o «Consiglio:» davanti. Scrivi direttamente il dato, la convinzione, il gesto.${o.titoliUsati && o.titoliUsati.length ? `
 
 === TITOLI GIÀ USATI NELLE STORIE DI QUESTO BRAND (non riusarli, nemmeno con parole quasi uguali: trova un altro lato del tema) ===
 ${o.titoliUsati.map((t) => `- ${t}`).join('\n')}` : ''}
@@ -416,23 +510,23 @@ LIMITI TESTO (il testo sta in un template 1080x1920):
 - text: massimo 200 caratteri, frasi corte e dirette, niente paragrafi lunghi.
 
 QUIZ E SONDAGGI: ogni quiz = 2 oggetti consecutivi:
-1. cardType "quiz_domanda": headline = SEMPRE una domanda che finisce con «?» («Quando senti di più il collo rigido?»), mai un'etichetta («Capita al risveglio», «La paura in macchina»); text = "A. opzione\\nB. opzione\\nC. opzione", con lo spazio dopo il punto («C. Calo di pressione»), massimo 25 caratteri per opzione: finiscono nell'adesivo di Instagram, non nella grafica.
+1. cardType "quiz_domanda": headline = SEMPRE una domanda che finisce con «?» («${S.quiz}»), mai un'etichetta («${S.etichette[0]}», «${S.etichette[1]}»); text = "A. opzione\\nB. opzione\\nC. opzione", con lo spazio dopo il punto («${S.opzione}»), massimo 25 caratteri per opzione: finiscono nell'adesivo di Instagram, non nella grafica.
 2. cardType "quiz_risposta": headline = "Risposta: X"; text = spiegazione breve, max 150 caratteri.
 - La risposta giusta c'è solo se le opzioni sono fatti generali (una è vera, le altre no).
-- Se le opzioni sono abitudini, esperienze o preferenze di chi guarda («Giro tutto il busto», «Guido solo di giorno»): è un SONDAGGIO. Metti "sondaggio": true su tutte e due le card; la seconda non ha «Risposta: X» ma un titolo come «${testo(c.kit?.persona_scrittura) === 'io' ? 'Cosa ne penso' : 'Cosa ne pensiamo'}» e un commento che non dà ragione a nessuna opzione (mai «Girare il busto protegge il collo» dopo «A. Giro tutto il busto»): un sondaggio non ha una risposta giusta.
-- Mai una diagnosi come risposta né come opzione («Vertigini da cervicale», «Ernia», «Labirintite»): una diagnosi la fa la visita, non un quiz.
+- Se le opzioni sono abitudini, esperienze o preferenze di chi guarda («${S.sondaggio[0]}», «${S.sondaggio[1]}»): è un SONDAGGIO. Metti "sondaggio": true su tutte e due le card; la seconda non ha «Risposta: X» ma un titolo come «${testo(c.kit?.persona_scrittura) === 'io' ? 'Cosa ne penso' : 'Cosa ne pensiamo'}» e un commento che non dà ragione a nessuna opzione (mai «${S.commento}» dopo «A. ${S.sondaggio[0]}»): un sondaggio non ha una risposta giusta.
+- Mai una diagnosi come risposta né come opzione («${S.diagnosi[0]}», «${S.diagnosi[1]}», «${S.diagnosi[2]}»): una diagnosi la fa la visita, non un quiz.
 
 STORIE E RISPOSTE: le storie non hanno commenti. Mai «nei commenti», «commenta», «scrivi qui sotto»: per far rispondere scrivi «Rispondi a questa storia» oppure «Usa l'adesivo domande qui sotto».
 
-PAROLE DEI PAZIENTI: quando le usi, mettile tra caporali con la maiuscola («Ho fatto tutti gli esami e non hanno trovato niente») e di' chi le dice («me lo dicono in tanti»), oppure riformulale con parole tue. Mai incollate nel testo come fossero tue.
+PAROLE DEI PAZIENTI: quando le usi, mettile tra caporali con la maiuscola («${S.frase}») e di' chi le dice («me lo dicono in tanti»), oppure riformulale con parole tue. Mai incollate nel testo come fossero tue.
 
 LUNGHEZZA PER TIPO:
-${tipiUsati.map((t) => '- ' + (LUNGHEZZE[t] || t)).join('\n')}
+${tipiUsati.map((t) => '- ' + (t === 'mini_esercizio' ? lunghezzaMiniEsercizio(L) : LUNGHEZZE[t] || t)).join('\n')}
 
 CAMPO "photoQuery":
-- 2-4 parole INGLESI che descrivono la SCENA di QUESTA storia: la parte del corpo, il gesto o la situazione di cui parla, dentro la nicchia di chi pubblica (${prof ? prof.settore : 'salute / benessere / fisico'}${c.focus ? '; si occupa di: ' + c.focus : ''}).
+- 2-4 parole INGLESI che descrivono la SCENA di QUESTA storia: ${L.movimento ? 'la parte del corpo, il gesto' : 'la persona, il gesto, l\'oggetto'} o la situazione di cui parla, dentro la nicchia di chi pubblica (${prof && L.resolved?.source !== 'default' ? prof.settore : 'salute / benessere / fisico'}${c.focus ? '; si occupa di: ' + c.focus : ''}).
 - MAI scene generiche da benessere ("yoga", "healthy food", "meditation", "running") se la storia non parla proprio di quello.
-- Esempi per uno studio che tratta cervicale e vertigini: "neck physiotherapy treatment", "woman dizzy holding head", "stiff neck at desk"${photoHint}
+- Esempi per ${S.fotoPer}: ${S.foto.map((f) => `"${f}"`).join(', ')}${photoHint}
 - Parole comuni da stock photography, massimo 4 parole.
 - Per quiz_domanda e quiz_risposta: null.
 
@@ -443,7 +537,7 @@ Il campo "type" è uno tra: ${tipiUsati.join(', ')}. Per i quiz "type" è "quiz"
 NO CTA commerciali. NO prezzi. NO numeri di telefono.
 ${regolaData(o.oggi)}
 
-${regolaFattiStudio(c.kit?.fatti_studio)}${sanitario ? '\n\n' + REGOLA_CLAIM + '\n\n' + REGOLA_SEMAFORO : ''}${coseBrand ? '\n\n' + coseBrand : ''}${studio ? '\n\n' + studio : ''}${o.richiestaRiscritta ? `\n\n=== LA RICHIESTA VA RISCRITTA ===\nLa richiesta contiene una promessa o una promozione: non ripeterla in nessuna storia. Scrivi cosa fai, per chi e come, senza esiti, tempi, sedute, prezzi o scadenze.` : ''}${o.regolaTema ? '\n\n' + o.regolaTema : ''}${o.extra ? '\n\n' + o.extra : ''}`;
+${regolaFattiStudio(c.kit?.fatti_studio)}${sanitario ? '\n\n' + REGOLA_CLAIM + '\n\n' + regolaSemaforo(L.chi) : ''}${coseBrand ? '\n\n' + coseBrand : ''}${studio ? '\n\n' + studio : ''}${o.richiestaRiscritta ? `\n\n=== LA RICHIESTA VA RISCRITTA ===\nLa richiesta contiene una promessa o una promozione: non ripeterla in nessuna storia. Scrivi cosa fai, per chi e come, senza esiti, tempi, sedute, prezzi o scadenze.` : ''}${o.regolaTema ? '\n\n' + o.regolaTema : ''}${o.extra ? '\n\n' + o.extra : ''}`;
 }
 
 type StoriaGrezza = { type?: unknown; cardType?: unknown; typeLabel?: unknown; emoji?: unknown; headline?: unknown; text?: unknown; photoQuery?: unknown; sondaggio?: unknown };
@@ -560,17 +654,19 @@ export function avvisiStoria(
 ): string[] {
   const corpo = [storia?.headline, storia?.text].filter(Boolean).join('\n');
   const kit = testoDelKit(cliente, o.tema);
+  const L = chiDelleStorie(cliente, o.tema);
   const avvisi = avvisiSemaforo(corpo, {
     sanitario: eSanitario(cliente),
     coseDaNonDire: cliente?.coseDaNonDire || [],
     fonti: kit,
     oggi: o.oggi || new Date(),
+    ...(L.chi ? { chi: L.chi } : {}),
   });
   if (titoloConPromessa(storia?.headline)) {
     avvisi.push(`Titolo: promette un esito («${storia.headline}») → di' cosa c'è nella storia, non il risultato.`);
   }
   for (const d of fuoriNicchia(corpo, kit)) {
-    avvisi.push(`Tema: parla di ${d}, che nel Brand Kit non compare → è un tema del tuo studio?`);
+    avvisi.push(`Tema: parla di ${d}, che nel Brand Kit non compare → è un tema ${L.luogo === 'palestra' ? 'della tua palestra' : `del tuo ${L.luogo}`}?`);
   }
   return avvisi;
 }
@@ -712,11 +808,14 @@ export function frasiPazientiTraVirgolette(t: string, frasi: unknown): string {
  * semaforo comune (autotestSenzaCautela), così storia e semaforo non si
  * contraddicono.
  */
-export function conCautelaStoria(storia: { type?: string | null; cardType?: string | null; headline?: string | null; text?: string | null }, sanitario: boolean): string {
+export function conCautelaStoria(storia: { type?: string | null; cardType?: string | null; headline?: string | null; text?: string | null }, sanitario: boolean, movimento = true): string {
   const t = String(storia?.text || '').trim();
   if (!sanitario || storia?.cardType === 'quiz_domanda' || storia?.cardType === 'quiz_risposta' || storia?.type === 'quiz') return t;
   const corpo = `${storia?.headline || ''}\n${t}`;
-  const manca = storia?.type === 'mini_esercizio'
+  // Revisione 15: il «Mini Esercizio» di chi non lavora sul movimento (un
+  // foglio da scrivere, il filo fra i denti) prende la cautela solo se il
+  // testo la chiede davvero, come ogni altra storia.
+  const manca = storia?.type === 'mini_esercizio' && movimento
     ? autotestSenzaCautela(`Mini esercizio.\n${corpo}`).length > 0
     : autotestSenzaCautela(corpo).length > 0;
   return manca ? `${t}\n${FRASE_CAUTELA}` : t;
@@ -749,13 +848,17 @@ type PerRifinire = Storia & { corretto?: string[] };
  * vedono (i quiz sono coppie domanda + risposta). Ogni storia corretta ha in
  * `corretto` la frase che lo dice.
  */
-export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: ClienteStorie | null | undefined, opz: { tipi?: string[] } = {}): T[] {
+export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: ClienteStorie | null | undefined, opz: { tipi?: string[]; tema?: string } = {}): T[] {
   const ammessi = opz.tipi && opz.tipi.length ? new Set(opz.tipi) : null;
   const sanitario = eSanitario(cliente);
   const frasi = cliente?.kit?.frasi_pazienti || [];
   const io = testo(cliente?.kit?.persona_scrittura) === 'io';
   const out = storie.map((s) => ({ ...s, corretto: [...(s.corretto || [])] }));
   const nota = (s: PerRifinire, frase: string) => { if (!s.corretto!.includes(frase)) s.corretto!.push(frase); };
+  // La cautela del Mini Esercizio: la decide chi pubblica e, per chi parla di
+  // movimento solo su certi temi, l'argomento del lotto. Il centro che ha fra
+  // i servizi chi lavora sul movimento la tiene sempre (centroDaMovimento).
+  const cautelaEsercizio = chiDelleStorie(cliente, opz.tema || '').cautelaEsercizio;
 
   for (const s of out) {
     const prima = { headline: s.headline, text: s.text };
@@ -778,7 +881,7 @@ export function rifinisciStorie<T extends PerRifinire>(storie: T[], cliente: Cli
       s.typeLabel = etichettaTipo(s);
       nota(s, `L'etichetta «${da}» non combaciava col contenuto: ora è «${s.typeLabel}».`);
     }
-    const cauto = conCautelaStoria(s, sanitario);
+    const cauto = conCautelaStoria(s, sanitario, cautelaEsercizio);
     if (cauto !== String(s.text || '').trim()) { s.text = cauto; nota(s, 'Aggiunta la frase di cautela: la storia propone un gesto da fare.'); }
     // Revisione v7: il titolo non ripete l'etichetta.
     const senza = titoloSenzaEtichetta(s);

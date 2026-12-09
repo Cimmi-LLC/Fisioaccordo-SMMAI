@@ -8,6 +8,7 @@ import { scadenzaDa } from "../_shared/durata.ts";
 import { PROMPT_ETICHETTE, assegnaFoto, daGuardare, leggiEtichette, tagDaEtichette } from "../_shared/brand/fotoBrand.ts";
 import { assegnaFotoStorie } from "../_shared/brand/fotoStorie.ts";
 import { resolveProfession, getProfession, DEFAULT_PROFESSION_ID, type ProfessionBrandLike, type ProfessionProfile, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { profiloPerImmagini } from "../_shared/brand/specialisti.ts";
 import { messaggioBrand, messaggioLimite, messaggioLogin } from "../_shared/messaggiAccesso.ts";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { COST_NB2_IMAGE_1K } from "../_shared/brand/costs.ts";
@@ -277,6 +278,9 @@ serve(async (req) => {
       .join(" ")
       .slice(0, 2000);
     let prof: ResolvedProfession = resolveProfession(null, slidesTopic);
+    // Revisione 15 (09/12/2026): i servizi del Kit dicono quale specialista
+    // del centro parla nel carosello, e quindi in che stanza si scatta.
+    let serviziKit: unknown = [];
     if (brandId) {
       try {
         const { data: prefs } = await supabaseAdmin
@@ -291,13 +295,19 @@ serve(async (req) => {
         }
         aiStyle = String((prefs as any)?.slide_style || "foto");
         fotoMieSempre = (prefs as any)?.foto_mie_sempre === true;
-        if (prefs) prof = resolveProfession(prefs as unknown as ProfessionBrandLike, slidesTopic);
+        if (prefs) {
+          prof = resolveProfession(prefs as unknown as ProfessionBrandLike, slidesTopic);
+          serviziKit = (prefs as any)?.servizi;
+        }
         console.log("Generatore immagini scelto: " + modelKey + " (stile " + aiStyle + ", professione " + prof.id + "/" + prof.source + ")");
       } catch (e) {
         console.warn("image_model non letto:", e);
       }
     }
-    const stockFilters = buildStockFilters(prof.profile);
+    // Il profilo per le immagini: della professione, dello specialista del
+    // tema in un centro, neutro se la professione non si sa.
+    const profiloImmagini = profiloPerImmagini(prof, { tema: slidesTopic, servizi: serviziKit });
+    const stockFilters = buildStockFilters(profiloImmagini);
     const aiEnabled = (body as any).useAi !== false
       && aiModels.length > 0
       && (Boolean(GEMINI_IMG_KEY) || Boolean(OPENAI_IMG_KEY));
@@ -377,7 +387,7 @@ serve(async (req) => {
       );
       await Promise.allSettled(daGenerare.map(async ({ slide, originalIndex }: any) => {
         try {
-          const prompt = buildAiPrompt(slide, slide?.tipo === "cover", aiStyle, prof.profile);
+          const prompt = buildAiPrompt(slide, slide?.tipo === "cover", aiStyle, profiloImmagini);
           const generated = await generateAiImage(prompt, GEMINI_IMG_KEY, aiAspect, aiModels, OPENAI_IMG_KEY, aiErrors, scadenzaAi);
           if (!generated) {
             console.log("AI: nessuna immagine per slide " + originalIndex);

@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { resolveProfession, professionPromptBlock, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { delLuogo, resolveProfession, soloDalBrand, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { FORMATI, REGOLA_CLAIM, formatoPerId, pubblicoDelBrand, regolaCoseDelBrand, senzaClaim, type Pubblico } from "../_shared/brand/metodoCopy.ts";
 import { regolaCampoDelloStudio } from "../_shared/brand/semaforo.ts";
@@ -48,6 +49,8 @@ serve(async (req) => {
     // Revisione v7 (08/12/2026): professionisti e servizi dello studio.
     let regoleStudio = "";
     let prof: ResolvedProfession = resolveProfession(null, topic);
+    // Revisione 15 (09/12/2026): i servizi del Kit, per sapere chi parla nel centro.
+    let serviziKit: unknown[] = [];
     let pubblico: Pubblico = "B2C";
     const authHeader = req.headers.get("authorization");
     if (authHeader) {
@@ -76,13 +79,20 @@ serve(async (req) => {
               ? senzaClaim(brand.vantaggi_competitivi).tenute
               : (brand.vantaggi_competitivi || []).filter(Boolean);
             coseDelBrand = regolaCoseDelBrand(brand.parole_da_evitare);
-            if (pubblico === "B2C" && prof.id !== "altro" && prof.id !== "nutrizionista" && prof.id !== "psicologo") {
-              const servizi = Array.isArray(brand.servizi) ? brand.servizi : [];
-              regoleStudio = [regolaCampoDelloStudio(topic, prof.label, servizi), regolaServiziDelloStudio(servizi)].filter(Boolean).join("\n\n");
+            serviziKit = Array.isArray(brand.servizi) ? brand.servizi : [];
+            // Chi scrive per sé non rimanda a sé stesso: lo sa il semaforo, da chi pubblica.
+            if (pubblico === "B2C" && prof.id !== "altro") {
+              const servizi = serviziKit;
+              // Chi pubblica, per la finestra, lo decide solo il Brand Kit.
+              const chi = profiloDelTema(soloDalBrand(prof), { tema: topic, servizi }).chi;
+              regoleStudio = [
+                regolaCampoDelloStudio(topic, prof.label, servizi, chi),
+                regolaServiziDelloStudio(servizi, { luogo: prof.profile.luogo, movimento: delMovimento(prof, { tema: topic, servizi }) }),
+              ].filter(Boolean).join("\n\n");
             }
             brandHint = `
 CONTESTO BRAND
-- Chi pubblica: ${brand.nome_business || prof.label} (${prof.label})
+- Chi pubblica: ${brand.nome_business || prof.label}${prof.source === "default" ? "" : ` (${prof.label})`}
 - A chi parla: ${brand.target_pazienti || "pubblico generale"}
 - Servizi: ${(brand.servizi || []).join(", ") || "(non indicati)"}
 - Temi chiave: ${(brand.temi_chiave || []).join(", ") || "(non indicati)"}
@@ -96,21 +106,23 @@ ${vantaggi.length ? `- Prove e vantaggi veri (le uniche prove ammesse): ${vantag
       ? "il titolare o il professionista dello studio (problemi di agenda, tempo, soldi, collaboratori, pazienti persi)"
       : `la persona con il problema (${prof.profile.cliente}), con i suoi sintomi e la sua giornata`;
 
-    const systemPrompt = `Sei il content strategist di ${prof.profile.labelPlural} su Instagram e usi il metodo della Short Form Academy di Kallaway. Proponi idee di carosello che costruiscono fiducia.
+    const E = profiloDelTema(prof, { tema: topic, servizi: serviziKit }).esempi;
+    const movimento = delMovimento(prof, { tema: topic, servizi: serviziKit });
+    const systemPrompt = `Sei il content strategist di ${prof.source === "default" ? "professionisti della salute" : prof.profile.labelPlural} su Instagram e usi il metodo della Short Form Academy di Kallaway. Proponi idee di carosello che costruiscono fiducia.
 
-${professionPromptBlock(prof)}
+${bloccoChiPubblica(prof, { tema: topic, servizi: serviziKit })}
 
 COME SI TROVA UN'IDEA (in quest'ordine)
 1. Format per primo: il modo in cui l'informazione è organizzata.
 2. Seed: l'idea in una riga.
 3. Convinzione comune (A): cosa crede o fa di solito il lettore, detto in concreto.
 4. Contrarian take (B): cosa sai tu che lui non sa, dimostrabile in meno di un minuto. Contrasto massimo fra A e B.
-5. Test: se chiunque nella nicchia potrebbe dirla, scartala. Vietate come idea centrale le ovvietà («muoviti di più», «ascolta il tuo corpo», «affidati a un professionista», «la prevenzione è importante», «organizzati meglio»).
+5. Test: se chiunque nella nicchia potrebbe dirla, scartala. Vietate come idea centrale le ovvietà («${movimento ? "muoviti di più" : E.azioneVaga}», «ascolta il tuo corpo», «affidati a un professionista», «la prevenzione è importante», «organizzati meglio»).
 6. Solo alla fine l'hook della copertina: il lettore e la sua situazione nelle prime parole, il contrasto dichiarato o implicito, il tu, parole semplici, al massimo 9 parole.
 
 REGOLE
 - Il lettore è ${lettore}.
-- Mai prove, numeri, casi o studi inventati: solo quelli del contesto brand.${pubblico === "B2C" && prof.id !== "altro" ? "\n- Nessuna idea deve far capire che si può fare a meno del professionista o dello studio." : ""}
+- Mai prove, numeri, casi o studi inventati: solo quelli del contesto brand.${pubblico === "B2C" && prof.id !== "altro" ? `\n- Nessuna idea deve far capire che si può fare a meno del professionista o ${delLuogo(prof.profile)}.` : ""}
 - Mai «sbloccare». Niente «sapevi che», «la verità su», «non sottovalutare», «X cose che non sai».
 ${prof.id !== "altro" ? "\n" + REGOLA_CLAIM + "\n" : ""}${coseDelBrand ? "\n" + coseDelBrand + "\n" : ""}${regoleStudio ? "\n" + regoleStudio + "\n" : ""}
 FORMAT DISPONIBILI (id: punto di partenza)

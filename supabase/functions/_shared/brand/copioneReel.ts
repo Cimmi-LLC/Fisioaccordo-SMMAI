@@ -26,6 +26,7 @@ import {
   promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, toccaFarmaci, type ContenutoPrecedente, type Voce,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
+import type { ChiPubblica, ProfessionEsempi } from './profession.ts';
 import { alPluraleDelloStudio, alTu, correggiForme, femminileATu, parlaDiDonne, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, vociAlVoi } from './parlato.ts';
 import { pluraleConIo } from './postCaroselli.ts';
 
@@ -122,10 +123,27 @@ export const TIPI_GANCIO: TipoGancio[] = [
   },
 ];
 
+/**
+ * I tipi di gancio con gli esempi della professione di chi pubblica
+ * (revisione 15, 09/12/2026: a un nutrizionista e a un centro medico
+ * arrivavano gli esempi sul mal di testa che parte dal collo). Senza esempi
+ * sono quelli di sempre.
+ */
+export function tipiGancio(e?: Pick<ProfessionEsempi, 'domanda' | 'errore' | 'erroreConcreto' | 'lista' | 'metodo' | 'curiosita'> | null, plurale = false): TipoGancio[] {
+  if (!e) return TIPI_GANCIO;
+  return [
+    { id: 'domanda', nome: 'Domanda', istruzione: `una domanda in cui chi ha quel problema si riconosce subito (es. «${e.domanda}»), seguita SUBITO dalla risposta` },
+    { id: 'negativo', nome: 'Errore da evitare', istruzione: `l'errore che quasi tutti fanno, detto in modo diretto (es. «${e.errore}»), e SUBITO nella frase dopo qual è l'errore, con parole concrete (es. «${e.erroreConcreto}»): mai lasciarlo sottinteso` },
+    { id: 'lista', nome: 'Lista', istruzione: `un numero preciso di cose, segnali o motivi (es. «${e.lista}»), poi le cose una per una, numerate a voce` },
+    { id: 'autorita', nome: 'Esperienza', istruzione: `quello che il professionista controlla o spiega in visita, in prima persona, come metodo e non come statistica (es. «${e.metodo[plurale ? 1 : 0]}»); mai quante persone vede né quanto spesso («ogni settimana vedo…», «spesso arrivano in studio…»), salvo che sia scritto nei Fatti dello studio` },
+    { id: 'curiosita', nome: 'Curiosità', istruzione: `un fatto che sorprende e contraddice quello che la gente crede (es. «${e.curiosita}»), spiegato nella frase dopo, senza farlo aspettare` },
+  ];
+}
+
 /** Il gancio per la variante i (da 0): con una sola variante si parte dalla domanda. */
-export function gancioPerVariante(variante: unknown): TipoGancio {
+export function gancioPerVariante(variante: unknown, tipi: TipoGancio[] = TIPI_GANCIO): TipoGancio {
   const i = Math.max(0, Math.floor(Number(variante) || 0));
-  return TIPI_GANCIO[i % TIPI_GANCIO.length];
+  return tipi[i % tipi.length];
 }
 
 // ── Frasi insicure ──
@@ -819,11 +837,12 @@ export function istruzioneRichiesta(tema: string, sanitario: boolean): string {
  * L'avviso quando chi scrive ha confermato un tema di un'altra professione
  * sanitaria (dieta, farmaci, psicologia): lo script resta sul suo campo.
  */
-export function avvisoAltraProfessione(tema: string, kit: string, servizi?: unknown): string {
-  const regola = regolaAltraProfessione(tema, kit, servizi);
+export function avvisoAltraProfessione(tema: string, kit: string, servizi?: unknown, chi?: ChiPubblica | null): string {
+  const regola = regolaAltraProfessione(tema, kit, servizi, chi);
   if (!regola) return '';
   const campo = (regola.split('\n')[0].match(/PROFESSIONE \((.*)\) ===/) || [])[1] || 'un campo';
-  return `Il tema tocca ${campo}, che è il lavoro di un'altra professione sanitaria: lo script resta sul tuo campo, rimanda al professionista giusto e non invita in studio per quella parte.`;
+  const dove = chi?.luogo === 'centro' ? 'nel centro' : chi?.luogo === 'palestra' ? 'in palestra' : 'in studio';
+  return `Il tema tocca ${campo}, che è il lavoro di un'altra professione sanitaria: lo script resta sul tuo campo, rimanda al professionista giusto e non invita ${dove} per quella parte.`;
 }
 
 // Le parole di un'altra professione sanitaria: nella CTA e negli hashtag di un
@@ -1163,7 +1182,7 @@ export function ultimiDaArchivio(righe: { title?: unknown; content_text?: unknow
  */
 export function vociDurataEForma(
   s: { sezioni?: { nome: string; testo: string }[] | null },
-  opz: { durata?: number | null; campoAltrui?: boolean; persona?: unknown; target?: unknown; tema?: unknown } = {},
+  opz: { durata?: number | null; campoAltrui?: boolean; persona?: unknown; target?: unknown; tema?: unknown; chi?: ChiPubblica | null } = {},
 ): Voce[] {
   const sezioni = Array.isArray(s?.sezioni) ? s.sezioni : [];
   const voci: Voce[] = [];
@@ -1180,7 +1199,7 @@ export function vociDurataEForma(
     const w = ctaSulCampoAltrui(pezziDelloScript(sezioni).cta);
     if (w) voci.push({ tipo: 'forma', frase: '', perche: `La CTA invita su «${w}», che è il lavoro di un'altra professione.`, proposta: 'Cambiala con una parola sul tuo lavoro.' });
   }
-  voci.push(...vociPersona(sezioni.map((x) => String(x?.testo ?? '')).join('\n'), opz.persona, { target: opz.target, tema: opz.tema }));
+  voci.push(...vociPersona(sezioni.map((x) => String(x?.testo ?? '')).join('\n'), opz.persona, { target: opz.target, tema: opz.tema, senzaGenere: opz.chi?.senzaGenere, luogo: opz.chi?.luogo }));
   return voci;
 }
 
@@ -1192,7 +1211,7 @@ export function vociDurataEForma(
  * correggerlo due volte, ma quello che restava non arrivava a nessuno. Qui si
  * ricalcola sul testo di adesso (riga «Durata e forma» del semaforo).
  */
-export function vociPersona(testo: unknown, persona: unknown, opz: { target?: unknown; tema?: unknown } = {}): Voce[] {
+export function vociPersona(testo: unknown, persona: unknown, opz: { target?: unknown; tema?: unknown; senzaGenere?: [string, string] | null; luogo?: string | null } = {}): Voce[] {
   const t = String(testo ?? '');
   const p = String(persona ?? '').trim().toLowerCase();
   const voci: Voce[] = [];
@@ -1203,7 +1222,8 @@ export function vociPersona(testo: unknown, persona: unknown, opz: { target?: un
   }
   if (p === 'noi') {
     const io = primaPersonaSingolare(t);
-    if (io.length) voci.push({ tipo: 'forma', frase: '', perche: `Lo studio parla al plurale («noi»), ma qui c'è ${io.slice(0, 4).map((v) => `«${v}»`).join(', ')}.`, proposta: 'Usa noi, nostro e i verbi al plurale; a chi ascolta sempre «tu».' });
+    const chiParla = opz.luogo === 'centro' ? 'Il centro' : opz.luogo === 'palestra' ? 'La palestra' : 'Lo studio';
+    if (io.length) voci.push({ tipo: 'forma', frase: '', perche: `${chiParla} parla al plurale («noi»), ma qui c'è ${io.slice(0, 4).map((v) => `«${v}»`).join(', ')}.`, proposta: 'Usa noi, nostro e i verbi al plurale; a chi ascolta sempre «tu».' });
   }
   const voi = vociAlVoi(t);
   if (voi.length) voci.push({ tipo: 'forma', frase: '', perche: `A chi ascolta dai del «voi» (${voi.slice(0, 4).map((v) => `«${v}»`).join(', ')}).`, proposta: 'Dai sempre del «tu» a una persona sola.' });
@@ -1212,7 +1232,7 @@ export function vociPersona(testo: unknown, persona: unknown, opz: { target?: un
   // vuoto, cioè misto) e né il target né il tema parlano di donne.
   if (opz.target !== undefined && !parlaDiDonne(opz.target) && !parlaDiDonne(opz.tema)) {
     const fem = femminileATu(t);
-    if (fem.length) voci.push({ tipo: 'forma', frase: '', perche: `A chi ascolta parli al femminile (${fem.slice(0, 4).map((v) => `«${v}»`).join(', ')}), ma il target non è solo di donne.`, proposta: 'Scrivi una frase senza genere («ti svegli col collo bloccato») o al maschile.' });
+    if (fem.length) voci.push({ tipo: 'forma', frase: '', perche: `A chi ascolta parli al femminile (${fem.slice(0, 4).map((v) => `«${v}»`).join(', ')}), ma il target non è solo di donne.`, proposta: `Scrivi una frase senza genere («${opz.senzaGenere?.[0] || 'ti svegli col collo bloccato'}») o al maschile.` });
   }
   return voci;
 }

@@ -65,10 +65,12 @@ describe('testoAvvisoPiuProfessioni', () => {
     ]);
   });
 
-  it('con «Poliambulatorio» scelto scrive per lo studio intero', () => {
+  it('con «Poliambulatorio» scelto scrive come centro, con lo specialista del tema', () => {
     const t = testoAvvisoPiuProfessioni(piuProfessioni([{ categorie: ['Poliambulatorio'] }]), 'poliambulatorio');
-    expect(t.frasi[0]).toBe('Lo studio si presenta come poliambulatorio.');
-    expect(t.frasi[1]).toBe('Per ora scrivo per lo studio nel suo insieme, non per ogni singola professione.');
+    expect(t.titolo).toBe('Il tuo centro ha più professioni');
+    expect(t.frasi[0]).toBe('Il centro si presenta come poliambulatorio.');
+    expect(t.frasi[1]).toBe('Scrivo come centro: su ogni argomento parla lo specialista che se ne occupa, fra quelli dei servizi del Brand Kit.');
+    expect(t.frasi[2]).toMatch(/fai rileggere il contenuto a quello specialista/);
   });
 
   it('senza professione scelta rimanda al Brand Kit; con «altro» usa il nome scritto', () => {

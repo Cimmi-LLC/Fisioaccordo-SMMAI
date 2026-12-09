@@ -18,6 +18,7 @@
 import { claimSanitari, coseDelBrandTrovate } from './metodoCopy.ts';
 import { campoDiAltraProfessione, consigliAssoluti, esitiInRecensione, promozioniSanitarie, temaFuoriMestiere } from './semaforo.ts';
 import { argomentoVideo, senzaDoppioni, type AnalisiVideo } from './virali.ts';
+import type { ChiPubblica } from './profession.ts';
 import { DISTRETTI, distrettiIn } from './fotoStorie.ts';
 
 /** I campi del Brand Kit che servono qui (riga di `brands` letta con select('*')). */
@@ -237,21 +238,21 @@ export function temaFuoriDaiServizi(tema: string, b: KitPerIdee | null | undefin
  * come in Post, Reel e Storie, confrontato coi servizi del Kit (uno studio che
  * offre la nutrizione tratta la nutrizione). Null se il tema è del proprio campo.
  */
-export function avvisoAltraProfessioneTema(tema: string, b: KitPerIdee | null | undefined, mestiere = ''): string | null {
+export function avvisoAltraProfessioneTema(tema: string, b: KitPerIdee | null | undefined, mestiere = '', chi?: ChiPubblica | null): string | null {
   const t = String(tema || '').trim();
   if (!t || !b) return null;
-  const campo = campoDiAltraProfessione(t, `${mestiere}\n${testoDelKit(b)}`, lista(b.servizi));
+  const campo = campoDiAltraProfessione(t, `${mestiere}\n${testoDelKit(b)}`, lista(b.servizi), chi);
   return campo ? `«${t}» tocca ${campo}, che è il lavoro di un'altra professione sanitaria: le idee restano sul tuo campo e rimandano al professionista giusto.` : null;
 }
 
 /** La riga di avviso sopra i risultati, o null se il tema va bene. */
-export function avvisoTema(tema: string, b: KitPerIdee | null | undefined, mestiere = ''): string | null {
+export function avvisoTema(tema: string, b: KitPerIdee | null | undefined, mestiere = '', chi?: ChiPubblica | null): string | null {
   const t = String(tema || '').trim();
   if (!t) return null;
-  if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`)) {
+  if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`, chi, lista(b?.servizi))) {
     return `«${t}» non c'entra con il tuo lavoro: qui sotto trovi temi presi dal tuo Brand Kit.`;
   }
-  const altrui = avvisoAltraProfessioneTema(t, b, mestiere);
+  const altrui = avvisoAltraProfessioneTema(t, b, mestiere, chi);
   if (altrui) return altrui;
   if (temaFuoriDaiServizi(t, b)) {
     return `«${t}» non è fra i servizi del tuo Brand Kit: le idee sono in tema, ma pubblicale solo se lo tratti davvero (oppure aggiungilo al Kit).`;
@@ -281,13 +282,13 @@ export function ideeSulTema(tema: string, testi: string[]): number {
  * sono in tema» e la lista parlava dei servizi del Kit). Si calcola dopo la
  * ricerca, sulle idee arrivate.
  */
-export function avvisoDopoRisultati(tema: string, b: KitPerIdee | null | undefined, mestiere: string, idee: string[]): string | null {
+export function avvisoDopoRisultati(tema: string, b: KitPerIdee | null | undefined, mestiere: string, idee: string[], chi?: ChiPubblica | null): string | null {
   const t = String(tema || '').trim();
   if (!t) return null;
-  if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`)) {
+  if (temaFuoriMestiere(t, `${mestiere}\n${testoDelKit(b)}`, chi, lista(b?.servizi))) {
     return `«${t}» non c'entra con il tuo lavoro: qui sotto trovi temi presi dal tuo Brand Kit.`;
   }
-  const altrui = avvisoAltraProfessioneTema(t, b, mestiere);
+  const altrui = avvisoAltraProfessioneTema(t, b, mestiere, chi);
   if (altrui) return altrui;
   if (temaFuoriDaiServizi(t, b) && idee.length > 0) {
     const sul = ideeSulTema(t, idee);
@@ -297,7 +298,7 @@ export function avvisoDopoRisultati(tema: string, b: KitPerIdee | null | undefin
     }
     return `«${t}» non è fra i servizi del tuo Brand Kit: le idee qui sotto parlano di «${t}», pubblicale solo se lo tratti davvero (oppure aggiungilo al Kit).`;
   }
-  return avvisoTema(t, b, mestiere);
+  return avvisoTema(t, b, mestiere, chi);
 }
 
 /**
@@ -338,11 +339,11 @@ const PROFESSIONISTI_DELLO_STUDIO: Array<[RegExp, string]> = [
  * dal nutrizionista dello studio» senza la nutrizione fra i servizi): il
  * campo, o null. `kit` è il testo del Kit col mestiere; `servizi` la lista.
  */
-export function professionistaInventato(testo: string, kit: string, servizi?: unknown): string | null {
+export function professionistaInventato(testo: string, kit: string, servizi?: unknown, chi?: ChiPubblica | null): string | null {
   const t = String(testo || '');
   for (const [re, campo] of PROFESSIONISTI_DELLO_STUDIO) {
     if (!re.test(t)) continue;
-    const manca = campoDiAltraProfessione(campo, String(kit || ''), servizi);
+    const manca = campoDiAltraProfessione(campo, String(kit || ''), servizi, chi);
     if (manca) return manca;
   }
   return null;
@@ -354,7 +355,7 @@ export function professionistaInventato(testo: string, kit: string, servizi?: un
  * `kit` e `servizi` (revisione v7): senza, il controllo sul professionista
  * dello studio non si fa.
  */
-export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown }): string | null {
+export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown; chi?: ChiPubblica | null }): string | null {
   const t = String(testo || '');
   // Note revisione v5: «Il ruolo della postura della testa in avanti» con
   // «postura» fra le cose che il brand non dice (anche «posturali», #postura).
@@ -368,14 +369,15 @@ export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaN
   if (METODO.test(t)) return 'presenta un metodo «esclusivo»';
   if (consigliAssoluti(t).length > 0) return 'dà un consiglio assoluto su farmaci o presidi';
   if (opz.kit !== undefined) {
-    const campo = professionistaInventato(t, opz.kit, opz.servizi);
-    if (campo) return `mette nello studio un professionista di ${campo.replace(/\s*\(.*\)$/u, '')} che nel tuo Brand Kit non c'è`;
+    const campo = professionistaInventato(t, opz.kit, opz.servizi, opz.chi);
+    const dove = opz.chi?.luogo === 'centro' ? 'nel centro' : opz.chi?.luogo === 'palestra' ? 'in palestra' : 'nello studio';
+    if (campo) return `mette ${dove} un professionista di ${campo.replace(/\s*\(.*\)$/u, '')} che nel tuo Brand Kit non c'è`;
   }
   return null;
 }
 
 /** Divide una lista di idee fra quelle che restano e quelle tolte, col motivo. */
-export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
+export function filtraIdee<T>(voci: T[], testoDi: (v: T) => string, opz: { sanitario: boolean; coseDaNonDire?: unknown; kit?: string; servizi?: unknown; chi?: ChiPubblica | null }): { tenute: T[]; tolte: Array<{ voce: T; motivo: string }> } {
   const tenute: T[] = [];
   const tolte: Array<{ voce: T; motivo: string }> = [];
   for (const v of Array.isArray(voci) ? voci : []) {

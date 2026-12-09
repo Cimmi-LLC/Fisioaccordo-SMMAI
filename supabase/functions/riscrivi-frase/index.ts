@@ -12,7 +12,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
-import { REGOLA_SEMAFORO, semaforo, quantiGialli, type OpzioniSemaforo } from "../_shared/brand/semaforo.ts";
+import { regolaSemaforo, semaforo, quantiGialli, type OpzioniSemaforo } from "../_shared/brand/semaforo.ts";
+import { chiPubblica, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -64,10 +65,15 @@ serve(async (req) => {
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     if (!GEMINI_API_KEY) return risposta({ error: "Il servizio di scrittura non è configurato: avvisa l'assistenza." }, 500);
 
-    const opz: OpzioniSemaforo = { sanitario, coseDaNonDire };
+    // Revisione 15 (09/12/2026): chi pubblica, per il luogo e la disciplina
+    // nelle regole e nel controllo della frase riscritta.
+    const prof = brand ? resolveProfession(brand as ProfessionBrandLike) : null;
+    const chi = prof ? chiPubblica(prof) : null;
+    const unLuogo = prof?.profile.luogo === "centro" ? "un centro" : prof?.profile.luogo === "palestra" ? "una palestra" : "uno studio";
+    const opz: OpzioniSemaforo = { sanitario, coseDaNonDire, ...(chi ? { chi } : {}) };
     const prima = quantiGialli(semaforo(frase, opz));
 
-    const prompt = `Riscrivi questa frase di un contenuto social di uno studio${sanitario ? " sanitario" : ""}.
+    const prompt = `Riscrivi questa frase di un contenuto social di ${unLuogo}${sanitario ? (unLuogo === "una palestra" ? "" : " sanitario") : ""}.
 
 FRASE: «${frase}»
 PROBLEMA: ${perche || "va resa adatta alla pubblicazione"}
@@ -79,7 +85,7 @@ Regole:
 - Togli solo il problema indicato. Se il problema è un esito o una promessa, di' cosa si fa, per chi e come.
 - Scrivi in prima persona ${persona === "io" ? "singolare («io», «mi», «scrivimi»)" : "plurale («noi», «ci», «scrivici»)"}.
 - Niente virgolette, niente emoji, niente punti esclamativi in più.
-${sanitario ? `\n${REGOLA_CLAIM}\n\n${REGOLA_SEMAFORO}` : ""}
+${sanitario ? `\n${REGOLA_CLAIM}\n\n${regolaSemaforo(chi)}` : ""}
 ${regolaCoseDelBrand(coseDaNonDire)}
 
 Rispondi SOLO con JSON: {"frase": "..."}`;
