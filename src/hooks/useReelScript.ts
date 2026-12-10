@@ -26,7 +26,7 @@ interface Richiesta { topic: string; qty: number; durata: Durata }
  * «perché succede», da non usare negli altri script.
  */
 function pezziDaAngolo(a: AngoloReel): PezziScript {
-  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '', perche: a.perche || '' };
+  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '', perche: a.perche || '', titolo: a.titolo || '' };
 }
 
 /** Il parlato intero di uno script, per confrontare le tesi del lotto. */
@@ -165,13 +165,15 @@ export const useReelScript = () => {
       // uguali, o se uno smentisce un altro (revisione v7: «il cuscino non
       // c'entra» contro «la scelta del cuscino»), quello che viene dopo si
       // riscrive una volta, con le tesi degli altri da non contraddire.
-      const daRifare = daRiscrivereNelLotto(lotto.map((x) => pezziDelloScript(x.s.sezioni)), lotto.map((x) => parlatoDi(x.s)));
+      // Prova delle dieci generazioni (10/12/2026): anche il titolo e la cosa
+      // da portare alla visita («Come si svolge l'ecografia» tre volte).
+      const daRifare = daRiscrivereNelLotto(lotto.map((x) => pezziDelloScript(x.s.sezioni, x.s.titolo_reel)), lotto.map((x) => parlatoDi(x.s)));
       if (daRifare.length > 0) {
         setFase('doppioni');
         await Promise.all(daRifare.map(async ({ indice }) => {
           const altriScript = lotto.filter((_, k) => k !== indice);
           // Con il «perché» del loro angolo: la riscrittura non spiega come loro.
-          const altri = altriScript.map((x) => ({ ...pezziDelloScript(x.s.sezioni), perche: angoli[x.i]?.perche || '' }));
+          const altri = altriScript.map((x) => ({ ...pezziDelloScript(x.s.sezioni, x.s.titolo_reel), perche: angoli[x.i]?.perche || '' }));
           try {
             const nuovo = await chiama({
               variante: lotto[indice].i,
@@ -183,7 +185,7 @@ export const useReelScript = () => {
             }) as ReelScript;
             if (
               Array.isArray(nuovo?.sezioni) &&
-              doppioneDi(pezziDelloScript(nuovo.sezioni), altri).length === 0 &&
+              doppioneDi(pezziDelloScript(nuovo.sezioni, nuovo.titolo_reel), altri).length === 0 &&
               contraddizioniCon(parlatoDi(nuovo), altriScript.map((x) => ({ testo: parlatoDi(x.s) }))).length === 0
             ) {
               lotto[indice] = { ...lotto[indice], s: nuovo };

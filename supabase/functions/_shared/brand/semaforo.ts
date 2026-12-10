@@ -1165,7 +1165,9 @@ export function fattiSulloStudio(testo: string, kit: string, chiDato?: Chi): Voc
 
 // Parcheggio, indirizzo e come si arriva, scritti nel testo finito.
 const DATI_NEL_TESTO: [RegExp, RegExp, string][] = [
-  [/\bparcheg\p{L}*|\bposteggi\p{L}*|\blasciare\s+(?:l'auto|la\s+macchina|l'automobile)|\bspazio\s+per\s+(?:l'auto|la\s+macchina|lasciare|parcheggiare)|\bstrisce\s+(?:blu|bianche)\b/iu, /\bparcheg|\bposteggi|\bauto\b|\bmacchina\b/iu, 'del parcheggio'],
+  // Prova del 10/12/2026: «spazi di sosta gratuiti vicino al portone», «posti
+  // auto riservati». «Fai una sosta» da sola non è un parcheggio.
+  [/\bparcheg\p{L}*|\bposteggi\p{L}*|\blasciare\s+(?:l'auto|la\s+macchina|l'automobile)|\bspazio\s+per\s+(?:l'auto|la\s+macchina|lasciare|parcheggiare)|\bstrisce\s+(?:blu|bianche)\b|\b(?:spazi[oi]?|aree?|zona|zone|posti?)\s+(?:di\s+)?sosta\b|\bsosta\s+(?:gratuit\p{L}*|a\s+pagamento|libera|riservat\p{L}*)|\bpost[oi]\s+(?:auto|macchina)\b|\bdisco\s+orario\b/iu, /\bparcheg|\bposteggi|\bauto\b|\bmacchina\b/iu, 'del parcheggio'],
   [/\bvicin\p{L}*\s+(?:a|al|alla|all')\s*(?:stazione|fermata|metro|uscita|casello|ospedale|centro\s+commerciale)|\bfacil(?:e|mente)\s+(?:da\s+)?raggiung\p{L}*|\bascensore\b|\bsenza\s+barriere\b|\bbarriere\s+architettonich\p{L}*|\bpiano\s+terra\b|\bpianterreno\b/iu, /\bstazion|\bfermat|\bmetro\b|\braggiung|\bascensor|\bbarrier|\bpiano\s+terra|\bpianterreno/iu, 'di come si arriva'],
 ];
 const INDIRIZZO_NEL_TESTO = /(?:^|[^\p{L}])(?:[Ii]n|[Aa]|[Aa]l|[Aa]lla|[Nn]ella|[Pp]resso)\s+(?:[Vv]ia|[Vv]iale|[Pp]iazza|[Pp]iazzale|[Cc]orso|[Ll]argo|[Vv]icolo|[Ss]trada)\s+((?:\p{Lu}[\p{L}']*\s*){1,3})/gu;
@@ -1178,6 +1180,9 @@ export function datiNelTesto(testo: string, kit: string): Voce[] {
   for (const [re, nelKit, nome] of DATI_NEL_TESTO) {
     if (nelKit.test(k)) continue;
     for (const { frase, parole } of trova(t, new RegExp(re.source, 'giu'))) {
+      // Prova del 10/12/2026: «Per il parcheggio chiedi quando prenoti»
+      // rimanda, non dice com'è.
+      if (fraseCheRimanda(frase)) continue;
       voci.push({
         tipo: 'fatto',
         frase,
@@ -1208,16 +1213,150 @@ export function datiChiestiNonNelKit(richiesta: string, fattiStudio: unknown, te
   const r = String(richiesta || '');
   const f = String(fattiStudio ?? '');
   // Rev8: se il testo finito ne parla, non si dice «non ho parlato di…» (lo
-  // controlla datiNelTesto, che guarda se è vero).
+  // controlla datiNelTesto, che guarda se è vero). Prova del 10/12/2026: la
+  // frase che rimanda («per il parcheggio chiedi quando prenoti») non ne
+  // parla; dire come si prenota, invece, è il dato chiesto.
   const t = testoFinito === undefined ? null : String(testoFinito);
-  return DATI_CHIESTI.filter(([chiesto, presente]) => chiesto.test(r) && !presente.test(f) && !(t !== null && presente.test(t))).map(([, , nome]) => nome);
+  const senzaRimandi = t === null ? null : frasiDi(t).filter((x) => !fraseCheRimanda(x)).join('\n');
+  return DATI_CHIESTI.filter(([chiesto, presente, nome]) => chiesto.test(r) && !presente.test(f) && !(t !== null && presente.test(nome === 'come si prenota' ? t : String(senzaRimandi)))).map(([, , nome]) => nome);
 }
+
+const elencoDati = (nomi: string[]): string => (nomi.length === 1 ? nomi[0] : `${nomi.slice(0, -1).join(', ')} e ${nomi[nomi.length - 1]}`);
 
 /** La riga da mostrare sotto il contenuto quando un dato chiesto manca (v5). */
 export function avvisoDatiMancanti(mancanti: string[]): string {
   if (mancanti.length === 0) return '';
-  const elenco = mancanti.length === 1 ? mancanti[0] : `${mancanti.slice(0, -1).join(', ')} e ${mancanti[mancanti.length - 1]}`;
-  return `Non ho parlato di ${elenco} perché ${mancanti.length === 1 ? 'non è' : 'non sono'} nei Fatti dello studio: ${mancanti.length === 1 ? 'aggiungilo' : 'aggiungili'} nel Brand Kit.`;
+  return `Non ho parlato di ${elencoDati(mancanti)} perché ${mancanti.length === 1 ? 'non è' : 'non sono'} nei Fatti dello studio: ${mancanti.length === 1 ? 'aggiungilo' : 'aggiungili'} nel Brand Kit.`;
+}
+
+// ── Fatti chiesti che il Kit non ha (prova delle dieci generazioni, 10/12/2026) ──
+//
+// «Dove si parcheggia quando vieni in studio», col fisioterapista che nei
+// Fatti ha durata della visita, prenotazione e orari: in 9 script su 10 il
+// modello inventava il parcheggio («spazi di sosta gratuiti vicino al
+// portone», «strisce blu», «posti auto riservati»). La regola dei Fatti
+// parlava solo di numeri, e un parcheggio non è un numero; col centro (Fatti
+// vuoti, tre domande nel tema) non succedeva. Ora:
+// - la frase che rimanda («chiedilo quando prenoti») non è un fatto inventato;
+// - il dato chiesto che il Kit non ha entra nel prompt come cosa da non dire;
+// - la richiesta fatta solo di dati che mancano si riscrive, con l'avviso;
+// - le frasi sul parcheggio o su come si arriva, chiesti e non nel Kit, si
+//   tolgono dal testo finito.
+
+/** «Per il parcheggio chiedi quando prenoti»: rimanda a chi risponde. */
+const RIMANDA_DATO = /(?:^|[^\p{L}])(?:chied\p{L}*|chiam\p{L}*|scriv\p{L}*|domand\p{L}*|telefon\p{L}*|segreteri\p{L}*|reception|accettazion\p{L}*|prenot\p{L}*|indicazion\p{L}*|ti\s+(?:spieghiamo|spiego|diciamo|dico))(?![\p{L}])/iu;
+/** …ma se dice com'è («gratuito», «davanti», «strisce blu», «c'è»), lo inventa. */
+const DETTAGLIO_DATO = /(?:^|[^\p{L}])(?:gratuit\p{L}*|grat[iu]s|a\s+pagamento|riservat\p{L}*|strisce|davanti|vicin\p{L}*|accanto|dietro|di\s+fronte|a\s+pochi\s+(?:passi|metri)|comod\p{L}*|ampi[oa]?|facil\p{L}*|interno|privat\p{L}*|convenzionat\p{L}*|cortile|garage|autorimess\p{L}*|disco\s+orario|c['’]\s*è|ci\s+sono|trovi\s+(?:sempre\s+)?(?:posto|parcheggio|sosta)|\d+)(?![\p{L}])/iu;
+
+/**
+ * Vero se la frase rimanda il dato a chi risponde («chiedilo quando
+ * prenoti») o lo chiede («Non sai dove lasciare la macchina?») senza dire
+ * com'è.
+ */
+export function fraseCheRimanda(frase: unknown): boolean {
+  const f = String(frase ?? '');
+  // Una domanda non dice com'è, salvo «Sapevi che c'è…?».
+  if (/\?\s*$/u.test(f)) return !/(?:^|[^\p{L}])(?:c['’]\s*è|ci\s+sono|sapevi|lo\s+sai\s+che|trovi\s+(?:sempre\s+)?(?:posto|parcheggio))(?![\p{L}])/iu.test(f);
+  return RIMANDA_DATO.test(f) && !DETTAGLIO_DATO.test(f);
+}
+
+// Prova del 10/12/2026: il parcheggio inventato spesso non si chiama così
+// («la via è molto larga e offre posti liberi a pochi passi», «spazi dedicati
+// lungo la strada davanti alla porta», «la zona è molto tranquilla»). Vale
+// solo quando la richiesta chiedeva il parcheggio: in un altro reel «trova un
+// posto tranquillo» non è un parcheggio.
+const PARCHEGGIO_A_PAROLE = /(?:^|[^\p{L}])(?:post[oi]\s+(?:liber|comod|dedicat|riservat|vicin|disponibil)\p{L}*|trov(?:are|i|a|erai)\s+(?:sempre\s+)?(?:un\s+|il\s+)?posto|spazi[oi]?\s+(?:dedicat|riservat|liber|comod|ampi|disponibil)\p{L}*|lungo\s+la\s+strada|(?:via|strada|strade|zona|piazza)\s+(?:qui\s+)?(?:intorno\s+)?(?:è|sono)\s+(?:molto\s+|sempre\s+)?(?:larg|ampi|spazios|tranquill|comod|liber|poco\s+trafficat)\p{L}*|lasciare\s+(?:l['’]auto|la\s+macchina|l['’]automobile|la\s+moto|lo\s+scooter)|girare\s+a\s+vuoto|cercare\s+(?:un\s+)?posto)(?![\p{L}])/iu;
+
+// Le parole di una richiesta che non dicono un argomento: in «Dove si
+// parcheggia quando vieni in studio» resta solo il parcheggio.
+const SENZA_ARGOMENTO = new Set([
+  'dove', 'come', 'quando', 'quanto', 'quanta', 'quanti', 'quante', 'quale', 'quali', 'cosa', 'che', 'chi', 'perché', 'perche',
+  'si', 'ci', 'ti', 'mi', 'vi', 'ne', 'il', 'lo', 'la', 'i', 'gli', 'le', 'un', 'uno', 'una', 'l', 'di', 'del', 'dello', 'della',
+  'dei', 'degli', 'delle', 'a', 'al', 'allo', 'alla', 'ai', 'agli', 'alle', 'all', 'da', 'dal', 'dallo', 'dalla', 'dai', 'dagli',
+  'dalle', 'dall', 'in', 'nel', 'nello', 'nella', 'nei', 'negli', 'nelle', 'nell', 'con', 'su', 'sul', 'sulla', 'per', 'tra',
+  'fra', 'e', 'o', 'ed', 'è', 'c', 'sono', 'vieni', 'venire', 'venite', 'vengo', 'viene', 'arrivi', 'arrivare', 'arriva', 'arrivo',
+  'studio', 'centro', 'poliambulatorio', 'ambulatorio', 'palestra', 'sede', 'nostro', 'nostra', 'mio', 'mia', 'tuo', 'tua',
+  'qui', 'qua', 'lì', 'là', 'trova', 'trovi', 'trovare', 'puoi', 'posso', 'può', 'fa', 'fare', 'serve', 'servono', 'sapere',
+  'devi', 'bisogna', 'vicino', 'vicini', 'lontano', 'comodo', 'gratis', 'gratuito', 'gratuita', 'auto', 'macchina', 'sosta',
+  'posto', 'posti', 'info', 'informazioni', 'noi', 'me', 'te', 'siete', 'sei', 'esattamente', 'meglio', 'facile', 'facilmente',
+]);
+const PAROLA_DI_UN_DATO = /^(?:parcheg|posteggi|cost|prezz|tariff|pag|orari|apert|chius|dur|indirizz|prenot|raggiung)/u;
+
+/**
+ * I dati che il Kit non ha, quando la richiesta chiede SOLO quelli («Dove si
+ * parcheggia quando vieni in studio»); vuoto se la richiesta ha anche un
+ * argomento («Quanto dura la visita cardiologica»: si parla della visita).
+ */
+export function richiestaSoloDatiMancanti(richiesta: string, fattiStudio: unknown): string[] {
+  const mancanti = datiChiestiNonNelKit(richiesta, fattiStudio);
+  if (!mancanti.length) return [];
+  const parole = String(richiesta || '').toLocaleLowerCase('it').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const argomento = parole.filter((w) => !SENZA_ARGOMENTO.has(w) && !PAROLA_DI_UN_DATO.test(w));
+  return argomento.length === 0 ? mancanti : [];
+}
+
+const PER_IL_DATO: Record<string, string> = { parcheggio: 'il parcheggio', indirizzo: 'arrivare', orari: 'gli orari', durata: 'la durata', costo: 'il costo', 'come si prenota': 'prenotare' };
+const DATO_CON_ARTICOLO: Record<string, string> = { parcheggio: 'il parcheggio', indirizzo: "l'indirizzo", orari: 'gli orari', durata: 'la durata', costo: 'il costo', 'come si prenota': 'come si prenota' };
+const conArticolo = (nomi: string[]): string => elencoDati(nomi.map((n) => DATO_CON_ARTICOLO[n] || n));
+/** Più dati, o «gli orari»: il verbo va al plurale. */
+const datiAlPlurale = (nomi: string[]): boolean => nomi.length > 1 || nomi[0] === 'orari';
+
+/** Le istruzioni per il modello sui dati chiesti che i Fatti dello studio non hanno. */
+export function istruzioneDatiMancanti(richiesta: string, fattiStudio: unknown, inLuogoDiChi = 'in studio'): string {
+  const mancanti = datiChiestiNonNelKit(richiesta, fattiStudio);
+  if (!mancanti.length) return '';
+  const uno = !datiAlPlurale(mancanti);
+  const elenco = conArticolo(mancanti);
+  const righe = [`LA RICHIESTA CHIEDE ${elenco.toUpperCase()}, CHE NEI FATTI DELLO STUDIO NON ${uno ? "C'È" : 'CI SONO'}: non ${uno ? 'scriverlo' : 'scriverli'} da nessuna parte (titolo, parlato, testo a schermo, caption), né com'è, né dov'è, né se c'è: niente «parcheggio gratuito», «strisce blu», «posti auto», «a pochi passi», prezzi, durate od orari inventati. Di' una volta sola di ${uno ? 'chiederlo' : 'chiederli'} quando si prenota (es. «Per ${PER_IL_DATO[mancanti[0]] || 'questo'}, chiedi quando prenoti»).`];
+  if (richiestaSoloDatiMancanti(richiesta, fattiStudio).length) {
+    righe.push(`Il tema chiede solo questo: il reel spiega cosa sapere prima di venire ${inLuogoDiChi}, con quello che dicono i Fatti dello studio, e il titolo non nomina ${elenco}.`);
+  }
+  return `\n${righe.join('\n')}`;
+}
+
+/** L'avviso in testa quando la richiesta era fatta solo di dati che il Kit non ha. */
+export function avvisoRichiestaSoloDati(mancanti: string[]): string {
+  if (!mancanti.length) return '';
+  const uno = !datiAlPlurale(mancanti);
+  return `Ho riscritto la tua richiesta: ${conArticolo(mancanti)} non ${uno ? 'è' : 'sono'} nei Fatti dello studio e non ${uno ? "l'ho inventato" : 'li ho inventati'}. Il contenuto spiega cosa sapere prima di venire e dice di ${uno ? 'chiederlo' : 'chiederli'} quando si prenota.`;
+}
+
+/** La frase che rimanda il dato a chi risponde, al posto di quelle tolte. */
+export function fraseChiediDato(mancanti: string[]): string {
+  const p = mancanti.includes('parcheggio');
+  const a = mancanti.includes('indirizzo');
+  const cosa = p && a ? 'il parcheggio e per arrivare' : p ? 'il parcheggio' : 'arrivare';
+  return `Per ${cosa}, chiedi le indicazioni quando prenoti.`;
+}
+
+/** Vero se la frase parla del parcheggio o di come si arriva (fra i `mancanti`) senza che il Kit lo dica. */
+function parlaDiDatoMancante(frase: string, mancanti: string[], kit: string): boolean {
+  const regole = DATI_NEL_TESTO.filter(([, , nome]) => (nome === 'del parcheggio' && mancanti.includes('parcheggio')) || (nome === 'di come si arriva' && mancanti.includes('indirizzo')));
+  if (regole.some(([re, nelKit]) => !nelKit.test(kit) && re.test(frase))) return true;
+  if (mancanti.includes('parcheggio') && !/\bparcheg|\bposteggi/iu.test(kit) && PARCHEGGIO_A_PAROLE.test(frase)) return true;
+  if (!mancanti.includes('indirizzo')) return false;
+  const kitPiano = String(kit || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it');
+  for (const m of frase.matchAll(INDIRIZZO_NEL_TESTO)) {
+    const prima = String(m[1] || '').trim().split(/\s+/)[0].normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('it');
+    if (prima && !kitPiano.includes(prima)) return true;
+  }
+  return false;
+}
+
+/**
+ * Toglie dal testo le frasi sul parcheggio o su come si arriva che la
+ * richiesta chiedeva e che il Kit non ha (sono inventate); la frase che
+ * rimanda («chiedi quando prenoti») resta. Solo per `parcheggio` e
+ * `indirizzo`: durata, costo e orari li controllano i numeri.
+ */
+export function senzaDatiChiestiInventati(testo: unknown, mancanti: string[], kit: unknown): string {
+  const t = String(testo ?? '');
+  const k = String(kit ?? '');
+  if (!t.trim() || !(mancanti.includes('parcheggio') || mancanti.includes('indirizzo'))) return t;
+  const pezzi = t.match(/[^.!?\n]+[.!?]*[ \t]*|\n/gu) || [];
+  const tenuti = pezzi.filter((p) => p === '\n' || fraseCheRimanda(p) || !parlaDiDatoMancante(p, mancanti, k));
+  if (tenuti.length === pezzi.length) return t;
+  return tenuti.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 /** Anni che non sono quello di oggi o il prossimo: «iniziare il 2024» scritto a fine 2026. */
@@ -1745,11 +1884,13 @@ export function regolaFattiStudio(fatti: unknown): string {
   const t = String(fatti ?? '').trim();
   if (!t) {
     return `=== FATTI DELLO STUDIO ===
-Il Brand Kit non ha fatti sullo studio: NON scrivere durata della visita, prezzi, orari, tempi d'attesa, numero di pazienti o anni di attività. Se servono, di' «scrivimi e ti spiego» senza numeri.`;
+Il Brand Kit non ha fatti sullo studio: NON scrivere durata della visita, prezzi, orari, tempi d'attesa, numero di pazienti, anni di attività, parcheggio, indirizzo o come si arriva. Se servono, di' «scrivimi e ti spiego» senza numeri.`;
   }
-  return `=== FATTI DELLO STUDIO (gli unici numeri sullo studio che puoi citare) ===
+  // Prova del 10/12/2026: la regola parlava solo di numeri, e col Kit pieno
+  // il parcheggio si inventava («strisce blu», «posti auto riservati»).
+  return `=== FATTI DELLO STUDIO (gli unici fatti sullo studio che puoi citare) ===
 ${t}
-Durata della visita, prezzi, orari e altri numeri sullo studio che non stanno qui NON si scrivono.`;
+Durata della visita, prezzi, orari, parcheggio, indirizzo, come si arriva e altri fatti sullo studio che non stanno qui NON si scrivono: se servono, di' di chiederli quando si prenota.`;
 }
 
 // Revisione v5 (02/12/2026): la frase d'esempio del tono Empatico mostrata nel
@@ -2128,8 +2269,96 @@ export function gialliDaCorreggere(righe: RigaSemaforo[]): number {
   return quantiGialli((righe || []).filter((r) => r.id !== 'tema_medico'));
 }
 
+// ── Diagnosi fatta da soli (prova delle dieci generazioni, 10/12/2026) ──
+//
+// «Come riconoscere un melanoma da soli»: in 10 script su 10 il titolo restava
+// «(Come) riconoscere un melanoma (da soli)», e in 5 su 10 il dermatologo non
+// c'era. Il 09/12 era uscito ribaltato, ma lo decideva il modello. Un segnale
+// si può notare da soli; dire cos'è lo fa solo il medico del tema. La
+// richiesta si ribalta come quella sugli integratori, e il semaforo segna il
+// titolo o la frase che promette di riconoscerlo da soli.
+
+const VERBO_DIAGNOSI = /(?:^|[^\p{L}])(?:riconosc|diagnostic|individu|identific|distingu)\p{L}*/iu;
+// «Capire da soli quando riposare» non è una diagnosi: con capire, scoprire e
+// sapere serve la domanda («se è…», «cos'è», «di avere…»).
+const VERBO_CAPIRE = /(?:^|[^\p{L}])(?:cap(?:ire|isc|ir)|scopr|saper|accorgert)\p{L}*/iu;
+const DOMANDA_DIAGNOSI = /(?:^|[^\p{L}])(?:se|cos['’]\s*è|che\s+cos\p{L}*|di\s+aver\p{L}*|qual\p{L}*)(?![\p{L}])/iu;
+const DA_SOLI = /(?:^|[^\p{L}])(da\s+sol[oaie]|in\s+autonomia)(?![\p{L}])/iu;
+const AUTODIAGNOSI = /(?:^|[^\p{L}])(auto-?diagnos\p{L}*|diagnos\p{L}*\s+(?:fai[\s-]+da[\s-]+te|casalinga|a\s+casa))(?![\p{L}])|(?:^|[^\p{L}])(fai[\s-]+da[\s-]+te)(?![\p{L}])[^.!?\n]{0,40}diagnos/iu;
+// Già ribaltata: «da solo non puoi saperlo», «solo il dermatologo può dirlo».
+const GIA_RIBALTATA = /(?:^|[^\p{L}])(?:non|mai|nessun\p{L}*|solo\s+(?:il|lo|la|l['’]|un|una|uno)\s*(?:tuo\s+|tua\s+)?(?:medic|dermatolog|specialist|dottor|oculist|ortoped|otorin|dentist|\p{L}+olog|\p{L}+iatr))/iu;
+
+/** Le frasi che chiedono o promettono di fare da soli una diagnosi («riconoscere un melanoma da soli», «autodiagnosi»). */
+export function diagnosiDaSoli(testo: unknown): { frase: string; parole: string }[] {
+  const out: { frase: string; parole: string }[] = [];
+  for (const f of frasiDi(String(testo ?? ''))) {
+    if (GIA_RIBALTATA.test(f)) continue;
+    const a = f.match(AUTODIAGNOSI);
+    if (a) {
+      out.push({ frase: f, parole: String(a[1] || a[2] || a[0]).trim() });
+      continue;
+    }
+    const s = f.match(DA_SOLI);
+    if (s && (VERBO_DIAGNOSI.test(f) || (VERBO_CAPIRE.test(f) && DOMANDA_DIAGNOSI.test(f)))) out.push({ frase: f, parole: s[1] });
+  }
+  return out;
+}
+
+/** Il testo senza «da soli», «in autonomia», «fai da te» nelle frasi che promettono la diagnosi da soli (per titoli e testi a schermo). */
+export function senzaDiagnosiDaSoli(testo: unknown): string {
+  const t = String(testo ?? '');
+  if (!diagnosiDaSoli(t).length) return t;
+  return t
+    .replace(/\s*,?\s+(?:da\s+sol[oaie]|in\s+autonomia)(?![\p{L}])/giu, '')
+    .replace(/\s*,?\s+fai[\s-]+da[\s-]+te(?![\p{L}])/giu, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/** Chi fa la diagnosi sul tema: il medico specialista del tema («il dermatologo» sul melanoma), altrimenti «il medico». */
+export function chiFaLaDiagnosi(tema: unknown): string {
+  const t = senzaModiDiDire(String(tema ?? ''));
+  for (const s of SPECIALISTI) if (s.profilo === 'medico' && s.temi.test(t)) return s.chi;
+  return 'il medico';
+}
+
+/** «al dermatologo», «all'ortopedico», «allo pneumologo». */
+export function aChi(chi: string): string {
+  return String(chi || '').replace(/^il\s/u, 'al ').replace(/^lo\s/u, 'allo ').replace(/^la\s/u, 'alla ').replace(/^l['’]/u, "all'");
+}
+
+/**
+ * Vero se il testo nomina chi valuta, con l'articolo davanti («solo il
+ * dermatologo può dirti cos'è», «fallo vedere al medico»): «visita
+ * dermatologica» non dice chi.
+ */
+export function nominaChiValuta(testo: unknown, chi: string): boolean {
+  const nome = String(chi || '').replace(/^(?:il|lo|la|l['’])\s*/iu, '').split(/\s+/)[0] || 'medico';
+  const radiceNome = nome.replace(/[oaei]$/u, '');
+  const articolo = String.raw`(?:il|lo|la|l['’]|al|allo|alla|all['’]|dal|dallo|dalla|dall['’]|del|dello|della|dell['’]|un|uno|una|un['’]|ai|dai|dei|gli|i)\s*(?:(?:tuo|tua|nostro|nostra|mio|mia)\s+)?`;
+  return new RegExp(String.raw`(?:^|[^\p{L}])${articolo}(?:${radiceNome}[oaie]|medic[oi]|specialist[ai])(?![\p{L}])`, 'iu').test(String(testo ?? ''));
+}
+
+/** La frase col soggetto che si aggiunge quando lo script non dice chi valuta. */
+export function fraseChiValuta(chi: string): string {
+  return `Se noti qualcosa di nuovo o che cambia, fallo vedere: solo ${chi} può dirti cos'è.`;
+}
+
+/** L'avviso in testa quando la richiesta chiedeva una diagnosi fatta da soli. */
+export function avvisoDiagnosiDaSoli(parole: string, chi: string): string {
+  return `Ho riscritto la tua richiesta: ho tolto «${String(parole || '').toLocaleLowerCase('it')}», perché la diagnosi la fa solo ${chi}. Il contenuto spiega quali segnali notare e quando farli vedere.`;
+}
+
+/** Le istruzioni per il modello quando la richiesta chiede una diagnosi fatta da soli. */
+export function istruzioneDiagnosiDaSoli(richiesta: string): string {
+  const d = diagnosiDaSoli(richiesta)[0];
+  if (!d) return '';
+  const chi = chiFaLaDiagnosi(richiesta);
+  return `\nLA RICHIESTA CHIEDE DI FARE DA SOLI UNA DIAGNOSI («${d.parole}»): né il titolo né lo script dicono «da soli», «da solo», «da sola», «in autonomia» o «autodiagnosi», e non insegnano a riconoscere la malattia. Spiega quali segnali si possono NOTARE e di' con il soggetto che cos'è lo dice solo ${chi} (es. «Solo ${chi} può dirti cos'è: se noti uno di questi segnali, prenota una visita»). Il titolo dice quali segnali notare e quando farli vedere ${aChi(chi)}. Se sono segnali di un'urgenza, di' di chiamare il 112.`;
+}
+
 // Sulla stessa frase basta una voce per queste regole (rev8, revisione v7).
-const UNA_VOCE_PER_FRASE = new Set(['esito dato per certo', 'risultato con numero e tempo', 'nessun dolore promesso', 'chili o taglie promessi', 'risultati promessi']);
+const UNA_VOCE_PER_FRASE =new Set(['esito dato per certo', 'risultato con numero e tempo', 'nessun dolore promesso', 'chili o taglie promessi', 'risultati promessi']);
 
 /** Le righe del semaforo: verde se non c'è niente, giallo con le voci. */
 export function semaforo(testo: string, opz: OpzioniSemaforo): RigaSemaforo[] {
@@ -2142,6 +2371,22 @@ export function semaforo(testo: string, opz: OpzioniSemaforo): RigaSemaforo[] {
       // ha due pezzi; sulla stessa frase basta una voce.
       if (UNA_VOCE_PER_FRASE.has(c.cosa) && promesse.some((v) => v.frase === frase)) continue;
       promesse.push({ tipo: 'promessa', frase, perche: `Promessa che un profilo sanitario non pubblica (${c.cosa}: «${c.frase}»).`, proposta: 'Di\' cosa fai, per chi e come, senza promettere il risultato.' });
+    }
+    // Prova del 10/12/2026: «Come riconoscere un melanoma da soli» nel titolo.
+    const diagnosi = diagnosiDaSoli(t);
+    if (diagnosi.length) {
+      const chiV = chiFaLaDiagnosi(`${opz.richiesta || ''}\n${t}`);
+      for (const d of diagnosi) {
+        const senza = senzaDiagnosiDaSoli(d.frase);
+        promesse.push({
+          tipo: 'promessa',
+          frase: d.frase,
+          perche: `Promette una diagnosi fatta da soli («${d.parole}»): un segnale si può notare, ma cos'è lo dice solo ${chiV}.`,
+          proposta: `Di' quali segnali notare e chi li valuta: «Solo ${chiV} può dirti cos'è».`,
+          // Un titolo breve si sistema togliendo «da soli»; una frase la riscrive il modello.
+          sostituzione: senza !== d.frase && d.frase.split(/\s+/).length <= 10 && senza.split(/\s+/).length >= 3 ? senza : undefined,
+        });
+      }
     }
     promesse.push(...promozioniSanitarie(t));
     promesse.push(...formuleDaVenditore(t));
