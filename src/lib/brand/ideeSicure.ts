@@ -363,7 +363,8 @@ export function ideaDaScartare(testo: string, opz: { sanitario: boolean; coseDaN
   if (parola) return `usa «${parola.parole}», che nel tuo Brand Kit hai scritto di non dire`;
   if (!opz.sanitario) return null;
   if (claimSanitari(t).length > 0 || PROMESSE_IN_PIU.test(t)) return 'promette un risultato';
-  if (TESTIMONIANZE.test(t) || esitiInRecensione(t).length > 0) return "racconta l'esito di un paziente";
+  // Il titolo di un'idea non è la frase di un paziente: valgono solo le frasi fatte.
+  if (TESTIMONIANZE.test(t) || esitiInRecensione(t, { soloFrasiFatte: true }).length > 0) return "racconta l'esito di un paziente";
   if (REGALI.test(t) || promozioniSanitarie(t).length > 0) return 'è una promozione';
   if (MARCHI.test(t)) return 'promuove prodotti o marchi';
   if (METODO.test(t)) return 'presenta un metodo «esclusivo»';

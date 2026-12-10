@@ -19,9 +19,9 @@
 // l'estensione .ts: così serve uguale a Vite e a Deno.
 
 import { claimSanitari } from './metodoCopy.ts';
-import { FRASE_CAUTELA, alSingolare, autotestSenzaCautela, promozioniSanitarie, type RigaSemaforo, type Voce } from './semaforo.ts';
+import { FRASE_CAUTELA, alSingolare, autotestSenzaCautela, promozioniSanitarie, refusiDelTesto, type RigaSemaforo, type Voce } from './semaforo.ts';
 import { azionePerIlPaziente, tempiDaParole, contaParole } from './copioneReel.ts';
-import { alPluraleDelloStudio, alTu, correggiForme, primaPersonaSingolare, senzaTelefonoDetto, telefoniDetti, telefoniInCifre, vociAlVoi } from './parlato.ts';
+import { alPluraleDelloStudio, alTu, civiciInCifre, correggiForme, primaPersonaSingolare, senzaTelefonoDetto, telefoniDetti, telefoniInCifre, vociAlVoi } from './parlato.ts';
 
 export type Piattaforma = 'instagram' | 'tiktok';
 export type Paese = 'IT' | 'US' | 'ALTRO';
@@ -1461,7 +1461,7 @@ export function parlatoDelCopione(c: Copione, opz: { persona?: string | null; ki
     cta: detto(c.cta),
     testi_a_schermo: testi,
     come_girarlo: girarlo,
-    didascalia: telefoniInCifre(sistema(c.didascalia), { kit: opz.kit }),
+    didascalia: civiciInCifre(telefoniInCifre(sistema(c.didascalia), { kit: opz.kit }), opz.kit),
   });
 }
 
@@ -1667,6 +1667,12 @@ function famigliaInvito(frase: string): FamigliaInvito | null {
  * detto); si segnano le frasi dell'altra famiglia.
  */
 export function vociFormaDelCopione(c: Partial<Pick<Copione, 'frasi' | 'cta' | 'didascalia' | 'testi_a_schermo'>>): Voce[] {
+  // Revisione 16 (note v9): refusi e frasi dette due volte nel parlato.
+  const parlato = (Array.isArray(c.frasi) ? c.frasi : []).map((x) => String(x || '').trim()).filter(Boolean).map((x) => (/[.!?…]$/.test(x) ? x : `${x}.`)).join('\n');
+  return [...vociSecondoInvito(c), ...refusiDelTesto(parlato)];
+}
+
+function vociSecondoInvito(c: Partial<Pick<Copione, 'frasi' | 'cta' | 'didascalia' | 'testi_a_schermo'>>): Voce[] {
   const frasi = Array.isArray(c.frasi) ? c.frasi : [];
   const pezzi = [
     ...frasi,

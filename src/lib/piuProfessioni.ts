@@ -11,6 +11,7 @@
 // che cita il nutrizionista non fa del fisioterapista uno studio con più
 // professioni.
 import { getProfession, isProfessionId } from '@/lib/brand/profession';
+import { SPECIALISTI } from '@/lib/brand/specialisti';
 
 /** Una professione riconoscibile nei servizi, con il nome da usare nella frase. */
 interface Famiglia {
@@ -57,6 +58,10 @@ export interface EsitoPiuProfessioni {
   professioni: string[];
   /** La parola con cui lo studio si presenta, se c'è: «poliambulatorio». */
   parola: string | null;
+  /** Revisione 16 (note v9): i servizi letti davvero, come sono scritti nel sito e nel Kit. */
+  servizi: string[];
+  /** Revisione 16: fra quei servizi, le specialità mediche («Cardiologia», «Dermatologia»…). */
+  specialita: string[];
 }
 
 const testo = (v: unknown): string => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').join(' · ') : typeof v === 'string' ? v : '');
@@ -76,7 +81,68 @@ export function piuProfessioni(gruppi: CampiStudio[], opzioni: { professionisti?
   const aree = new Set(trovate.map((f) => f.area));
   const professionisti = Number(opzioni.professionisti) || 0;
   const piu = opzioni.professione === 'poliambulatorio' || parola !== null || aree.size >= 2 || (trovate.length >= 2 && professionisti >= 2);
-  return { piu, professioni, parola };
+  const servizi = serviziLetti(gruppi);
+  return { piu, professioni, parola, servizi, specialita: specialitaMediche(servizi) };
+}
+
+/** I servizi dei gruppi (sito e Kit), come sono scritti, senza doppioni. */
+function serviziLetti(gruppi: CampiStudio[]): string[] {
+  const out: string[] = [];
+  for (const g of gruppi) {
+    const voci = Array.isArray(g.servizi) ? g.servizi : typeof g.servizi === 'string' ? g.servizi.split(/[,;\n·]+/) : [];
+    for (const v of voci) {
+      const s = typeof v === 'string' ? v.trim() : '';
+      if (s && !out.some((x) => x.toLocaleLowerCase('it') === s.toLocaleLowerCase('it'))) out.push(s);
+    }
+  }
+  return out;
+}
+
+const MEDICI = SPECIALISTI.filter((s) => s.profilo === 'medico');
+// Esami e cure che in Italia fa un medico, anche se nei servizi non c'è il nome della specialità.
+const DA_MEDICO = /(?:^|[^\p{L}])(?:ecografi\p{L}*|ecocardio\p{L}*|ecodoppler|ecocolordoppler|elettrocardiogramm\p{L}*|ecg|holter|agopuntura|mesoterapia|infiltrazion\p{L}*|visit[ae]\s+(?:medic|specialistic)\p{L}*)(?![\p{L}])/iu;
+
+/** Fra i servizi, le specialità mediche (e gli esami che fa un medico). */
+export function specialitaMediche(servizi: unknown): string[] {
+  const voci = Array.isArray(servizi) ? servizi : typeof servizi === 'string' ? servizi.split(/[,;\n·]+/) : [];
+  return voci.map((v) => (typeof v === 'string' ? v.trim() : '')).filter((v) => v && (MEDICI.some((m) => m.servizio.test(v)) || DA_MEDICO.test(v)));
+}
+
+/**
+ * Revisione 16 (note v9): «lasciando vuoto il campo, le storie parlano dei
+ * Temi chiave del Kit […] un poliambulatorio non vedrà mai una storia di
+ * cardiologia finché non riscrive i Temi». I servizi del Kit che nessun tema
+ * chiave nomina: per un centro si propone di aggiungerne uno per servizio.
+ */
+export function temiDaiServizi(servizi: unknown, temi: unknown, massimo = 12): string[] {
+  const liscio = (s: string): string => s.toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const voci = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;\n·]+/) : []).map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean);
+  const giaTemi = voci(temi).map(liscio).filter(Boolean);
+  const out: string[] = [];
+  for (const s of voci(servizi)) {
+    const k = liscio(s);
+    if (!k || k.length > 60) continue;
+    // La radice della parola più lunga: «cardiologia» copre «visita cardiologica».
+    const radice = k.split(' ').sort((a, b) => b.length - a.length)[0].slice(0, 7);
+    const coperto = giaTemi.some((t) => t.includes(k) || k.includes(t) || (radice.length >= 6 && t.includes(radice)));
+    if (!coperto && !out.some((x) => liscio(x) === k)) out.push(s);
+    if (out.length >= massimo) break;
+  }
+  return out;
+}
+
+/**
+ * Revisione 16 (note v9): con la professione «Automatica», uno studio che sul
+ * sito ha specialità mediche veniva rilevato «Fisioterapista». Qui si decide
+ * se proporre «Poliambulatorio / centro medico» (da confermare): due
+ * specialità mediche, oppure una insieme a un'altra professione o a un nome
+ * da centro. Una specialità sola è uno studio medico, non un centro.
+ */
+export function propostaCentro(gruppi: CampiStudio[]): { specialita: string[] } | null {
+  const e = piuProfessioni(gruppi);
+  if (e.specialita.length === 0) return null;
+  const altre = e.professioni.filter((p) => p !== 'visite mediche').length;
+  return e.specialita.length >= 2 || altre >= 1 || e.parola !== null ? { specialita: e.specialita } : null;
 }
 
 const elenco = (l: string[]): string => (l.length <= 1 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
@@ -87,7 +153,13 @@ const elenco = (l: string[]): string => (l.length <= 1 ? l.join('') : `${l.slice
  */
 export function testoAvvisoPiuProfessioni(esito: EsitoPiuProfessioni, professione: unknown, professioneCustom?: unknown): { titolo: string; frasi: string[] } {
   const frasi: string[] = [];
-  if (esito.professioni.length >= 2) frasi.push(`Sul sito vedo ${elenco(esito.professioni.slice(0, 4))}.`);
+  // Revisione 16 (note v9): l'avviso elenca i servizi letti davvero, comprese
+  // le specialità mediche (prima «visite mediche» le copriva tutte).
+  const letti = esito.servizi || [];
+  if (letti.length >= 2 && (esito.specialita || []).length >= 1) {
+    const primi = letti.slice(0, 8);
+    frasi.push(`Nei servizi vedo ${elenco(primi)}${letti.length > primi.length ? `, e altri ${letti.length - primi.length}` : ''}.`);
+  } else if (esito.professioni.length >= 2) frasi.push(`Sul sito vedo ${elenco(esito.professioni.slice(0, 4))}.`);
   else if (esito.parola) frasi.push(`${professione === 'poliambulatorio' ? 'Il centro' : 'Lo studio'} si presenta come ${esito.parola}.`);
 
   const custom = typeof professioneCustom === 'string' ? professioneCustom.trim() : '';

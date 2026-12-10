@@ -7,6 +7,8 @@ export interface ReelSection {
   inquadratura: string;
   /** Testo in sovrimpressione (massimo 7 parole): molti guardano senza audio. */
   testo_a_schermo?: string;
+  /** Revisione 16: il nome da mostrare al posto di `nome` («Cosa aspettarti» per l'AZIONE di un reel su una visita o un esame). */
+  etichetta?: string;
 }
 
 export interface ReelScript {
@@ -40,7 +42,7 @@ export interface ReelScript {
 export interface DomandaReel {
   codice: 'TEMA_FUORI_MESTIERE';
   /** Revisione v7: «fuori_regole» è un tema di medicina estetica (temaFuoriRegole del semaforo). */
-  motivo?: 'fuori_mestiere' | 'altra_professione' | 'fuori_regole';
+  motivo?: 'fuori_mestiere' | 'altra_professione' | 'fuori_regole' | 'tema_medico';
   messaggio: string;
 }
 

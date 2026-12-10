@@ -310,6 +310,9 @@ const SEGNI_NOI = /\b(?:siamo|abbiamo|offriamo|proponiamo|lavoriamo|accogliamo|s
 const SEGNI_IO = /\b(?:mi\s+chiamo|mi\s+occupo|mi\s+sono\s+(?:laureat|format|specializzat)\p{L}*|ho\s+conseguito|sono\s+(?:il|la|un|una)\s+(?:dott|dr|fisioterapist|osteopat|nutrizionist|psicolog|logoped|biolog|chinesiolog|dietist|podolog|personal\s+trainer)\p{L}*|lavoro\s+(?:come|da)|accolgo|contattami|chiamami|scrivimi|prenota\s+con\s+me|vieni\s+a\s+trovarmi|il\s+mio\s+(?:studio|lavoro|metodo|approccio|percorso)|la\s+mia\s+(?:esperienza|formazione|passione)|i\s+miei\s+pazienti)(?![\p{L}])/giu;
 const PROFESSIONISTA = /\b(?:Dott\.?(?:ssa)?|Dr\.?(?:ssa)?|D\.O\.)\s+([A-ZÀ-Ý][\p{L}'’]+(?:\s+[A-ZÀ-Ý][\p{L}'’]+)?)/gu;
 
+// Parole con cui un sito si presenta come centro con più persone (revisione 16).
+const SEGNI_CENTRO = /(?:poliambulatori\p{L}*|centr[oi]\s+medic\p{L}*|centr[oi]\s+polispecialistic\p{L}*|polispecialistic\p{L}*|multidisciplinar\p{L}*|[ée]quipe|il\s+nostro\s+(?:team|staff)|i\s+nostri\s+(?:specialisti|medici|professionisti))(?![\p{L}])/giu;
+
 export interface PersonaDalSito {
   /** Null quando il sito non lo dice chiaro: si lascia la scelta all'analisi. */
   persona: 'io' | 'noi' | null;
@@ -340,6 +343,18 @@ export function personaDalTesto(testo: unknown): PersonaDalSito {
     return { persona: 'noi', indizi, professionisti };
   }
   if (io.length >= 2 && io.length >= 2 * noi.length && professionisti <= 1) return { persona: 'io', indizi: primi(io), professionisti };
+  // Revisione 16 (note v9): «"io" o "noi" si sceglie a mano», perché con un
+  // sito poco chiaro non si proponeva niente. Ora si propone anche con meno
+  // indizi, purché vadano tutti dalla stessa parte: un sito da centro o con
+  // più professionisti con nome è «noi»; un solo professionista che parla di
+  // sé è «io». Se gli indizi si contraddicono resta la scelta a mano.
+  const centro = segni(t, SEGNI_CENTRO);
+  if (io.length === 0 && (noi.length > 0 || professionisti >= 2 || centro.length > 0)) {
+    const indizi = primi([...noi, ...centro]);
+    if (professionisti >= 2) indizi.push(`${professionisti} professionisti con nome`);
+    return { persona: 'noi', indizi, professionisti };
+  }
+  if (io.length > 0 && noi.length === 0 && centro.length === 0 && professionisti <= 1) return { persona: 'io', indizi: primi(io), professionisti };
   return { persona: null, indizi: [], professionisti };
 }
 

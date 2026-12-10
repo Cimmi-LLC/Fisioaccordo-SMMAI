@@ -6,6 +6,8 @@ import { pulisciHashtag } from "../_shared/brand/metodoCopy.ts";
 export type AnalysisOwner = {
   nome: string;
   prof: ResolvedProfession;
+  /** Revisione 16: la città del Kit, per gli hashtag suggeriti. */
+  citta?: string;
 };
 
 /**
@@ -126,7 +128,7 @@ Analizza questo competitor e fornisci un'analisi strategica completa:
 
 ${competitorContext}
 
-CONTESTO: L'analisi è per ${chi}, che vuole migliorare la propria presenza social. Le opportunità e gli hashtag suggeriti devono avere senso per questo mestiere (${settore}), non per un altro.
+CONTESTO: L'analisi è per ${chi}, che vuole migliorare la propria presenza social. Le opportunità e gli hashtag suggeriti devono avere senso per questo mestiere (${settore}), non per un altro.${owner?.citta ? ` Chi chiede l'analisi lavora a ${owner.citta}: negli hashtag suggeriti una città, se c'è, è solo ${owner.citta}, mai quella del profilo analizzato.` : " Negli hashtag suggeriti non mettere la città del profilo analizzato."}
 ${regole ? `\n${regole}\n` : ""}
 Rispondi SOLO con un JSON valido:
 {

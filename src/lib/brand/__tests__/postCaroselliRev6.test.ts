@@ -19,7 +19,7 @@ import {
   suOgniTesto,
   testoDaArchiviare,
 } from '../postCaroselli.ts';
-import { FRASE_MEDICO_FARMACI, alSingolare, farmaciSenzaMedico, semaforo } from '../semaforo.ts';
+import { FRASE_MEDICO_CON_SOGGETTO, FRASE_MEDICO_FARMACI, alSingolare, farmaciSenzaMedico, semaforo } from '../semaforo.ts';
 import { claimSanitari } from '../metodoCopy.ts';
 import { caroselloDaTesto } from '../../carouselText';
 
@@ -182,8 +182,9 @@ describe('difetto 6: il server dice sempre cosa ha corretto', () => {
     const { copia, correzioni } = rifinisci(caroselloFarmaci(), { sanitario: true, avviso: false, tema: TEMA_FARMACI, oggi: DIC_2026 });
     expect(copia.slides[1].titolo).toBe('Il punto è il movimento graduato');
     expect(correzioni).toContain('Ho corretto «Il segreto è» in «Il punto è»: era una formula da venditore.');
-    expect(copia.caption_instagram).toContain(FRASE_MEDICO_FARMACI);
-    expect(correzioni).toContain(`Il post parla di farmaci o presidi: ho aggiunto nella didascalia «${FRASE_MEDICO_FARMACI}»`);
+    // Revisione 16 (note v9): la didascalia non nomina il farmaco, la frase prende il soggetto.
+    expect(copia.caption_instagram).toContain(FRASE_MEDICO_CON_SOGGETTO);
+    expect(correzioni).toContain(`Il post parla di farmaci o presidi: ho aggiunto nella didascalia «${FRASE_MEDICO_CON_SOGGETTO}»`);
   });
 
   it('niente da correggere, niente avvisi', () => {

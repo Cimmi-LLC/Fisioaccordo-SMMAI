@@ -10,6 +10,7 @@
 import { filtraIdee, ideaDaScartare, temaFuoriDaiServizi, type KitPerIdee } from './ideeSicure.ts';
 import { coseDelBrandTrovate } from './metodoCopy.ts';
 import { FUORI_NICCHIA, fuoriNicchia } from './virali.ts';
+import { specialistiDelKit } from './specialisti.ts';
 
 /**
  * Frasi con cui il modello dice che un dato manca («non deducibile dai dati
@@ -297,8 +298,52 @@ export function competitorFuoriNicchia(
     return `${chi} parla d'altro rispetto al tuo lavoro: ${dettaglio}. Le idee qui sotto vanno adattate, oppure scegli un competitor del tuo settore.`;
   }
   const temi = letti.temi.map((t) => String(t || '').trim()).filter(Boolean);
-  if (kit && temi.length && temaFuoriDaiServizi(temi.join(', '), kit)) {
+  // Revisione 16 (note v9): il confronto era sulle parole uguali, e «trattamenti
+  // manuali, esercizi per la mobilità, manipolazioni vertebrali» uscivano
+  // «niente in comune» con un Kit di fisioterapia e osteopatia. Prima si guarda
+  // il significato: se un argomento è del campo di uno specialista del Kit, il
+  // profilo non parla d'altro.
+  const delKit = kit ? specialistiDelKit((kit as { servizi?: unknown }).servizi, true) : [];
+  const delMovimento = delKit.some((s) => ['fisioterapista', 'osteopata', 'chiropratico', 'massoterapista', 'chinesiologo'].includes(s.id));
+  const stessoCampo = temi.some((t) => delKit.some((s) => s.temi.test(t) || !!s.indizi?.test(t) || s.servizio.test(t)) || (delMovimento && LAVORO_SUL_MOVIMENTO.test(t)));
+  if (kit && temi.length && !stessoCampo && temaFuoriDaiServizi(temi.join(', '), kit)) {
     return `${chi} parla d'altro rispetto al tuo Brand Kit: gli argomenti letti nei post (${temi.slice(0, 4).join(', ')}) non hanno niente in comune con i tuoi servizi. Le idee qui sotto vanno adattate, oppure scegli un competitor del tuo settore.`;
   }
   return null;
+}
+
+// Gli argomenti di chi lavora sul movimento, anche detti con altre parole dei servizi del Kit.
+const LAVORO_SUL_MOVIMENTO = /(?:^|[^\p{L}])(?:manual\p{L}*|manipolaz\p{L}*|mobilit\p{L}*|postur\p{L}*|stretching|allungament\p{L}*|eserciz\p{L}*|massagg\p{L}*|riabilit\p{L}*|miofascial\p{L}*|articolar\p{L}*|muscol\p{L}*)/iu;
+
+// ── Hashtag suggeriti: la città è quella del Kit (revisione 16, note v9) ──
+//
+// «Suggeriti per te: #fisioterapiapadova #osteopatiapadova» a uno studio di
+// un'altra città: la città veniva dal profilo analizzato.
+
+const CAPOLUOGHI = ['agrigento', 'alessandria', 'ancona', 'aosta', 'arezzo', 'ascolipiceno', 'ascoli', 'asti', 'avellino', 'bari', 'barletta', 'andria', 'trani', 'belluno', 'benevento', 'bergamo', 'biella', 'bologna', 'bolzano', 'brescia', 'brindisi', 'cagliari', 'caltanissetta', 'campobasso', 'caserta', 'catania', 'catanzaro', 'chieti', 'como', 'cosenza', 'cremona', 'crotone', 'cuneo', 'enna', 'fermo', 'ferrara', 'firenze', 'foggia', 'forli', 'cesena', 'frosinone', 'genova', 'gorizia', 'grosseto', 'imperia', 'isernia', 'laspezia', 'laquila', 'latina', 'lecce', 'lecco', 'livorno', 'lodi', 'lucca', 'macerata', 'mantova', 'massa', 'carrara', 'matera', 'messina', 'milano', 'modena', 'monza', 'napoli', 'novara', 'nuoro', 'oristano', 'padova', 'palermo', 'parma', 'pavia', 'perugia', 'pesaro', 'urbino', 'pescara', 'piacenza', 'pisa', 'pistoia', 'pordenone', 'potenza', 'prato', 'ragusa', 'ravenna', 'reggiocalabria', 'reggioemilia', 'rieti', 'rimini', 'roma', 'rovigo', 'salerno', 'sassari', 'savona', 'siena', 'siracusa', 'sondrio', 'taranto', 'teramo', 'terni', 'torino', 'trapani', 'trento', 'treviso', 'trieste', 'udine', 'varese', 'venezia', 'verbania', 'vercelli', 'verona', 'vibovalentia', 'vicenza', 'viterbo'];
+// La città si riconosce solo attaccata a un servizio o a un mestiere: «#aroma» e «#interni» non sono Roma e Terni.
+const PRIMA_DELLA_CITTA = String.raw`(?:fisioterapi[ae]|fisioterapic[oa]|osteopatic[oa]|odontoiatric[oa]|dentistic[oa]|fisioterapist[ai]|fisio|osteopati[ae]|osteopat[ai]|nutrizionist[ai]|nutrizione|dietist[ai]|dietolog[oai]|psicolog[oai]|psicoterapeut[ai]|psicoterapia|dentist[ai]|odontoiatr[ai]|podolog[oai]|logopedist[ai]|logopedia|chiropratic[oai]|chiropratica|massoterapi[ae]|massoterapist[ai]|massaggi|riabilitazione|postura|posturologia|ginnasticaposturale|pilates|personaltrainer|palestra|studio|centro|centromedico|poliambulatorio|medic[oi]|medicinaestetica|cardiolog[oai]|cardiologia|dermatolog[oai]|dermatologia|ginecolog[oai]|ortopedic[oi]|ortopedia|ostetric[ae]|benessere|salute|ecografi[ae]|agopuntura)`;
+const CITTA_NEL_TAG = new RegExp(`^(.*${PRIMA_DELLA_CITTA})(${[...CAPOLUOGHI].sort((a, b) => b.length - a.length).join('|')})$`, 'u');
+
+const senzaSegni = (s: unknown): string => String(s ?? '').toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+
+/**
+ * Gli hashtag suggeriti con la città di chi chiede l'analisi: uno con la città
+ * di un altro capoluogo prende quella del Kit; senza città nel Kit si toglie.
+ */
+export function hashtagConCittaDelKit(suggeriti: unknown, cittaDelKit: unknown): string[] {
+  const mia = senzaSegni(cittaDelKit);
+  const out: string[] = [];
+  for (const h of Array.isArray(suggeriti) ? suggeriti : []) {
+    const tag = String(h ?? '').trim();
+    if (!tag) continue;
+    const m = senzaSegni(tag.replace(/^#+/, '')).match(CITTA_NEL_TAG);
+    let nuovo = tag;
+    if (m && m[2] !== mia && !(mia && `${m[1]}${m[2]}`.endsWith(mia))) {
+      if (!mia) continue;
+      nuovo = `#${m[1]}${mia}`;
+    }
+    if (!out.includes(nuovo)) out.push(nuovo);
+  }
+  return out;
 }

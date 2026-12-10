@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { segnapostoCampi } from '@/lib/segnapostoCampi';
+import { resolveProfession } from '@/lib/brand/profession';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, RefreshCw, Upload } from 'lucide-react';
@@ -52,7 +54,11 @@ const ReelPage = () => {
   // Il semaforo dello script mostrato, ricalcolato a ogni correzione.
   const righeDi = useCallback((i: number): RigaSemaforo[] => {
     const s = scripts[i];
-    return s ? righeDelloScript(s, activeBrand, { tema, ultimi, durata }) : [];
+    // Revisione 16: gli altri script del lotto, per le tesi in contrasto.
+    const lotto = scripts
+      .map((x, k) => ({ testo: (x.sezioni || []).map((z) => String(z.testo || '')).join(' '), nome: `lo script ${k + 1}` }))
+      .filter((_, k) => k !== i);
+    return s ? righeDelloScript(s, activeBrand, { tema, ultimi, durata, lotto }) : [];
   }, [scripts, activeBrand, tema, ultimi, durata]);
   const righeAttive = useMemo(() => righeDi(activeIndex), [righeDi, activeIndex]);
 
@@ -133,7 +139,7 @@ const ReelPage = () => {
               value={topic}
               onChange={e => setTopic(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && topic.trim()) { e.preventDefault(); handleGenerate(); } }}
-              placeholder="es. 3 esercizi per il mal di schiena, come prevenire la cervicale..."
+              placeholder={segnapostoCampi(resolveProfession(activeBrand)).reel}
               rows={3}
               style={{
                 width: '100%', backgroundColor: 'var(--bg)', border: '1px solid var(--line)',
@@ -394,6 +400,8 @@ const ReelPage = () => {
                 ? 'Il tema è di un\'altra professione'
                 : domandaTema?.motivo === 'fuori_regole'
                 ? 'Il tema è di medicina estetica'
+                : domandaTema?.motivo === 'tema_medico'
+                ? 'È un tema da medico'
                 : 'Il tema c\'entra col tuo lavoro?'}
             </AlertDialogTitle>
             <AlertDialogDescription>

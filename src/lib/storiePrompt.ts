@@ -587,6 +587,35 @@ export function normalizzaBlocco(grezze: unknown, tipiAmmessi: string[]): Storia
   return out;
 }
 
+/**
+ * Revisione 16 (note v9): «due titoli su sette erano identici a quelli di un
+ * lotto dello stesso giorno. Il semaforo lo dice, il generatore riparte dagli
+ * stessi titoli». I titoli già usati stanno nel prompt, ma nessuno guardava
+ * il risultato. Qui le storie (non i quiz, che hanno due card) col titolo già
+ * uscito: quelle si riscrivono una volta.
+ */
+export function storieConTitoloUsato(storie: Array<{ headline?: string | null; cardType?: string | null }>, titoliUsati: string[]): number[] {
+  const parole = (s: unknown): string[] => String(s ?? '').toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+  const usati = (Array.isArray(titoliUsati) ? titoliUsati : []).map(parole).filter((p) => p.length > 0);
+  const out: number[] = [];
+  (Array.isArray(storie) ? storie : []).forEach((s, i) => {
+    if (!s || String(s.cardType || 'normal') !== 'normal') return;
+    const mie = parole(s.headline);
+    if (mie.length === 0) return;
+    const lunghe = new Set(mie.filter((w) => w.length >= 4));
+    const uguale = usati.some((u) => {
+      if (u.join(' ') === mie.join(' ')) return true;
+      const sue = new Set(u.filter((w) => w.length >= 4));
+      if (Math.min(lunghe.size, sue.size) < 2) return false;
+      let comuni = 0;
+      for (const w of lunghe) if (sue.has(w)) comuni++;
+      return comuni / Math.max(lunghe.size, sue.size) >= 0.75;
+    });
+    if (uguale) out.push(i);
+  });
+  return out;
+}
+
 /** Il lotto intero (tutti i blocchi insieme): al massimo un punto esclamativo nei titoli. */
 export function rifinisciLotto<T extends { headline?: string | null }>(storie: T[]): T[] {
   return limitaEsclamativi(storie, 1);

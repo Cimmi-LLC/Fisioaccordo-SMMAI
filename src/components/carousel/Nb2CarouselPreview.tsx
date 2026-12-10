@@ -257,8 +257,10 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
           <div className="mb-4 space-y-1.5">
             <MinimalProgressBar current={chiuse} total={slides.length || 1} label="Genero le slide" />
             <p className="text-[11px]" style={{ color: 'var(--ink3)' }}>
-              {/* Revisione v7: coi layout le slide arrivano in pochi secondi (era «Circa 20-40 secondi a slide» per tutti). */}
-              {tempoSlide(slides.length || 1, !!genome?.layout).replace(/^c/, 'C')}. Puoi restare qui: si aggiornano da sole, non ricaricare la pagina.
+              {/* Revisione v7: coi layout le slide arrivano in pochi secondi (era «Circa 20-40 secondi a slide» per tutti).
+                  Revisione 16 (note v9): un Kit senza layout scelto usa lo stesso i layout (li disegna il server): la
+                  stima «a slide» vale solo dove le immagini si generano davvero, cioè per il brand pilota. */}
+              {tempoSlide(slides.length || 1, !generate).replace(/^c/, 'C')}. Puoi restare qui: si aggiornano da sole, non ricaricare la pagina.
             </p>
           </div>
         )}

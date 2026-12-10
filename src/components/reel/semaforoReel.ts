@@ -4,7 +4,7 @@
 // e parcheggio perché non sono nei Fatti dello studio: aggiungili»), cautele,
 // già detto negli ultimi script in Archivio.
 
-import { pezziDelloScript, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
+import { contraddizioniCon, pezziDelloScript, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
 import type { ContenutoPrecedente, RigaSemaforo } from '@/lib/brand/semaforo';
 import { chiDelBrand, semaforoDelBrand } from '@/lib/semaforoBrand';
@@ -35,7 +35,15 @@ function ripeteIlParlato(frase: string, sezioni: ReelScript['sezioni']): boolean
 export function righeDelloScript(
   s: ReelScript,
   brand: Partial<BrandProfile> | null,
-  opz: { tema: string; ultimi: ContenutoPrecedente[]; durata?: number },
+  opz: {
+    tema: string; ultimi: ContenutoPrecedente[]; durata?: number;
+    /**
+     * Revisione 16 (note v9): gli altri script dello stesso lotto, col nome da
+     * mostrare («lo script 1»). Due tesi in contrasto nel lotto uscivano tutte
+     * e due verdi quando la riscrittura non riusciva.
+     */
+    lotto?: { testo: string; nome: string }[];
+  },
 ): RigaSemaforo[] {
   const pezzi = pezziDelloScript(s.sezioni || []);
   const righe = semaforoDelBrand(testoDelloScript(s), brand, {
@@ -48,7 +56,21 @@ export function righeDelloScript(
     // 09/12/2026, dopo: anche il femminile a chi ascolta con un target misto.
     forma: vociDurataEForma(s, { durata: s.durata_scelta ?? opz.durata, campoAltrui: s.campo_altrui, persona: brand?.persona_scrittura, target: brand ? (brand.target_pazienti ?? '') : undefined, tema: opz.tema, chi: brand ? chiDelBrand(brand, opz.tema).chi : null }),
   });
+  const parlato = (s.sezioni || []).map((x) => String(x.testo || '')).join(' ');
+  const inContrasto = contraddizioniCon(parlato, opz.lotto || []);
   return righe.map((r) => {
+    if (r.id === 'gia_detto' && inContrasto.length) {
+      const voci = [
+        ...r.voci,
+        ...inContrasto.slice(0, 2).map((c) => ({
+          tipo: 'gia_detto' as const,
+          frase: '',
+          perche: `Questo script ${c}: nello stesso lotto ci sono due tesi in contrasto.`,
+          proposta: 'Tieni una sola versione: riscrivi questa frase oppure togli uno dei due script.',
+        })),
+      ];
+      return { ...r, voci, verde: false };
+    }
     if (r.id !== 'fatti') return r;
     const voci = r.voci.filter((v) => !ripeteIlParlato(v.frase, s.sezioni));
     return { ...r, voci, verde: voci.length === 0 };

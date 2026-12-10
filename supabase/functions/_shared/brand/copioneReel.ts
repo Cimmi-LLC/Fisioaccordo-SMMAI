@@ -22,12 +22,13 @@
 // (pluraleConIo, dal 09/12/2026), specchiati anche loro.
 
 import {
-  FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
+  FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, refusiDelTesto, rimandoConSoggetto, senzaRefusi, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
   promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, toccaFarmaci, type ContenutoPrecedente, type Voce,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
 import type { ChiPubblica, ProfessionEsempi } from './profession.ts';
-import { alPluraleDelloStudio, alTu, correggiForme, femminileATu, parlaDiDonne, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, vociAlVoi } from './parlato.ts';
+import { senzaModiDiDire, specialistaPerTema, specialistiDelKit } from './specialisti.ts';
+import { alPluraleDelloStudio, alTu, civiciInCifre, correggiForme, femminileATu, parlaDiDonne, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, vociAlVoi } from './parlato.ts';
 import { pluraleConIo } from './postCaroselli.ts';
 
 /** Ritmo del parlato in camera, misurato dal reparto social. */
@@ -425,6 +426,9 @@ const NEGA_COSA = [
   String.raw`(?:^|[^\p{L}])non\s+è\s+(?:il\s+|lo\s+|la\s+|l['’]\s*)(?:tuo\s+|tua\s+)?(\p{L}{4,})(?:\s+(?:il\s+problema|la\s+causa|il\s+colpevole))?(?=[\s,.!?:;]|$)`,
   // «dimentica il cuscino», «lascia perdere il cuscino»
   String.raw`(?:^|[^\p{L}])(?:dimentica|lascia\s+perdere|scorda(?:ti)?)\s+(?:il\s+|lo\s+|la\s+|l['’]\s*|i\s+|gli\s+|le\s+)(?:tuo\s+|tua\s+)?(\p{L}{4,})`,
+  // Note revisione v9: «Spesso il motivo non è una cattiva posizione, ma…»
+  // contro «non è colpa del cuscino, ma della posizione che mantieni per ore».
+  String.raw`(?:^|[^\p{L}])(?:il\s+motivo|la\s+causa|il\s+problema|la\s+colpa|il\s+colpevole|l['’]\s*origine)\s+(?:spesso\s+|forse\s+|quasi\s+mai\s+|di\s+solito\s+|vero\s+|vera\s+)?non\s+è\s+(?:un\s+|una\s+|un['’]\s*|il\s+|lo\s+|la\s+|l['’]\s*)(?:tuo\s+|tua\s+)?(?:(?:cattiv|brutt|sbagliat|scorrett|pessim)[aoie]\s+)?(\p{L}{4,})`,
 ].map((r) => new RegExp(r, 'giu'));
 
 // Parole che dopo «non è il / la …» non sono una cosa del discorso.
@@ -775,7 +779,10 @@ export function captionConCautela(caption: string, opz: { conAzione?: boolean } 
  * Farmaci o presidi nel parlato senza il rimando al medico (revisione v5,
  * bloccante): la frase fissa va in fondo alla prima sezione che li nomina.
  */
-export function rimandoMedicoNelloScript<T extends { nome: string; testo: string }>(sezioni: T[]): T[] {
+export function rimandoMedicoNelloScript<T extends { nome: string; testo: string }>(sezioniArrivate: T[]): T[] {
+  // Revisione 16 (note v9): «Se te li ha indicati, continua a seguire le sue
+  // indicazioni» prende il soggetto, e non si aggiunge la frase una seconda volta.
+  const sezioni = sezioniArrivate.map((s) => { const testo = rimandoConSoggetto(s.testo); return testo === s.testo ? s : { ...s, testo }; });
   const tutto = sezioni.map((s) => s.testo).join(' ').trim();
   if (!toccaFarmaci(tutto) || conRimandoMedico(tutto) === tutto) return sezioni;
   const i = sezioni.findIndex((s) => toccaFarmaci(s.testo));
@@ -898,7 +905,8 @@ export function parlatoDelloScript<T extends SezioneDaSistemare>(
       inquadratura: [String(conNumero.inquadratura ?? '').trim(), 'Il numero di telefono si legge a schermo: non dirlo a voce.'].filter(Boolean).join(' '),
     };
   });
-  const caption = telefoniInCifre(sistema(String(script.caption ?? '')), { kit: opz.kit });
+  // Revisione 16 (note v9): nella didascalia il civico torna in cifre («Via Roma venti» → «Via Roma 20»).
+  const caption = civiciInCifre(telefoniInCifre(sistema(String(script.caption ?? '')), { kit: opz.kit }), opz.kit);
   return { sezioni, caption, titolo: sistema(String(script.titolo ?? '')), numero };
 }
 
@@ -978,11 +986,49 @@ const PAROLE_DA_TITOLO = new Set([
  * massimo due. Con `fuoriRegole` (medicina estetica) nessuna voce del Kit che
  * non stia nel tema: niente #fisioterapia su un video sul peeling.
  */
+/**
+ * Le voci del Kit di un centro che possono diventare hashtag per questo tema
+ * (note revisione v9, tassativo 3: «#fisioterapia» sotto la cardiologia, la
+ * dermatologia e l'endocrinologia). Restano «poliambulatorio» e «centro
+ * medico», i servizi dello specialista che parla su questo tema e le voci che
+ * hanno una parola del tema. Le altre etichette del Kit restano fuori.
+ */
+export function kitHashtagDelCentro(voci: unknown[], tema: string, servizi: unknown): string[] {
+  // Chi parla su questo tema, e gli altri specialisti del Kit che il tema
+  // nomina («Integratori e tiroide»: il nutrizionista e l'endocrinologo).
+  const t = senzaModiDiDire(String(tema || ''));
+  const primo = specialistaPerTema(tema, servizi, true);
+  const delTema = specialistiDelKit(servizi, true).filter((s) => s.id === primo?.id || s.temi.test(t));
+  const figure = delTema.map((s) => new RegExp(`(?:^|[^\\p{L}])(?:${s.figura})(?![\\p{L}])`, 'iu'));
+  const paroleTema = new Set(piano(String(tema || '')).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 5 && !PAROLE_VUOTE.has(w)));
+  const out = ['Poliambulatorio', 'Centromedico'];
+  for (const v of Array.isArray(voci) ? voci : []) {
+    const s = String(v ?? '').trim();
+    if (!s || out.includes(s)) continue;
+    const delloSpecialista = delTema.some((sp) => sp.servizio.test(s)) || figure.some((f) => f.test(s));
+    const nelTema = piano(s).split(/[^\p{L}\p{N}]+/u).some((w) => paroleTema.has(w));
+    if (delloSpecialista || nelTema) out.push(s);
+  }
+  return out;
+}
+
 export function hashtagDiNicchia(
   lista: unknown,
   opz: {
     kit: unknown[]; tema?: string; coseDaNonDire?: unknown; sanitario?: boolean; massimo?: number; paroleDelTema?: boolean;
     campoAltrui?: boolean; citta?: string; fuoriRegole?: boolean;
+    /**
+     * Revisione 16 (note v9): la radice dell'hashtag «professione + città»,
+     * scritta a mano per ogni professione (HASHTAG_PROFESSIONE). Senza, resta
+     * la prima voce del Kit, come prima. Vuota: quell'hashtag non si mette.
+     */
+    professione?: string;
+    /**
+     * Revisione 16 (note v9): il testo dello script. Con `paroleDelTema` valgono
+     * come hashtag anche le parole dette nello script (#ipertensione in uno
+     * script sulla pressione alta), non solo quelle della richiesta.
+     */
+    testo?: string;
   },
 ): { hashtag: string[]; tolti: string[] } {
   const massimo = opz.massimo ?? 8;
@@ -992,6 +1038,11 @@ export function hashtagDiNicchia(
   for (const g of grammiTema) {
     if (ZONE_E_SINTOMI.has(g) || ((opz.paroleDelTema || opz.fuoriRegole) && g.length >= 5 && !PAROLE_DA_TITOLO.has(g))) ammessiTema.add(g);
   }
+  // Revisione 16: le parole dello script contano come tema (l'hashtag si
+  // sceglie dall'argomento, come nei copioni e nei caroselli).
+  if (opz.paroleDelTema && opz.testo) {
+    for (const g of grammi([opz.testo])) if (g.length >= 5 && !PAROLE_DA_TITOLO.has(g)) ammessiTema.add(g);
+  }
   // Le voci del Kit: quelle che stanno nel tema contano come tema, le altre
   // sono etichette dello studio (#fisioterapia, #osteopatia).
   const grammiKit = new Set(grammi(opz.kit));
@@ -999,7 +1050,7 @@ export function hashtagDiNicchia(
   const delCampoEstetico = (h: string) => /estetic/u.test(h);
   const etichetta = (h: string) => grammiKit.has(h) && !grammiTema.has(h) && !ZONE_E_SINTOMI.has(h) && !(opz.fuoriRegole && delCampoEstetico(h));
   const citta = piano(String(opz.citta || '')).replace(/[^\p{L}\p{N}]/gu, '');
-  const professione = piano(String((Array.isArray(opz.kit) ? opz.kit[0] : '') ?? '')).replace(/[^\p{L}\p{N}]/gu, '');
+  const professione = piano(String((opz.professione !== undefined ? opz.professione : Array.isArray(opz.kit) ? opz.kit[0] : '') ?? '')).replace(/[^\p{L}\p{N}]/gu, '');
   const diCitta = citta.length >= 3 ? [citta, ...(professione && !opz.fuoriRegole ? [`${professione}${citta}`] : [])] : [];
   const ammessi = new Set<string>([...ammessiTema, ...diCitta, ...(opz.fuoriRegole ? [...grammiKit].filter(delCampoEstetico) : grammiKit)]);
   const vale = (h: string) => !hashtagGenerico(h) && !(opz.campoAltrui && CAMPI_ALTRUI.test(h));
@@ -1031,7 +1082,12 @@ export function hashtagDiNicchia(
       .filter(([a, b]) => !PAROLE_VUOTE.has(a) && !PAROLE_VUOTE.has(b) && a.length >= 3 && b.length >= 3)
       .map(([a, b]) => a + b)
       .filter((h) => ammessiTema.has(h));
-    const riserva = [...delTema, ...sole, ...diCitta, ...coppie, ...(opz.fuoriRegole ? [] : elencoNicchia(opz.kit, tema))].filter(vale);
+    // Revisione 16: quando gli hashtag si scelgono dall'argomento (un centro),
+    // la riserva sono le zone del tema, le voci del Kit di quel tema e la
+    // città: non le parole sciolte della richiesta («#posto», «#funziona»).
+    const riserva = (opz.testo !== undefined && !opz.fuoriRegole
+      ? [...delTema, ...elencoNicchia(opz.kit, tema), ...diCitta]
+      : [...delTema, ...sole, ...diCitta, ...coppie, ...(opz.fuoriRegole ? [] : elencoNicchia(opz.kit, tema))]).filter(vale);
     for (const h of hashtagSicuri(riserva, filtro).tenuti) {
       if (out.length >= minimo) break;
       if (!out.includes(h)) out.push(h);
@@ -1110,7 +1166,7 @@ export function scriptDaTesto<T extends ScriptModificabile>(s: T, nuovo: string)
 
 // I nomi delle righe del semaforo: le voci che cominciano così le mostra il
 // pannello, il riquadro «Da rivedere» tiene solo le altre (frasi insicure, durata).
-const NOMI_RIGHE = [...semaforo('', { sanitario: true }).map((r) => `${r.nome}: `), 'Durata e forma: ', 'Tema fuori dalle regole che conosco: '];
+const NOMI_RIGHE = [...semaforo('', { sanitario: true }).map((r) => `${r.nome}: `), 'Durata e forma: ', 'Tema fuori dalle regole che conosco: ', 'Tema da medico: '];
 
 /** Le voci di «Da rivedere» che il semaforo non mostra già. */
 export function fuoriDalSemaforo(voci: unknown): string[] {
@@ -1128,6 +1184,35 @@ interface ScriptPerArchivio {
   caption_instagram?: string;
   hashtag_suggeriti?: string[];
   da_rivedere?: string[];
+}
+
+// ── Reel su una visita o un esame (revisione 16, note v9) ──
+//
+// «Ogni script ha la casella "Azione", un gesto da fare a casa. Su un esame
+// diagnostico non ha senso e lo strumento ne inventa uno: "Poggia una mano sul
+// petto e respira lentamente contando fino a cinque" in un reel su come
+// funzionano gli ultrasuoni». Per questi temi la casella diventa «Cosa
+// aspettarti» o «Cosa portare», senza esercizio.
+
+const VISITA_O_ESAME = new RegExp([
+  String.raw`(?:^|[^\p{L}])(?:prima\s+)?visit[ae](?![\p{L}])`, String.raw`(?:^|[^\p{L}])esam[ei](?![\p{L}])`, String.raw`(?:^|[^\p{L}])check[\s-]?up(?![\p{L}])`,
+  String.raw`(?:^|[^\p{L}])(?:ecografi|ecocardio|ecodoppler|ecocolordoppler|elettrocardiogramm|radiografi|mammografi|spirometri|gastroscopi|colonscopi|endoscopi|densitometri|elettromiografi)\p{L}*`,
+  String.raw`(?:^|[^\p{L}])(?:ecg|holter|risonanza|tac|moc|pap[\s-]?test|doppler|prelievo|prelievi|screening|biopsi[ae])(?![\p{L}])`,
+  String.raw`(?:^|[^\p{L}])analisi\s+del\s+sangue`, String.raw`(?:^|[^\p{L}])test\s+da\s+sforzo`, String.raw`(?:^|[^\p{L}])mappatura\s+dei\s+nei`, String.raw`(?:^|[^\p{L}])controllo\s+dei\s+nei`,
+].join('|'), 'iu');
+const COSA_PORTARE = /(?:^|[^\p{L}])(?:cosa\s+portare|port(?:o|are|i)|prepar\p{L}*|document\p{L}*|prima\s+di\s+(?:venire|fare|arrivare))(?![\p{L}])/iu;
+
+/** Il tema è una visita o un esame: la casella AZIONE non propone un gesto. */
+export function temaDiVisitaOEsame(tema: unknown): boolean {
+  const t = String(tema ?? '');
+  // «Esami di maturità e mal di testa» non è un esame medico.
+  if (/(?:^|[^\p{L}])esam[ei]\s+(?:di\s+(?:maturit|stato|guida|scuola|terza)|universitar|scolastic)/iu.test(t)) return false;
+  return VISITA_O_ESAME.test(t);
+}
+
+/** Il nome da mostrare al posto di «Azione» su un tema di visita o di esame. */
+export function etichettaDellAzione(tema: unknown): string {
+  return COSA_PORTARE.test(String(tema ?? '')) ? 'Cosa portare' : 'Cosa aspettarti';
 }
 
 /**
@@ -1195,6 +1280,8 @@ export function vociDurataEForma(
   for (const f of frasiInsicure(sezioni.map((x) => String(x?.testo ?? '')).join('\n'))) {
     voci.push({ tipo: 'forma', frase: f, perche: 'Questa frase fa sembrare insicuro chi parla.', proposta: 'Dilla in modo diretto, oppure toglila.' });
   }
+  // Revisione 16 (note v9): refusi e frasi dette due volte.
+  voci.push(...refusiDelTesto(sezioni.map((x) => String(x?.testo ?? '')).join('\n')));
   if (opz.campoAltrui) {
     const w = ctaSulCampoAltrui(pezziDelloScript(sezioni).cta);
     if (w) voci.push({ tipo: 'forma', frase: '', perche: `La CTA invita su «${w}», che è il lavoro di un'altra professione.`, proposta: 'Cambiala con una parola sul tuo lavoro.' });
@@ -1274,3 +1361,6 @@ export function titoliDiversi(lotto: Array<{ titolo?: unknown; gancio?: unknown 
   }
   return out;
 }
+
+// Revisione 16: la correzione dei refusi sicuri, per la funzione dei Reel.
+export { refusiDelTesto, senzaRefusi } from './semaforo.ts';

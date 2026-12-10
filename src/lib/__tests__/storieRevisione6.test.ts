@@ -291,8 +291,13 @@ describe('v6 Storie, 6. recensioni: la card usa il filtro del nucleo', () => {
     }
     // La card della recensione (StoriesApp) chiama proprio queste.
     const app = sorgente('src/components/stories/StoriesApp.jsx');
-    expect(app).toMatch(/const frasi=esitiDellaRecensione\(testo\);/);
-    expect(app).toMatch(/recensioneSenzaEsiti\(testo\)/);
+    // Revisione 16 (note v9): la card non le chiama più da sola, le prende da
+    // `taglioRecensione` di storieSemaforo.ts, che ripassa la proposta dal
+    // controllo prima di mostrarla.
+    expect(app).toMatch(/taglioRecensione\(testoRecensione\(r\?\.text\),genClient,\{esitoLetto:esitoLettoValido\(r\)\}\)/);
+    const controllo = sorgente('src/lib/storieSemaforo.ts');
+    expect(controllo).toMatch(/const frasi = esitiDellaRecensione\(t\);/);
+    expect(controllo).toMatch(/recensioneSenzaEsiti\(t\)/);
     expect(app).toMatch(/righeRecensione\(testoRecensione\(r\?\.text\),genClient,new Date\(\),\{esitoLetto:esitoLettoValido\(r\)\}\)/);
   });
 

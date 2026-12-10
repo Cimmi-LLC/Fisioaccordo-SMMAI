@@ -5,7 +5,7 @@ import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
-import { delLuogo, nelMioLuogo, resolveProfession, soloDalBrand, type ResolvedProfession } from "../_shared/brand/profession.ts";
+import { HASHTAG_PROFESSIONE, delLuogo, nelMioLuogo, resolveProfession, soloDalBrand, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, type ProfiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import {
@@ -17,7 +17,8 @@ import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shar
 import {
   PAROLE_AL_SECONDO, SECONDI_GANCIO_MAX, avvisiDellaRichiesta, avvisoAltraProfessione, azionePerIlPaziente,
   captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
-  ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, gestoDellAzione, hashtagDiNicchia,
+  ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, gestoDellAzione, hashtagDiNicchia, kitHashtagDelCentro,
+  etichettaDellAzione, refusiDelTesto, senzaRefusi, temaDiVisitaOEsame,
   istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
   tempiDaParole, temaChiedeFattiStudio, tipiGancio, vociPersona, type AngoloReel, type PezziScript,
 } from "../_shared/brand/copioneReel.ts";
@@ -250,6 +251,10 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // sempre, parola per parola (revisione della PR #54).
     const fisioDiSempre = chi.professione === "fisioterapista" && chi.indicata !== false;
     const campoMio = fisioDiSempre ? "movimento, postura, abitudini" : (chi.campo || "movimento, postura, abitudini");
+    // Revisione 16 (note v9): su una visita o un esame la casella AZIONE non
+    // propone un gesto da fare a casa. Per il fisioterapista di sempre non cambia.
+    const visitaEsame = !fisioDiSempre && temaDiVisitaOEsame(topic);
+    const nomeAzione = visitaEsame ? etichettaDellAzione(topic) : "";
     const tipi = tipiGancio(E, isPlural);
     const gancio = (angolo && tipi.find((t) => t.id === angolo.tipo_gancio)) || gancioPerVariante(variante, tipi);
     if (!testoKit) testoKit = [prof.label, prof.profile.settore].join("\n");
@@ -304,7 +309,15 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // Costo, parcheggio, orari… chiesti e non nei Fatti li dice la riga Fatti
     // del semaforo sotto lo script; qui solo quello che quella riga non copre.
     if (temaChiedeFattiStudio(topic) && !fattiStudio && datiChiestiNonNelKit(topic, fattiStudio).length === 0) avvisi.push(AVVISO_FATTI);
-    const nicchia = elencoNicchia(kitHashtag, topic).slice(0, 15);
+    // Revisione 16 (note v9, tassativo 3): gli hashtag si scelgono
+    // dall'argomento. Per un centro le voci del Kit buone come hashtag sono
+    // solo quelle dello specialista del tema (mai #fisioterapia sotto la
+    // cardiologia), e quello con la professione ha la radice scritta a mano
+    // (#poliambulatoriomodena, non #poliambulatoriocentromedicomodena).
+    const centro = prof.id === "poliambulatorio";
+    const kitTag = centro ? kitHashtagDelCentro(kitHashtag.slice(2), topic, serviziKit) : kitHashtag;
+    const radiceProfessione = prof.source !== "default" ? HASHTAG_PROFESSIONE[prof.id] : undefined;
+    const nicchia = elencoNicchia(kitTag, topic).slice(0, 15);
     const oggi = new Date();
 
     const regoleComuni = [
@@ -342,7 +355,7 @@ Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con ${E.perche}, nessun altro usa questa spiegazione);
 - "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre errori»): il reel ne spiega una sola;
 - "errore": solo per «negativo», l'errore concreto in parole semplici (es. «${E.erroreConcreto}»), che il reel dirà subito; altrimenti "";
-- "azione": ${movimento ? "UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento)" : `UNA cosa concreta e sicura da provare da soli (${E.azioneSicura}), DIVERSA per ogni angolo (mai due volte la stessa)`};
+- "azione": ${visitaEsame ? "UNA cosa da sapere prima di venire, DIVERSA per ogni angolo (come si svolge, cosa portare, cosa chiedere in segreteria): mai un esercizio, un gesto col corpo, una respirazione o un autotest" : movimento ? "UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento)" : `UNA cosa concreta e sicura da provare da soli (${E.azioneSicura}), DIVERSA per ogni angolo (mai due volte la stessa)`};
 - "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (${movimento ? "non tutte la stessa zona del corpo" : "non tutte la stessa parola"}).
 Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa non c'entra (${E.nonCause}), nessun altro la mette fra le cause, e viceversa.
 
@@ -395,7 +408,7 @@ STRUTTURA (5 sezioni, in quest'ordine):
 1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito. Se il gancio promette un numero di cose («due abitudini», «tre errori»), lo script le dice tutte, una per una; meglio un gancio su una cosa sola.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}), con un'immagine che resta in testa ed è corretta (es. «${E.immagine}»). È il meccanismo che convince.
-4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}
+${visitaEsame ? `4. AZIONE (in questo script la casella si chiama «${nomeAzione}»): il tema è una visita o un esame, quindi NIENTE esercizi, gesti col corpo, respirazioni o autotest da fare a casa. Di' in una o due frasi come si svolge e cosa portare (i referti e gli esami già fatti, l'elenco dei farmaci che prendi), usando solo i Fatti del Kit e quello che vale per ogni visita. Durata, costi, digiuno, farmaci da sospendere e ogni altra preparazione si dicono solo se sono nei Fatti del Kit: altrimenti di' di chiederli in segreteria quando si prenota. Niente frase di cautela.` : `4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}`}
 5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} ${E.parolaCta} nei commenti e ti ${isPlural ? "diciamo" : "dico"} cosa guardare»). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), ${fisioDiSempre ? "mai DIETA, FARMACI o simili" : "mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro)"}, e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
@@ -403,6 +416,8 @@ TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il
 INQUADRATURA: per ogni sezione cosa si vede (${E.inquadratura}). Senza secondi: i tempi li calcola l'app dalle parole.
 
 HASHTAG: 5-8, come nei post: sul TEMA del video (${movimento ? "zona, sintomo, gesto di cui parla" : "l'argomento, il problema o l'abitudine di cui parla"})${citta ? ` e sulla città ${delLuogo(prof.profile)} (${citta})` : ""}. Puoi partire da questo elenco: ${nicchia.join(", ") || (prof.source !== "default" ? prof.label : "le parole del tema")}. Al massimo due sulla professione o sui servizi ${delLuogo(prof.profile)}, e solo se c'entrano col tema${fuoriRegole && !esteticaSua ? "; su questo tema NESSUN hashtag della professione (niente #fisioterapia, #osteopatia, #medicinadellosport)" : ""}. Mai parole prese dal titolo, mai generici come «salute», «benessere», «trattamento», «dolori», «terapia» o «manuale».
+
+RILETTURA: prima di rispondere rileggi ogni frase come un correttore. Nessuna parola storpiata, niente «del eco» al posto di «dell'eco» o «visita dermatologa» al posto di «visita dermatologica», nessuna parola o verbo ripetuto nella stessa frase («non sfrutta… ma sfrutta»), nessuna frase detta due volte.
 ${brandContext}
 
 ${regoleComuni}
@@ -525,7 +540,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
         titolo: String(p?.titolo_reel || ""),
       }, { plurale: isPlural, kit: testoKit });
       if (detto.numero) numeroSpostato = detto.numero;
-      let sezioni = detto.sezioni;
+      // Revisione 16 (note v9): i refusi sicuri si correggono prima di mostrare
+      // lo script («del eco» → «dell'eco», «visita dermatologa» → «visita dermatologica»).
+      let sezioni = detto.sezioni.map((x) => ({ ...x, testo: senzaRefusi(x.testo), testo_a_schermo: senzaRefusi(x.testo_a_schermo) }));
       if (sanitario) sezioni = rimandoMedicoNelloScript(cautelaSoloSeServe(sezioni));
       const conAzione = sezioni.some((x) => eSezione(x.nome, "AZIONE") && azionePerIlPaziente(x.testo));
       if (!isPlural) {
@@ -533,7 +550,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
           ? { ...x, testo: alSingolare(x.testo), testo_a_schermo: alSingolare(x.testo_a_schermo) }
           : x);
       }
-      let caption = detto.caption;
+      let caption = senzaRefusi(detto.caption);
       if (!isPlural) {
         const paragrafi = caption.split(/\n\s*\n/);
         paragrafi[paragrafi.length - 1] = alSingolare(paragrafi[paragrafi.length - 1]);
@@ -553,7 +570,10 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     // `completo` aggiunge i dati chiesti che i Fatti dello studio non hanno
     // (costo, parcheggio): vanno detti a chi registra, non fatti correggere al
     // modello, che li inventerebbe.
-    const semaforoDi = (p: any, completo = false) => {
+    // Revisione 16: `daRiscrivere` lascia fuori la riga «Tema da medico», che
+    // nessuna riscrittura può togliere (se no ogni script di un centro su un
+    // tema da medico faceva due giri di correzione a vuoto).
+    const semaforoDi = (p: any, completo = false, daRiscrivere = false) => {
       const pezzi = pezziDelloScript(sezioniDi(p));
       return avvisiSemaforo(testoScript(p), {
         sanitario,
@@ -569,14 +589,14 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
         // Revisione 15: i messaggi parlano del luogo e della disciplina di chi pubblica.
         chi,
         ...(completo ? { fattiStudio } : {}),
-      });
+      }, daRiscrivere ? ["tema_medico"] : []);
     };
     const ctaAltrui = (p: any) => (altraProfessione ? ctaSulCampoAltrui(pezziDelloScript(sezioniDi(p)).cta) : "");
     // Revisione v7: le tesi degli altri script del lotto, per non smentirle.
     const tesiAltri = altri.map((a) => ({ testo: [a.gancio, a.tesi].filter(Boolean).join(" ") }));
     const secondiDi = (p: any) => tempiDaParole(sezioniDi(p).map((x: any) => String(x?.testo || ""))).secondi;
     const problemi = (p: any) => {
-      const fuori = semaforoDi(p);
+      const fuori = semaforoDi(p, false, true);
       for (const f of frasiInsicure(parlato(p))) fuori.push(`frase che fa sembrare insicuro chi parla: «${f}»`);
       const parole = contaParole(parlato(p));
       const secondi = secondiDi(p);
@@ -590,13 +610,16 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       const g = sezioniDi(p)[0];
       const paroleGancio = contaParole(g?.testo);
       if (paroleGancio > Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO) + 2) correggi.push(`il GANCIO ha ${paroleGancio} parole: deve starne al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)}`);
-      if (!sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && contaParole(x?.testo) >= 8)) correggi.push("manca la sezione AZIONE: una cosa concreta che la persona può provare da sola");
+      if (!sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && contaParole(x?.testo) >= 8)) correggi.push(visitaEsame ? "manca la sezione AZIONE: come si svolge la visita o l'esame e cosa portare" : "manca la sezione AZIONE: una cosa concreta che la persona può provare da sola");
+      if (visitaEsame && sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && azionePerIlPaziente(String(x?.testo || "")))) correggi.push("la sezione AZIONE propone un gesto o un esercizio, ma il tema è una visita o un esame: di' come si svolge e cosa portare, senza niente da fare col corpo");
       // Prova delle 10 generazioni: «Due abitudini serali…» con una sola abitudine.
       const promesso = numeroNonMantenuto(sezioniDi(p));
       if (promesso) correggi.push(`il gancio promette «${promesso}» ma lo script ne spiega una sola: dille tutte, una per una, oppure riscrivi il gancio su una cosa sola`);
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
       for (const d of doppioneDi(pezziDelloScript(sezioniDi(p)), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      // Revisione 16 (note v9): frasi dette due volte e lo stesso verbo ripetuto.
+      for (const r of refusiDelTesto(parlato(p)).filter((v) => !v.sostituzione).slice(0, 3)) correggi.push(`${r.perche.replace(/\.$/, "")}${r.frase ? ` nella frase «${r.frase}»` : ""}: ${r.proposta}`);
       for (const c of contraddizioniCon(parlato(p), tesiAltri)) correggi.push(`lo script ${c}: non smentire gli altri script del lotto, scegli un'altra causa o un altro errore`);
       // Revisione v7: quello che la pulizia non ha potuto sistemare da sola.
       const voi = vociAlVoi(parlato(p));
@@ -691,14 +714,21 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
     // («Durata e forma»), non più un riquadro a parte.
     parsed.durata_scelta = durata;
     parsed.campo_altrui = altraProfessione;
+    // Revisione 16: su una visita o un esame la casella si chiama «Cosa aspettarti» o «Cosa portare».
+    if (visitaEsame && Array.isArray(parsed.sezioni)) {
+      parsed.sezioni = parsed.sezioni.map((x: any) => (eSezione(x?.nome, "AZIONE") ? { ...x, etichetta: nomeAzione } : x));
+    }
     parsed.hashtag_suggeriti = hashtagDiNicchia(parsed.hashtag_suggeriti, {
-      kit: kitHashtag,
+      kit: kitTag,
       tema: topic,
       coseDaNonDire,
       sanitario,
       // Tema fuori mestiere confermato da chi scrive: le sue parole valgono
       // (prima valevano in ogni lotto, perché il lotto manda sempre la conferma).
-      paroleDelTema: domanda?.motivo === "fuori_mestiere",
+      // Revisione 16: per un centro valgono sempre, insieme alle parole dello script.
+      paroleDelTema: domanda?.motivo === "fuori_mestiere" || centro,
+      ...(centro ? { testo: (Array.isArray(parsed.sezioni) ? parsed.sezioni : []).map((x: { testo?: unknown }) => String(x?.testo ?? "")).join("\n") } : {}),
+      ...(radiceProfessione !== undefined ? { professione: radiceProfessione } : {}),
       // Tema di un'altra professione: niente #dieta o #farmaci.
       campoAltrui: altraProfessione,
       // Revisione v7: come nei post, tema e città; su un tema di medicina

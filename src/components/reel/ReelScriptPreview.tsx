@@ -1,5 +1,5 @@
 import React from 'react';
-import { SemaforoPannello } from '@/components/semaforo/Semaforo';
+import { SemaforoPannello, TestataSemaforo } from '@/components/semaforo/Semaforo';
 import { Card, CardContent } from '@/components/ui/card';
 import { Copy, RefreshCw, Loader2, Hash, Clock, Film } from 'lucide-react';
 import type { RigaSemaforo } from '@/lib/brand/semaforo';
@@ -58,6 +58,8 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Revisione 16 (note v9): «Tema da medico: fallo leggere al medico…» in testa allo script. */}
+      {semaforo && <TestataSemaforo righe={semaforo.righe} />}
       {/* Header: titolo + durata */}
       <Card className="panel-card">
         <CardContent style={{ padding: '20px 24px' }}>
@@ -100,7 +102,7 @@ const ReelScriptPreview: React.FC<ReelScriptPreviewProps> = ({
                   className="text-[10px] font-bold uppercase px-2 py-1 rounded-md"
                   style={{ backgroundColor: color + '18', color, letterSpacing: '0.5px' }}
                 >
-                  {sezione.nome}
+                  {sezione.etichetta || sezione.nome}
                 </span>
                 <span className="text-[10px]" style={{ color: 'var(--ink3)' }}>{sezione.timing}</span>
               </div>

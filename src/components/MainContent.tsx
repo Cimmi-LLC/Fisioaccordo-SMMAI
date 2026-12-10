@@ -7,13 +7,14 @@ import { useGlobalLoading } from "@/contexts/GlobalLoadingContext";
 import { useToast } from "@/hooks/use-toast";
 import IdeaGenerator from "./IdeaGenerator";
 import ContentForm from "./ContentForm";
+import { segnapostoCampi } from '@/lib/segnapostoCampi';
 import Nb2CarouselPreview from "./carousel/Nb2CarouselPreview";
 import ProducedCarouselsList from "./carousel/ProducedCarouselsList";
 import CarouselCopyView from "./carousel/CarouselCopyView";
 import DaRivedere from "./DaRivedere";
 import { avvisiFuoriSemaforo, caroselloDaRisposta, copiaConParti, kitPerPertinenza, partiDellaCopia, riportaModifica } from "@/lib/carouselText";
 import { conMinacce } from "@/lib/brand/postCaroselli";
-import { SemaforoPannello } from "./semaforo/Semaforo";
+import { SemaforoPannello, TestataSemaforo } from "./semaforo/Semaforo";
 import { brandSanitario, chiDelBrand, semaforoDelBrand } from "@/lib/semaforoBrand";
 import { richiestaRiscritta, temaDaConfermare, type ContenutoPrecedente, type TemaDaConfermare } from "@/lib/brand/semaforo";
 import { costoStimato, fraseCostoPost, immaginiAPagamento } from "@/lib/costiImmagini";
@@ -358,6 +359,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
           {/* Revisione v5: l'argomento resta a vista mentre il post si scrive
               (prima il modulo spariva sotto il caricamento, anche dai Trend). */}
           <ContentForm
+            segnapostoTema={segnapostoCampi(brandProfession).post}
             formData={formData}
             onInputChange={handleInputChange}
             isGenerating={loadingState.isLoading}
@@ -411,6 +413,8 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
               {avvisoRichiesta}
             </p>
           )}
+          {/* Revisione 16 (note v9): «Tema da medico: fallo leggere al medico…» in testa, per Post e Caroselli. */}
+          {attivo && <TestataSemaforo righe={righeTesto()} className="mb-4" />}
           {/* Le note del server che il semaforo non ricalcola già. */}
           <DaRivedere voci={avvisiFuoriSemaforo(attivo?.da_rivedere)} corrette={attivo?.correzioni} className="mb-4" />
           {attivo && (nb2.slides.length > 0 || nb2.producing) && (
@@ -509,12 +513,12 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
       <AlertDialog open={!!daConfermare} onOpenChange={(o) => { if (!o) setDaConfermare(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{daConfermare?.motivo === 'altra_professione' ? "Tema di un'altra professione" : 'Tema lontano dal tuo lavoro'}</AlertDialogTitle>
+            <AlertDialogTitle>{daConfermare?.motivo === 'altra_professione' ? "Tema di un'altra professione" : daConfermare?.motivo === 'tema_medico' ? 'È un tema da medico' : 'Tema lontano dal tuo lavoro'}</AlertDialogTitle>
             <AlertDialogDescription>{daConfermare?.messaggio}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cambio argomento</AlertDialogCancel>
-            <AlertDialogAction onClick={generaConfermato}>Genera lo stesso</AlertDialogAction>
+            <AlertDialogAction onClick={generaConfermato}>{daConfermare?.motivo === 'tema_medico' ? 'Sì, generalo' : 'Genera lo stesso'}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -12,7 +12,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
-import { regolaSemaforo, semaforo, quantiGialli, type OpzioniSemaforo } from "../_shared/brand/semaforo.ts";
+import { regolaSemaforo, semaforo, gialliDaCorreggere, type OpzioniSemaforo } from "../_shared/brand/semaforo.ts";
 import { chiPubblica, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 
 const corsHeaders = {
@@ -71,7 +71,7 @@ serve(async (req) => {
     const chi = prof ? chiPubblica(prof) : null;
     const unLuogo = prof?.profile.luogo === "centro" ? "un centro" : prof?.profile.luogo === "palestra" ? "una palestra" : "uno studio";
     const opz: OpzioniSemaforo = { sanitario, coseDaNonDire, ...(chi ? { chi } : {}) };
-    const prima = quantiGialli(semaforo(frase, opz));
+    const prima = gialliDaCorreggere(semaforo(frase, opz));
 
     const prompt = `Riscrivi questa frase di un contenuto social di ${unLuogo}${sanitario ? (unLuogo === "una palestra" ? "" : " sanitario") : ""}.
 
@@ -118,7 +118,7 @@ Rispondi SOLO con JSON: {"frase": "..."}`;
         clearTimeout(timer);
       }
       if (!testo) continue;
-      const gialli = quantiGialli(semaforo(testo, opz));
+      const gialli = gialliDaCorreggere(semaforo(testo, opz));
       if (gialli < gialliMigliore) { migliore = testo; gialliMigliore = gialli; }
       if (gialli === 0) break;
     }

@@ -13,6 +13,7 @@ import {
   type ProfessionSignals,
 } from '@/lib/brand/profession';
 import { useUserProfessions, cleanProfessionLabel } from '@/hooks/useUserProfessions';
+import { propostaCentro } from '@/lib/piuProfessioni';
 
 const AUTO = '__auto__';
 const NEW = 'altro';
@@ -84,6 +85,10 @@ const ProfessionSelect: React.FC<Props> = ({ value, custom, signals, onChange, l
       setAdding(false);
     }
   };
+
+  // Revisione 16 (note v9): con «Automatica», se nei servizi ci sono specialità
+  // mediche si propone «Poliambulatorio / centro medico» e si chiede conferma.
+  const proposta = useMemo(() => (selected === AUTO && detected?.id !== 'poliambulatorio' ? propostaCentro([signals]) : null), [selected, detected, signals]);
 
   const builtIn = PROFESSIONS.filter((p) => p.id !== 'altro');
   const idEtichetta = useId();
@@ -168,6 +173,19 @@ const ProfessionSelect: React.FC<Props> = ({ value, custom, signals, onChange, l
           </div>
         )}
       </div>
+      {proposta && (
+        <div role="note" data-testid="proposta-centro" className="mt-2 rounded-lg p-2.5 text-[11px]" style={{ backgroundColor: 'var(--viola-dim)', color: 'var(--ink2)' }}>
+          Nei servizi ci sono specialità mediche ({proposta.specialita.slice(0, 4).join(', ')}{proposta.specialita.length > 4 ? '…' : ''}): la professione giusta sembra «{getProfession('poliambulatorio').label}». Se non è così, scegli la tua dall'elenco. La scelgo?
+          <button
+            type="button"
+            onClick={() => onChange('poliambulatorio', '')}
+            className="ml-2 font-bold"
+            style={{ color: 'var(--viola)', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+          >
+            Sì, scegli {getProfession('poliambulatorio').label}
+          </button>
+        </div>
+      )}
       <p className="text-[11px] mt-1.5" style={{ color: justAdded ? '#047857' : 'var(--ink3)' }}>
         {justAdded ? (
           <span className="inline-flex items-center gap-1">

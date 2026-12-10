@@ -2373,6 +2373,29 @@ export function professionPromptBlock(resolved: ResolvedProfession): string {
   return lines.join('\n');
 }
 
+/**
+ * La radice dell'hashtag «professione + città» (#fisioterapistamodena,
+ * #poliambulatoriomodena), scritta a mano per ogni voce dell'elenco delle
+ * professioni. Note revisione v9: dall'etichetta dell'elenco usciva
+ * «#poliambulatoriocentromedicomodena». Vuota: quell'hashtag non si mette.
+ */
+export const HASHTAG_PROFESSIONE: Record<ProfessionId, string> = {
+  fisioterapista: 'fisioterapista',
+  osteopata: 'osteopata',
+  poliambulatorio: 'poliambulatorio',
+  nutrizionista: 'nutrizionista',
+  personal_trainer: 'personaltrainer',
+  psicologo: 'psicologo',
+  dentista: 'dentista',
+  chiropratico: 'chiropratico',
+  logopedista: 'logopedista',
+  podologo: 'podologo',
+  ostetrica: 'ostetrica',
+  medico_estetico: 'medicinaestetica',
+  medico: 'studiomedico',
+  altro: '',
+};
+
 /** Esempi di keywords_stock coerenti con la professione, per il prompt del carosello. */
 export function professionKeywordExamples(resolved: ResolvedProfession): string {
   return resolved.profile.keywordExamples.map((e) => '- ' + e).join('\n');

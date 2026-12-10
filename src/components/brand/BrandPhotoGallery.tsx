@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Upload, X, Loader2, Tag as TagIcon, Palette } from 'lucide-react';
 import { useBrandPhotos, type BrandPhoto } from '@/hooks/useBrandPhotos';
-import { haTestoSopra, tagVisibili } from '@/lib/brand/fotoBrand';
+import { TAG_PICCOLA, haTestoSopra, tagVisibili } from '@/lib/brand/fotoBrand';
 import { avvisoFotoPiccola, fotoPiccola, misuraFile, LATO_CORTO_MINIMO } from '@/lib/fotoMisura';
 import { useAzioneConAnnulla } from '@/hooks/useAzioneConAnnulla';
 import { useToast } from '@/hooks/use-toast';
@@ -30,7 +30,7 @@ interface Props {
  * clic. Didascalia e parole chiave aiutano a scegliere la foto giusta.
  */
 const BrandPhotoGallery: React.FC<Props> = ({ brandId, immaginiStile = [], onImmaginiStile }) => {
-  const { photos, loading, busy, addFromFile, remove, updateMeta, setFuoco } = useBrandPhotos(brandId);
+  const { photos, loading, busy, addFromFile, remove, updateMeta, setFuoco, segnaMisura } = useBrandPhotos(brandId);
   // Foto di cui si sceglie il punto focale (ritaglio sul volto nelle storie, revisione v4).
   const [fuocoDi, setFuocoDi] = useState<BrandPhoto | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -64,13 +64,15 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId, immaginiStile = [], onImm
         continue;
       }
       const m = await misuraFile(f);
-      if (m && fotoPiccola(m.larghezza, m.altezza)) piccole.push(`${f.name} (${m.larghezza}×${m.altezza} px)`);
-      await addFromFile(f);
+      const piccola = !!m && fotoPiccola(m.larghezza, m.altezza);
+      if (m && piccola) piccole.push(`${f.name} (${m.larghezza}×${m.altezza} px)`);
+      // Revisione 16 (note v9): la foto piccola si segna, e non entra nei contenuti.
+      await addFromFile(f, undefined, piccola ? [TAG_PICCOLA] : undefined);
     }
     if (piccole.length) {
       toast({
         title: piccole.length === 1 ? 'Una foto è piccola' : `${piccole.length} foto sono piccole`,
-        description: `${piccole.join(', ')}: sulle slide escono sgranate. Meglio foto di almeno ${LATO_CORTO_MINIMO} pixel sul lato corto.`,
+        description: `${piccole.join(', ')}: sulle slide escono sgranate, quindi non le uso nei contenuti finché non le sostituisci. Meglio foto di almeno ${LATO_CORTO_MINIMO} pixel sul lato corto.`,
       });
     }
   };
@@ -210,7 +212,7 @@ const BrandPhotoGallery: React.FC<Props> = ({ brandId, immaginiStile = [], onImm
               >
                 <div className="relative" style={{ aspectRatio: '1 / 1' }}>
                   <img src={photo.url} alt={photo.caption || 'Foto del brand'} className="w-full h-full object-cover"
-                    onLoad={e => { const im = e.currentTarget; setMisure(prev => ({ ...prev, [photo.id]: { w: im.naturalWidth, h: im.naturalHeight } })); }} />
+                    onLoad={e => { const im = e.currentTarget; const w = im.naturalWidth, h = im.naturalHeight; setMisure(prev => ({ ...prev, [photo.id]: { w, h } })); if (w > 0 && h > 0) void segnaMisura(photo, fotoPiccola(w, h)); }} />
                   <button
                     type="button"
                     onClick={() => elimina(photo)}

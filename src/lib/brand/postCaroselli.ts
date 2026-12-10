@@ -10,9 +10,10 @@
 // supabase/functions/_shared/brand/postCaroselli.ts (vedi mirrorSync.test).
 
 import { claimSanitari } from './metodoCopy.ts';
+import { distrettiIn } from './fotoStorie.ts';
 import {
   alSingolare, applicaVoce, calendarioPerPrompt, farmaciSenzaMedico, formuleDaVenditore, giorniSbagliati, promozioniSanitarie, toccaFarmaci,
-  FRASE_MEDICO_FARMACI, type ContenutoPrecedente, type RigaSemaforo, type Voce,
+  FRASE_MEDICO_CON_SOGGETTO, FRASE_MEDICO_FARMACI, haRimandoMedico, type ContenutoPrecedente, type RigaSemaforo, type Voce,
 } from './semaforo.ts';
 
 function senzaAccenti(s: string): string {
@@ -870,12 +871,16 @@ ${confronto}
 /** La caption con la frase fissa sul medico, se il contenuto tocca farmaci o presidi e non ce l'ha già. */
 export function captionConFraseMedico(caption: string, testoIntero: string): string {
   const c = String(caption || '').trim();
-  if (!toccaFarmaci(testoIntero) || senzaAccenti(c).includes(senzaAccenti(FRASE_MEDICO_FARMACI))) return c;
-  if (!c) return FRASE_MEDICO_FARMACI;
+  // Revisione 16 (note v9): se la didascalia dice già di seguire il medico,
+  // con qualunque formula, la frase non si aggiunge una seconda volta.
+  if (!toccaFarmaci(testoIntero) || senzaAccenti(c).includes(senzaAccenti(FRASE_MEDICO_FARMACI)) || haRimandoMedico(c)) return c;
+  // Dove il farmaco non è nominato «te l'ha indicato» resta senza soggetto.
+  const frase = toccaFarmaci(c) ? FRASE_MEDICO_FARMACI : FRASE_MEDICO_CON_SOGGETTO;
+  if (!c) return frase;
   // Prima della chiusura (l'ultimo paragrafo è la CTA).
   const paragrafi = c.split(/\n{2,}/);
-  if (paragrafi.length > 1) return [...paragrafi.slice(0, -1), FRASE_MEDICO_FARMACI, paragrafi[paragrafi.length - 1]].join('\n\n');
-  return `${c}\n\n${FRASE_MEDICO_FARMACI}`;
+  if (paragrafi.length > 1) return [...paragrafi.slice(0, -1), frase, paragrafi[paragrafi.length - 1]].join('\n\n');
+  return `${c}\n\n${frase}`;
 }
 
 /**
@@ -889,13 +894,19 @@ export function ultimaSlideConFraseMedico<T extends CopiaConCta>(c: T, testoInte
   const slides = Array.isArray(c.slides) ? c.slides : [];
   if (slides.length < 2 || !toccaFarmaci(testoIntero)) return c;
   const ultima = slides[slides.length - 1];
-  const gia = ['titolo', 'testo', 'testo_cta', 'sottotitolo'].map((k) => (typeof ultima[k] === 'string' ? ultima[k] as string : '')).join('\n');
+  const testoDi = (s: Record<string, unknown>): string => ['titolo', 'testo', 'testo_cta', 'sottotitolo'].map((k) => (typeof s[k] === 'string' ? s[k] as string : '')).join('\n');
+  const gia = testoDi(ultima);
   if (senzaAccenti(gia).includes(senzaAccenti(FRASE_MEDICO_FARMACI))) return c;
+  // Revisione 16 (note v9: la frase in slide 4 e di nuovo in slide 5): se una
+  // slide dice già di seguire il medico, non si aggiunge una seconda volta.
+  if (slides.some((s) => haRimandoMedico(testoDi(s as Record<string, unknown>)))) return c;
+  // Nella chiusura il farmaco di solito non è nominato: la frase prende il soggetto.
+  const frase = toccaFarmaci(gia) ? FRASE_MEDICO_FARMACI : FRASE_MEDICO_CON_SOGGETTO;
   const campo = typeof ultima.testo_cta === 'string' && ultima.testo_cta.trim()
     ? 'testo_cta'
     : typeof ultima.testo === 'string' && ultima.testo.trim() ? 'testo' : 'testo_cta';
   const prima = typeof ultima[campo] === 'string' ? (ultima[campo] as string).trim() : '';
-  const nuova = { ...ultima, [campo]: prima ? `${prima}\n${FRASE_MEDICO_FARMACI}` : FRASE_MEDICO_FARMACI };
+  const nuova = { ...ultima, [campo]: prima ? `${prima}\n${frase}` : frase };
   return { ...c, slides: [...slides.slice(0, -1), nuova] };
 }
 
@@ -1114,6 +1125,47 @@ export function correzioniPersona(prima: CopiaConTesti, dopo: CopiaConTesti): st
   return cambiamentiFra(prima, dopo).filter((x) => x.da && x.a).map((x) => `Ho corretto «${x.da}» in «${x.a}»: scrivi come «io», al singolare.`);
 }
 
+// Revisione 16 (note v9): «#dolorecervicale sotto un post sul mal di schiena».
+// Le zone del corpo come stanno scritte in un hashtag, tutto attaccato.
+const ZONA_NEL_TAG: Array<[string, RegExp]> = [
+  ['collo', /cervical|torcicollo/],
+  ['schiena', /schiena|lombar|lombalg|sciatic|dorsalg/],
+  ['spalla', /spall[ae]|cuffiadeirotatori/],
+  ['ginocchio', /ginocch|menisc|rotul/],
+  ['piede', /cavigli|fasciteplantare|tallon/],
+  ['braccio', /gomit|epicondil|tunnelcarpale/],
+  ['testa', /malditesta|cefale|emicrani/],
+];
+
+/**
+ * Via gli hashtag che nominano una zona del corpo di cui il post non parla.
+ * Si toglie solo se il post nomina almeno una zona e nessuna di quelle
+ * dell'hashtag; un post che non nomina zone non perde niente.
+ */
+export function hashtagDellaZonaGiusta(lista: unknown, testoDelPost: unknown): { tenuti: string[]; tolti: string[] } {
+  const zone = distrettiIn(String(testoDelPost ?? '').replace(/#[\p{L}\p{N}_]+/gu, ' '));
+  const tenuti: string[] = [];
+  const tolti: string[] = [];
+  for (const v of Array.isArray(lista) ? lista : []) {
+    const h = String(v ?? '').trim();
+    if (!h) continue;
+    const c = senzaAccenti(h.replace(/^#+/, ''));
+    const sue = ZONA_NEL_TAG.filter(([, re]) => re.test(c)).map(([nome]) => nome);
+    const fuori = zone.size > 0 && sue.length > 0 && !sue.some((z) => zone.has(z));
+    (fuori ? tolti : tenuti).push(h);
+  }
+  return { tenuti, tolti };
+}
+
+/** L'avviso sugli hashtag di un'altra zona del corpo. Vuoto se non ne è stato tolto nessuno. */
+export function avvisoHashtagFuoriTema(tolti: unknown): string {
+  const lista = [...new Set((Array.isArray(tolti) ? tolti : []).map((h) => String(h ?? '').trim().replace(/^#+/, '')).filter(Boolean).map((h) => '#' + h))];
+  if (lista.length === 0) return '';
+  return lista.length === 1
+    ? `Hashtag tolto: ${lista[0]} (nomina una zona del corpo di cui il post non parla).`
+    : `Hashtag tolti: ${lista.join(', ')} (nominano zone del corpo di cui il post non parla).`;
+}
+
 /** L'avviso sugli hashtag tolti, al singolare o al plurale. Vuoto se non ne è stato tolto nessuno. */
 export function avvisoHashtagTolti(tolti: unknown): string {
   const lista = [...new Set((Array.isArray(tolti) ? tolti : []).map((h) => String(h ?? '').trim().replace(/^#+/, '')).filter(Boolean).map((h) => '#' + h))];
@@ -1185,13 +1237,13 @@ export function rifinisci<T extends CopiaDaRifinire>(c: T, o: OpzioniRifinitura)
   // Farmaci e presidi: la frase fissa del medico nella caption.
   if (o.sanitario && typeof copia.caption_instagram === 'string') {
     const caption = captionConFraseMedico(copia.caption_instagram, `${o.tema}\n${testoDelCopy(copia)}`);
-    if (caption !== copia.caption_instagram.trim()) di(`Il post parla di farmaci o presidi: ho aggiunto nella didascalia «${FRASE_MEDICO_FARMACI}»`);
+    if (caption !== copia.caption_instagram.trim()) di(`Il post parla di farmaci o presidi: ho aggiunto nella didascalia «${caption.includes(FRASE_MEDICO_CON_SOGGETTO) ? FRASE_MEDICO_CON_SOGGETTO : FRASE_MEDICO_FARMACI}»`);
     copia = { ...copia, caption_instagram: caption };
   }
   // Revisione v7: la stessa frase anche nell'ultima slide.
   if (o.sanitario) {
     const conFrase = ultimaSlideConFraseMedico(copia, `${o.tema}\n${testoDelCopy(copia)}`);
-    if (conFrase !== copia) di(`Il post parla di farmaci o presidi: ho aggiunto nell'ultima slide «${FRASE_MEDICO_FARMACI}»`);
+    if (conFrase !== copia) di(`Il post parla di farmaci o presidi: ho aggiunto nell'ultima slide «${testoDelCopy(conFrase).includes(FRASE_MEDICO_CON_SOGGETTO) ? FRASE_MEDICO_CON_SOGGETTO : FRASE_MEDICO_FARMACI}»`);
     copia = conFrase;
   }
 

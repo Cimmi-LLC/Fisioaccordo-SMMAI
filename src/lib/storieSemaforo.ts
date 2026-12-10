@@ -20,8 +20,8 @@ import {
 import { giudicaFoto } from './brand/fotoStorie';
 import { etichettaTipo, titoloConPromessa } from './storie';
 import {
-  avvisiDoppioni, chiDelleStorie, conCautelaStoria, diagnosiNelQuiz, eSanitario, frasiCheScelgono, fuoriNicchia, opzioniDelQuiz, senzaCommenti,
-  serviziDelCliente, testoDelKit, tipoCheCombacia, titoloSenzaEtichetta, type ClienteStorie,
+  avvisiDoppioni, chiDelleStorie, conCautelaStoria, diagnosiNelQuiz, eSanitario, esitiDellaRecensione, frasiCheScelgono, fuoriNicchia, opzioniDelQuiz,
+  recensioneSenzaEsiti, senzaCommenti, serviziDelCliente, testoDelKit, tipoCheCombacia, titoloSenzaEtichetta, type ClienteStorie,
 } from './storiePrompt';
 import { riquadroFotoStoria, voltoTagliato, type Fuoco } from './storieDisegno';
 
@@ -169,8 +169,21 @@ export function righeStoria(storia: StoriaPerSemaforo, ctx: ContestoStorie, extr
     ...(L.chi ? { chi: L.chi } : {}),
   });
 
+  // Revisione 16 (note v9): in una storia «Mito o Verità?» il titolo è il mito
+  // che la storia smentisce («Il cuscino risolve la cervicale»): non si
+  // controlla come promessa. Si controlla la risposta, cioè il testo.
+  const mito = String((storia as { type?: unknown })?.type || '') === 'mito_verita';
+  if (mito && titolo) {
+    const corpo = String(storia?.text || '');
+    const promesse = righe.find((r) => r.id === 'promesse');
+    if (promesse) {
+      promesse.voci = promesse.voci.filter((v) => !(v.frase && titolo.includes(v.frase) && !corpo.includes(v.frase)));
+      promesse.verde = promesse.voci.length === 0;
+    }
+  }
+
   // Promesse: il titolo che promette un esito.
-  if (sanitario && titoloConPromessa(titolo)) {
+  if (sanitario && !mito && titoloConPromessa(titolo)) {
     aggiungi(righe, 'promesse', {
       tipo: 'promessa',
       frase: titolo,
@@ -302,7 +315,12 @@ export function righeDelLotto(
  * voce dice di quale storia è.
  */
 export function unisciRighe(lista: RigaSemaforo[][], nome: (i: number) => string = (i) => `Storia ${i + 1}`): RigaSemaforo[] {
-  const base = lista[0] || semaforo('', { sanitario: false });
+  const prima = lista[0] || semaforo('', { sanitario: false });
+  // Revisione 16: una riga che la prima storia non ha («Tema da medico», «Tema
+  // fuori dalle regole») non si perde quando ce l'ha un'altra storia del lotto.
+  const inPiu: RigaSemaforo[] = [];
+  for (const righe of lista) for (const r of righe) if (!prima.some((x) => x.id === r.id) && !inPiu.some((x) => x.id === r.id)) inPiu.push(r);
+  const base = [...prima, ...inPiu];
   return base.map((r0) => {
     const voci: Voce[] = [];
     lista.forEach((righe, i) => {
@@ -344,6 +362,34 @@ export function righeRecensione(
     });
   }
   return righe;
+}
+
+/**
+ * Cosa propone la scheda di una recensione gialla (note revisione v9,
+ * tassativo 1: «Taglia l'esito» lasciava «Dopo una sola visita il problema era
+ * risolto» e «ho smesso di prendere le gocce per dormire»).
+ * - `frasi`: le frasi con un esito, un tempo di cura, un farmaco smesso o un
+ *   confronto, da mostrare come «Da togliere».
+ * - `proposta`: il testo senza quelle frasi, solo se ripassato dallo stesso
+ *   controllo della scheda resta verde nella riga Promesse; altrimenti vuota.
+ * - `togli`: la riga è gialla per un esito e non c'è una proposta pulita: il
+ *   tasto è «Togli questa recensione».
+ */
+export function taglioRecensione(
+  testo: string,
+  cliente: ClienteStorie | null | undefined,
+  opz: { esitoLetto?: boolean; oggi?: Date } = {},
+): { frasi: string[]; proposta: string; togli: boolean } {
+  const t = String(testo || '').replace(/\s+/g, ' ').trim();
+  const oggi = opz.oggi || new Date();
+  const gialla = (righe: RigaSemaforo[]) => !!righe.find((r) => r.id === 'promesse')?.voci.some((v) => v.tipo === 'recensione');
+  const frasi = esitiDellaRecensione(t);
+  let proposta = frasi.length ? recensioneSenzaEsiti(t) : '';
+  // Il testo proposto è nuovo: il giudizio del modello sul testo di prima non
+  // vale più, quindi qui contano le regole, e devono dare verde.
+  if (proposta && gialla(righeRecensione(proposta, cliente, oggi))) proposta = '';
+  const esito = frasi.length > 0 || gialla(righeRecensione(t, cliente, oggi, { esitoLetto: opz.esitoLetto }));
+  return { frasi, proposta, togli: esito && !proposta };
 }
 
 /**

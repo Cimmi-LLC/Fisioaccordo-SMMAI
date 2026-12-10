@@ -10,7 +10,7 @@ import {
 } from '@/lib/brand/virali';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
 import { brandSanitario, semaforoDelBrand } from '@/lib/semaforoBrand';
-import { SemaforoPannello, useControlloSemaforo } from '@/components/semaforo/Semaforo';
+import { SemaforoPannello, TestataSemaforo, useControlloSemaforo } from '@/components/semaforo/Semaforo';
 import TestoMarkdown, { InlineMarkdown } from '@/components/TestoMarkdown';
 import { caricaArchivioBrand } from '@/lib/storieCarica';
 import { unisciUltimi } from '@/lib/storieUltimi';
@@ -116,6 +116,8 @@ const CopioneView: React.FC<{ copione: Copione; brand?: Partial<BrandProfile> | 
 
   return (
     <div className="space-y-4">
+      {/* Revisione 16 (note v9): «Tema da medico: fallo leggere al medico…» in testa al copione. */}
+      <TestataSemaforo righe={righe} />
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-lg font-black" style={{ color: 'var(--ink)' }}><InlineMarkdown testo={copione.titolo} /></span>
         <Badge variant="outline">{copione.tipo === 'esatta' ? 'Copia esatta' : 'Copia vicina'}</Badge>

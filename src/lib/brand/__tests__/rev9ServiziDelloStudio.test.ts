@@ -3,7 +3,7 @@
 // nell'ultima slide, parola della CTA sul contenuto finito.
 import { describe, it, expect } from 'vitest';
 import { delloStudio, fraseAlloStudio, frasiAlloStudio, regolaServiziDelloStudio } from '../serviziDelloStudio.ts';
-import { professionistaDiFuori, FRASE_MEDICO_FARMACI } from '../semaforo.ts';
+import { professionistaDiFuori, FRASE_MEDICO_CON_SOGGETTO, FRASE_MEDICO_FARMACI } from '../semaforo.ts';
 import { parolaCoerente, rifinisci, ultimaSlideConFraseMedico, regolaFarmaci } from '../postCaroselli.ts';
 
 const SERVIZI = ['fisioterapia clinica e sportiva', 'nutrizione clinica e sportiva', 'massoterapia clinica e sportiva'];
@@ -72,9 +72,12 @@ describe('farmaci: la frase del medico anche nell\'ultima slide', () => {
 
   it('si aggiunge sopra il pulsante e si dice', () => {
     const { copia, correzioni } = rifinisci(carosello(), { sanitario: true, avviso: false, tema: 'Antinfiammatori per il mal di schiena' });
-    expect(copia.slides[2].testo_cta).toBe(`Raccontaci il tuo caso.\n${FRASE_MEDICO_FARMACI}`);
-    expect(copia.caption_instagram).toContain(FRASE_MEDICO_FARMACI);
-    expect(correzioni).toContain(`Il post parla di farmaci o presidi: ho aggiunto nell'ultima slide «${FRASE_MEDICO_FARMACI}»`);
+    // Revisione 16 (note v9): la chiusura e la didascalia non nominano il
+    // farmaco, quindi la frase prende il soggetto («una terapia»).
+    expect(copia.slides[2].testo_cta).toBe(`Raccontaci il tuo caso.\n${FRASE_MEDICO_CON_SOGGETTO}`);
+    expect(copia.caption_instagram).toContain(FRASE_MEDICO_CON_SOGGETTO);
+    expect(copia.caption_instagram).not.toContain(FRASE_MEDICO_FARMACI);
+    expect(correzioni).toContain(`Il post parla di farmaci o presidi: ho aggiunto nell'ultima slide «${FRASE_MEDICO_CON_SOGGETTO}»`);
   });
 
   it('una volta sola, e niente con una slide sola o senza farmaci', () => {

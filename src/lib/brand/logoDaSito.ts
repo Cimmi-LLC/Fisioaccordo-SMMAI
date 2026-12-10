@@ -83,14 +83,106 @@ export function logoComeDataUrl(b: Uint8Array | null | undefined): string | null
   return tipo ? `data:${tipo};base64,${base64(b)}` : null;
 }
 
+// ── Quale immagine del sito è il logo (revisione 16, note v9) ──
+//
+// Note v9: «la finestra propone ancora la foto della reception al posto del
+// logo. Come si risolve: proporre solo file che sono un logo; se non ce n'è
+// uno sicuro, lasciare "Carica"». La ricerca prendeva la prima immagine con
+// le lettere «logo» in class, id o alt: quindi anche «cardiologo»,
+// «dermatologo», «psicologo», «logopedista», cioè le foto di un centro medico.
+
+/** Una parola che vuol dire logo: «logo», «sitelogo», «logoHeader»; non «cardiologo», «catalogo», «logopedista». */
+function tokenLogo(parola: string): boolean {
+  const t = parola.toLowerCase();
+  if (t === 'logo' || t === 'logotipo' || t === 'logotype' || t === 'marchio') return true;
+  if (t === 'logos' || t === 'loghi') return false; // i loghi degli altri (partner, convenzioni)
+  if (t.startsWith('logo')) return !/^logo(?:p|r|t(?!ipo|ype))/.test(t); // «logoheader» sì; «logopedia», «logoterapia» no
+  if (t.endsWith('logo')) return !/[aoi]logo$/.test(t); // «sitelogo» sì; «cardiologo», «dialogo», «epilogo» no
+  return false;
+}
+
+const parole = (s: string): string[] => s.replace(/([a-zà-ÿ])([A-Z])/g, '$1 $2').split(/[^A-Za-zÀ-ÿ]+/).filter(Boolean);
+
+/** Vero se nel valore di un attributo (class, id, alt) c'è «logo» come parola. */
+export function parolaLogo(valore: unknown): boolean {
+  return parole(String(valore ?? '')).some(tokenLogo);
+}
+
+function nomeDelFile(url: unknown): string {
+  const u = String(url ?? '').trim().split(/[?#]/)[0];
+  const ultimo = u.split('/').filter(Boolean).pop() || '';
+  try { return decodeURIComponent(ultimo); } catch { return ultimo; }
+}
+
+/** Il nome del file dice che è un logo: «logo.png», «Logo-centro.svg», «marchio.png». */
+export function nomeDaLogo(url: unknown): boolean {
+  return parolaLogo(nomeDelFile(url).replace(/\.[A-Za-z0-9]{2,5}$/, ''));
+}
+
+/** Da dove viene il candidato: un'immagine della pagina, i dati strutturati, l'icona del sito, l'analisi. */
+export type OrigineLogo = 'img' | 'jsonld' | 'icona' | 'modello';
+
+/**
+ * Vero se il file è un logo senza dubbi. Un'immagine della pagina con «logo»
+ * negli attributi lo è, salvo una foto (JPEG) che nel nome non lo dice; un
+ * link dato dall'analisi lo è solo se il nome del file lo dice.
+ */
+export function logoSicuro(url: unknown, origine: OrigineLogo): boolean {
+  const u = String(url ?? '').trim();
+  if (!u) return false;
+  if (origine === 'jsonld' || origine === 'icona') return true;
+  if (nomeDaLogo(u)) return true;
+  if (origine === 'modello') return false;
+  return !/\.jpe?g$/i.test(nomeDelFile(u));
+}
+
+/**
+ * Il logo letto dalla pagina, o '' se non ce n'è uno sicuro. Nell'ordine:
+ * immagine con «logo» in class, id o alt; logo dei dati strutturati
+ * (JSON-LD); icona per i telefoni; icona del sito.
+ */
+export function logoDalSito(html: unknown, baseUrl: string): string {
+  const h = String(html ?? '');
+  const candidati: string[] = [];
+  for (const m of h.matchAll(/<img\s+[^>]*>/gi)) {
+    const tag = m[0];
+    const attributo = (nome: string): string => {
+      const a = tag.match(new RegExp(`(?:^|\\s)${nome}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+      return a ? (a[1] ?? a[2] ?? '') : '';
+    };
+    if (![attributo('class'), attributo('id'), attributo('alt')].some(parolaLogo)) continue;
+    const src = attributo('src');
+    const vero = !src || /^data:/i.test(src) ? (attributo('data-src') || attributo('data-lazy-src') || src) : src;
+    if (vero && !/^data:/i.test(vero) && logoSicuro(vero, 'img')) candidati.push(vero);
+  }
+  for (const m of h.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const obj = JSON.parse(m[1].trim());
+      const logo = obj?.logo?.url || (typeof obj?.logo === 'string' ? obj.logo : null);
+      if (typeof logo === 'string' && logo) candidati.push(logo);
+    } catch { /* dati strutturati non leggibili: si salta */ }
+  }
+  const telefono = h.match(/<link[^>]+rel=["'](?:apple-touch-icon|apple-touch-icon-precomposed)["'][^>]*href=["']([^"']+)["']/i);
+  if (telefono?.[1]) candidati.push(telefono[1]);
+  const icona = h.match(/<link[^>]+rel=["'](?:icon|shortcut icon)["'][^>]*href=["']([^"']+)["']/i);
+  if (icona?.[1]) candidati.push(icona[1]);
+  if (candidati.length === 0) return '';
+  try { return new URL(candidati[0], baseUrl).toString(); } catch { return candidati[0]; }
+}
+
 /**
  * Il logo da proporre per il Kit: la copia (data URL) se c'è ed è quella del
- * logo scelto, altrimenti il link scelto.
+ * logo scelto, altrimenti il link scelto. Revisione 16 (note v9): un link
+ * diverso da quello letto dal sito (lo dà l'analisi, che a volte indica una
+ * foto) si propone solo se il nome del file dice che è un logo; altrimenti
+ * vale quello letto dal sito, o niente: nel Kit resta «Carica».
  */
 export function logoDaProporre(scelto: unknown, letto: { logoUrl?: unknown; logoDataUrl?: unknown } | null | undefined): string {
   const link = String(scelto ?? '').trim();
   const copia = String(letto?.logoDataUrl ?? '');
   const linkLetto = String(letto?.logoUrl ?? '').trim();
-  if (/^data:image\//.test(copia) && (!link || link === linkLetto)) return copia;
+  const haCopia = /^data:image\//.test(copia);
+  if (haCopia && (!link || link === linkLetto)) return copia;
+  if (link && link !== linkLetto && !/^data:image\//.test(link) && !logoSicuro(link, 'modello')) return haCopia ? copia : linkLetto;
   return link || linkLetto;
 }

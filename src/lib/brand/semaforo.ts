@@ -15,7 +15,7 @@
 
 import { claimSanitari, coseDelBrandTrovate, radiceParola } from './metodoCopy.ts';
 import { PROFESSIONS, senzaArticolo, type ChiPubblica, type ProfessionEsempi } from './profession.ts';
-import { SPECIALISTI, specialistiDelKit } from './specialisti.ts';
+import { SPECIALISTI, senzaModiDiDire, specialistaPerTema, specialistiDelKit } from './specialisti.ts';
 
 // ── Chi pubblica (revisione 15, 09/12/2026) ──
 //
@@ -49,7 +49,7 @@ function diChi(chi: Chi): Chi {
 /** Chi pubblica fa un altro mestiere: solo per lui valgono i controlli in più della revisione 15. */
 const altroMestiere = (chi: Chi): boolean => !!chi?.professione && chi.professione !== 'fisioterapista';
 
-export type TipoVoce = 'promessa' | 'promozione' | 'recensione' | 'consiglio' | 'cautela' | 'fatto' | 'data' | 'brand' | 'gia_detto' | 'foto' | 'formula' | 'farmaci' | 'caso' | 'allarme' | 'fuori_regole' | 'forma';
+export type TipoVoce = 'promessa' | 'promozione' | 'recensione' | 'consiglio' | 'cautela' | 'fatto' | 'data' | 'brand' | 'gia_detto' | 'foto' | 'formula' | 'farmaci' | 'caso' | 'allarme' | 'fuori_regole' | 'forma' | 'tema_medico';
 
 export interface Voce {
   tipo: TipoVoce;
@@ -73,10 +73,15 @@ export interface RigaSemaforo {
    * dello script) c'è solo nei reel; «fuori_regole» compare solo quando il
    * tema è fuori dalle regole che il semaforo conosce.
    */
-  id: 'promesse' | 'fatti' | 'cautele' | 'allarme' | 'foto' | 'gia_detto' | 'forma' | 'fuori_regole';
+  id: 'promesse' | 'fatti' | 'cautele' | 'allarme' | 'foto' | 'gia_detto' | 'forma' | 'fuori_regole' | 'tema_medico';
   nome: string;
   verde: boolean;
   voci: Voce[];
+  /**
+   * Revisione 16 (note v9): la riga che va scritta anche in testa al
+   * contenuto, sopra il testo («Tema da medico: fallo leggere al medico…»).
+   */
+  testata?: string;
 }
 
 /** Frase di cautela per autotest, esercizi su sintomi importanti, farmaci e presidi. */
@@ -177,8 +182,14 @@ const NOMI_FARMACI_AMBIGUI = String.raw`(?:^|[^\p{L}])(?:il|un|l'|prendi|prender
 
 // ── Esiti nelle recensioni e nelle frasi dei pazienti ──
 
+// Quello che un paziente dice di aver preso (e smesso): revisione v9, «ho
+// smesso di prendere le gocce per dormire».
+const FARMACI_PRESI = String.raw`farmac|antidolorific|antinfiammator|pastigli|pasticc|pillol|compress|gocc|medicin|cortison|sonnifer|ansiolitic|antidepressiv|psicofarmac|tranquillant|terapi[ae]\b|insulin|statin|bustin|iniezion|puntur|${NOMI_FARMACI}`;
+// Gli stessi, quando sono nominati da soli («senza più gocce»): solo le parole che non hanno un altro senso.
+const FARMACI_NOMINATI = String.raw`farmac\p{L}*|antidolorific\p{L}*|antinfiammator\p{L}*|pastigli\p{L}*|pasticc\p{L}*|pillol\p{L}*|compresse\b|gocce\b|medicine\b|medicinal\p{L}*|cortison\p{L}*|sonnifer\p{L}*|ansiolitic\p{L}*|antidepressiv\p{L}*|psicofarmac\p{L}*|tranquillant\p{L}*|${NOMI_FARMACI}`;
+
 const ESITI = new RegExp(
-  String.raw`\b(?:mi|ci)\s+(?:ha|hanno)\s+(?:completamente\s+|definitivamente\s+|subito\s+)?(?:guarit\p{L}*|risolt\p{L}*|sistemat\p{L}*|rimess\p{L}*\s+in\s+piedi|salvat\p{L}*|cambiat\p{L}*\s+la\s+vita)|\bha\s+risolto\s+(?:il|i|la|le|lo|gli|tutt\p{L}*)\b|\brinat[oaie]\b|\bcome\s+nuov[oaie]\b|\bnon\s+(?:ho|sento|avverto)\s+più\s+(?:nessun\s+)?(?:dolore|male|fastidi\p{L}*|sintom\p{L}*|vertigin\p{L}*)|\bnon\s+(?:prendo|uso|porto|indosso|assumo|ho\s+più\s+bisogno\s+di)\s+più\s+(?:nessun\s+|il\s+|la\s+|i\s+|gli\s+|le\s+)?(?:farmac|antidolorific|antinfiammator|pastigli|medicin|cortison|collar|bust|tutor|plantar|${NOMI_FARMACI})\p{L}*|\bnon\s+ho\s+più\s+bisogno\s+(?:di|del|della|dei|delle)\s+\p{L}+|\bsparit[oaie]\b|\bmiracol\p{L}*|\bin\s+(?:sol[ie]\s+|appena\s+)?(?:\d+|una?|due|tre|quattro|cinque)\s+sedut[ae]\b|\b(?:dopo|alla)\s+(?:la\s+)?prima\s+sedut[ae]\b|\b(?:sto|mi\s+sento|va|ora\s+sto|adesso\s+sto)\s+(?:molto\s+|decisamente\s+)?meglio\b`
+  String.raw`\b(?:mi|ci)\s+(?:ha|hanno)\s+(?:completamente\s+|definitivamente\s+|subito\s+)?(?:guarit\p{L}*|risolt\p{L}*|sistemat\p{L}*|rimess\p{L}*\s+in\s+piedi|salvat\p{L}*|cambiat\p{L}*\s+la\s+vita)|\bha\s+risolto\s+(?:il|i|la|le|lo|gli|tutt\p{L}*)\b|\brinat[oaie]\b|\bcome\s+nuov[oaie]\b|\bnon\s+(?:ho|sento|avverto)\s+più\s+(?:nessun\s+)?(?:dolore|male|fastidi\p{L}*|sintom\p{L}*|vertigin\p{L}*)|\bnon\s+(?:prendo|uso|porto|indosso|assumo|ho\s+più\s+bisogno\s+di)\s+più\s+(?:nessun\s+|il\s+|la\s+|i\s+|gli\s+|le\s+)?(?:${FARMACI_PRESI}|collar|bust|tutor|plantar)\p{L}*|\bnon\s+ho\s+più\s+bisogno\s+(?:di|del|della|dei|delle)\s+\p{L}+|\bsparit[oaie]\b|\bmiracol\p{L}*|\bin\s+(?:sol[ie]\s+|appena\s+)?(?:\d+|una?|due|tre|quattro|cinque)\s+sedut[ae]\b|\b(?:dopo|alla)\s+(?:la\s+)?prima\s+sedut[ae]\b|\b(?:sto|mi\s+sento|va|ora\s+sto|adesso\s+sto)\s+(?:molto\s+|decisamente\s+)?meglio\b`
   // Revisione v6: «Ora sto bene.» dopo un confronto («Mi trovo bene» resta: è l'esperienza).
   + String.raw`|\b(?:ora|adesso|oggi|finalmente)\s+(?:sto|mi\s+sento|cammino|dormo|corro|lavoro|vivo)\s+(?:di\s+nuovo\s+|finalmente\s+|davvero\s+)?(?:bene|benissimo|alla\s+grande|senza\s+(?:dolore|male|fastidi\p{L}*))\b`
   // Rev8: il risultato detto con altre parole («ho raggiunto l'obiettivo
@@ -190,7 +201,14 @@ const ESITI = new RegExp(
   + String.raw`|\b(?:ho|abbiamo)\s+(?:finalmente\s+)?(?:ripreso|ricominciato)\s+a\b|\bsono\s+(?:finalmente\s+)?(?:tornat[oa]|riuscit[oa])\s+a\s+(?:correre|camminare|giocare|allenarmi|dormire|lavorare|muovermi|fare|guidare|sciare|nuotare|ballare|vivere|stare)\b`
   + String.raw`|\b(?:posso|riesco)\s+(?:di\s+nuovo|finalmente|ora|adesso|ancora\s+a)(?![\p{L}])|\b(?:finalmente|ora|adesso|di\s+nuovo)\s+(?:posso|riesco)\b`
   + String.raw`|\bho\s+perso\s+(?:(?:\d+|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|venti|qualche)\s+)?(?:chil|kg|tagli|centimetr|peso)\p{L}*|\bproblema\s+risolto\b|\bho\s+recuperato\b`
-  + String.raw`|\bmi\s+(?:ha|hanno)\s+(?:aiutat\p{L}*\s+a\s+)?(?:superare|risolvere|eliminare|recuperare|tornare\s+a)\b|\b(?:il\s+|la\s+|i\s+)?(?:dolor[ei]|male|fastidi[oi]?|problem[ai]|sintom[oi])\s+(?:è\s+|sono\s+|si\s+è\s+|si\s+sono\s+)?(?:molto\s+|subito\s+|notevolmente\s+)?(?:diminuit|migliorat|calat|ridott|risolt|passat|attenuat)\p{L}*`,
+  + String.raw`|\bmi\s+(?:ha|hanno)\s+(?:aiutat\p{L}*\s+a\s+)?(?:superare|risolvere|eliminare|recuperare|tornare\s+a)\b|\b(?:il\s+|la\s+|i\s+)?(?:dolor[ei]|male|fastidi[oi]?|problem[ai]|sintom[oi]|disturb[oi])\s+(?:è\s+|era\s+|erano\s+|sono\s+|si\s+è\s+|si\s+era\s+|si\s+sono\s+)?(?:molto\s+|subito\s+|notevolmente\s+|già\s+|del\s+tutto\s+|completamente\s+)?(?:diminuit|migliorat|calat|ridott|risolt|passat|attenuat|scompars|svanit)\p{L}*`
+  // Note revisione v9: dopo «Taglia l'esito» restavano «Dopo una sola visita
+  // il problema era risolto» e «ho smesso di prendere le gocce per dormire».
+  // Un farmaco sospeso o ridotto è sempre un esito, con qualunque parola.
+  + String.raw`|\b(?:ho|ha|abbiamo|hanno)\s+(?:finalmente\s+|quasi\s+|già\s+|subito\s+)?(?:smesso|sospeso|interrotto|eliminato|tolto|ridotto|dimezzato|abbandonato|buttato)\s+(?:di\s+(?:prendere|usare|assumere|fare)\s+)?(?:(?:il|la|i|gli|le|lo|ogni|tutt[ie]\s+(?:i|le|gli)|tant[ie]|quell[ei]|quei|quegli)\s+|l['’]\s*)?(?:${FARMACI_PRESI})\p{L}*|\bsmesso\s+di\s+(?:prendere|assumere)\b`
+  + String.raw`|\bsenza\s+(?:più\s+)?(?:bisogno\s+di\s+|prendere\s+|usare\s+)?(?:(?:i|le|gli|il|la)\s+)?(?:${FARMACI_NOMINATI})`
+  + String.raw`|\bmi\s+(?:è|era|sono|erano)\s+(?:finalmente\s+|subito\s+|del\s+tutto\s+)?passat[oaie](?![\p{L}])`
+  + String.raw`|\b(?:dopo|in|con)\s+(?:una\s+sola|un\s+solo|(?:sol[ei]|appena)\s+(?:\d+|una?|due|tre|quattro|cinque))\s+(?:visit[ae]|sedut[ae]|incontr[oi]|trattament[oi]|appuntament[oi])\b`,
   'giu',
 );
 
@@ -206,9 +224,73 @@ const CONFRONTI = new RegExp(
   String.raw`\b(?:molto\s+|decisamente\s+|di\s+gran\s+lunga\s+)?(?:meglio|migliore|più\s+brav\p{L}*|più\s+competent\p{L}*|più\s+prepara\p{L}*)\s+(?:di\s+tutti\s+gli\s+)?(?:del|dello|della|dell'|dei|degli|delle|di|che\s+(?:dal|dall'|dalla|da))\s*(?:(?:qualsiasi|qualunque|ogni|tutti\s+gli|tutte\s+le|molti|tanti)\s+)?${ALTRI_PROFESSIONISTI}|\bnessun\s+(?:altro|medico|ortopedico|specialista)\s+(?:era\s+riuscit\p{L}*|c'era\s+riuscit\p{L}*|mi\s+aveva\s+capit\p{L}*)|\bdopo\s+(?:anni|mesi)\s+(?:da|di|passati\s+da)\s+${ALTRI_PROFESSIONISTI}`
   + String.raw`|\b(?:ero|sono|eravamo|siamo)\s+(?:già\s+)?(?:stat[oaie]|andat[oaie])\s+(?:già\s+)?(?:da|dal|dalla|dai|dagli|dalle|in|tra|fra)\s+(?:\p{L}+\s+){0,2}?${ALTRI_PROFESSIONISTI}[^.!?\n]{0,40}?${ESITO_MANCATO}`
   + String.raw`|\bdopo\s+(?:\p{L}+\s+){0,2}?${ALTRI_PROFESSIONISTI}[^.!?\n]{0,30}?${ESITO_MANCATO}`
-  + String.raw`|\bho\s+(?:girato|cambiato)\s+(?:\p{L}+\s+){0,2}?${ALTRI_PROFESSIONISTI}`,
+  + String.raw`|\bho\s+(?:girato|cambiato)\s+(?:\p{L}+\s+){0,2}?${ALTRI_PROFESSIONISTI}`
+  // Revisione v9: «ha capito in dieci minuti quello che in ospedale non
+  // avevano visto in due anni. Molto meglio del pubblico».
+  + String.raw`|\b(?:molto\s+|decisamente\s+)?(?:meglio|migliore)\s+(?:del|dell['’]\s*|della|di\s+(?:qualsiasi|qualunque|ogni)\s+)(?:pubblico|ospedale|asl|mutua|sanità\s+pubblica)(?![\p{L}])`
+  + String.raw`|\b(?:in|all['’]|dall['’]|al|dal|nel)\s*(?:ospedale|pronto\s+soccorso|pubblico)(?![\p{L}])[^.!?\n]{0,60}?\bnon\s+(?:\p{L}+\s+){0,2}?(?:vist|capit|trovat|risolt|riuscit|sapev)\p{L}*`,
   'giu',
 );
+
+// ── Un farmaco smesso o ridotto, detto in qualunque modo ──
+//
+// Revisione 16, secondo giro: le frasi fatte di ESITI non bastano. «Le
+// pastiglie non le prendo più», «Addio alle pillole per il mal di testa», «Ho
+// lasciato gli antidolorifici», «Non prendo più nulla per dormire» passavano
+// senza giallo. La regola è per frase: una parola da farmaco e, nella stessa
+// frase, un segno di «smesso» o di «meno». Vale solo per le recensioni e le
+// frasi dei pazienti.
+const PER_COSA = String.raw`(?:dormire|(?:il|i|la|le|lo)\s+(?:dolor[ei]|mal\s+di\s+\p{L}+|pressione|sonno|schiena|cervicale|stomaco|reflusso|colesterolo|emicrani\p{L}*|cefale\p{L}*|infiammazion\p{L}*)|l['’]\s*(?:ansia|insonnia|emicrania|infiammazione))`;
+// La parola da farmaco: quelle senza un altro senso, e «nulla per dormire».
+const FARMACO_DETTO = String.raw`\b(?:${FARMACI_NOMINATI}|medicin[ae](?![\p{L}])|compress[ae](?![\p{L}])|bustin[ae](?![\p{L}])|iniezion[ei](?![\p{L}])|puntur[ae](?![\p{L}])|insulin\p{L}*|statin[ae](?![\p{L}])|(?:nulla|niente)\s+per\s+${PER_COSA})`;
+// Parole che fra il segno e il farmaco non cambiano il senso («ho eliminato
+// del tutto gli…», «senza più bisogno delle…», «ho lasciato perdere le…»).
+const PAROLE_RIEMPITIVE = String.raw`del\s+tutto|completamente|totalmente|definitivamente|finalmente|quasi|di\s+molto|molto|parecchio|tanto|un\s+po['’]?|via|subito|già|ormai|poi|anche|proprio|pure|perdere|stare|da\s+parte|prendere|usare|assumere|ricorrere|bisogno|dover|doverne|aiuto|uso|più|tutt[oaie]|ogni|tant[ie]|tropp[ie]|molt[ie]|quei|quell[ei]|quegli|quest[ei]|miei|mie|nostr[ie]|i|le|gli|il|la|lo|di|dei|degli|delle|del|della|dello|a|ai|agli|alle|al|alla|allo|con|da|dai|dagli|dalle|dal|dalla`;
+const RIEMPITIVI = String.raw`(?:(?:${PAROLE_RIEMPITIVE})\s+|(?:l|dell|all|dall)['’]\s*){0,6}`;
+// Dopo «non … più» anche «una», «neanche», «nessun» («Non tocco più una pastiglia»).
+const RIEMPITIVI_LARGHI = String.raw`(?:(?:${PAROLE_RIEMPITIVE}|un|una|neanche|nemmeno|neppure|alcun[oa]?|nessun[oa]?)\s+|(?:l|dell|all|dall|un|nessun)['’]\s*){0,6}`;
+// «Non prendo più gli…», «Non ho più bisogno di…»: il farmaco viene subito dopo.
+const NON_PIU = String.raw`\bnon\s+(?:[\p{L}'’]+\s+){0,3}?più(?![\p{L}])\s+`;
+// «Le pastiglie non le prendo più», «Il cortisone non l'ho più preso»: col
+// farmaco detto prima conta solo un verbo del prendere («non ho più dubbi» no).
+const NON_PIU_PRESO = String.raw`\bnon\s+(?:(?:l[ieoa]|ne|mi|ci|me|ce)\s+|[lm]['’]\s*){0,3}(?:(?:prend|assum|serv|tocc|compr)\p{L}*\s+più|us[oaie]\p{L}*\s+più|(?:ho|ha|abbiamo|hanno)\s+più\s+(?:pres|usat|toccat|comprat|assunt|avut[oaie]\s+bisogno)\p{L}*|(?:devo|dobbiamo|voglio|posso)\s+più\s+(?:prender|usar|assumer)\p{L}*)(?![\p{L}])`;
+// I verbi dello smettere: il farmaco è il loro oggetto, anche dopo un tempo («da un mese»).
+const VERBI_DELLO_SMETTERE = String.raw`\b(?:sme(?:tt|ss)|sospe(?:s|nd)|interr(?:ott|omp)|dimezz|scal(?:are|ando|at[oaie]))\p{L}*\s+(?:da\s+(?:un|una|due|tre|quattro|cinque|sei|\d+|qualche|poch[ei]|alcun[ei]|tant[ie])\s+(?:mes[ei]|ann[oi]|settiman[ae]|giorn[oi]|tempo)\s+)?`;
+// Segni che hanno anche altri sensi («mi hanno lasciato il tempo», «hanno
+// ridotto le attese», «senza fretta», «addio alle attese»): valgono solo
+// attaccati al farmaco.
+const SMESSO_VICINO = String.raw`\b(?:senza|meno|lasci(?:at[oaie]|are|o)|tolt[oaie]|togli\p{L}*|tolgo|ridott[oaie]|ridu(?:rre|c\p{L}+)|diminu\p{L}+|elimin\p{L}+|abbandon\p{L}+|buttat[oaie]|chiuso\s+con|liber[oaie]|liberat[oaie]|basta|stop|zero|niente|nessun[oa]?|mai\s+più|addio)(?![\p{L}])\s+`;
+// «Gli antidolorifici li ho lasciati», «Il cortisone me l'hanno tolto».
+const SMESSO_DOPO = String.raw`[\s,]+(?:(?:non|me|mi|ce|ci|ne|l[ieoa]|ho|ha|hanno|abbiamo|sono|è|ormai|poi|già|finalmente|quasi|tutt[ie]|adesso|ora|potut[oaie]|dovut[oaie]|volut[oaie])\s+|[lmc]['’]\s*){1,6}(?:lasciat|buttat|tolt|ridott|eliminat|abbandonat|diminuit|smess|smett|sospes|sospend|interrott|interromp|dimezz|scalat|scalar)\p{L}*`;
+const FARMACO_SMESSO = new RegExp(
+  String.raw`${NON_PIU}${RIEMPITIVI_LARGHI}${FARMACO_DETTO}`
+  + String.raw`|${FARMACO_DETTO}[^.!?\n]{0,45}?${NON_PIU_PRESO}`
+  + String.raw`|${VERBI_DELLO_SMETTERE}${RIEMPITIVI}${FARMACO_DETTO}`
+  + String.raw`|${SMESSO_VICINO}${RIEMPITIVI}${FARMACO_DETTO}`
+  + String.raw`|${FARMACO_DETTO}${SMESSO_DOPO}`
+  // «Non prendo più nulla», «Da mesi non prendo niente per il dolore».
+  + String.raw`|\bnon\s+(?:prendo|prendiamo|assumo|uso)\s+(?:più\s+)?(?:nulla|niente)(?![\p{L}])`
+  // «Gli antidolorifici sono un ricordo», «…sono rimasti nel cassetto».
+  + String.raw`|${FARMACO_DETTO}[^.!?\n]{0,40}?\b(?:un\s+(?:lontano\s+|brutto\s+|vecchio\s+)?ricordo|nel\s+cassetto)(?![\p{L}])`
+  // «Prima prendevo antidolorifici ogni giorno, ora no».
+  + String.raw`|${FARMACO_DETTO}[^.!?\n]{0,60}?\b(?:ora|adesso|oggi)\s+(?:no|non\s+più|zero|niente|nulla|nessun[oa])(?![\p{L}])`
+  // «Sono passata da tre pastiglie al giorno a nessuna».
+  + String.raw`|\bda\s+(?:\d+|una?|due|tre|quattro|cinque|sei|tant[ie]|molt[ie]|tropp[ie])\s+${FARMACO_DETTO}[^.!?\n]{0,40}?\ba\s+(?:nessun[oa]|zero|niente|mezza|una?\s+sol[oa])(?![\p{L}])`,
+  'giu',
+);
+// Il contrario non è un esito: «mi ha detto di non sospendere i farmaci senza
+// sentire il medico», «mi ha spiegato che non basta prendere gli antinfiammatori».
+const FARMACO_TENUTO = new RegExp(
+  String.raw`\bnon\s+(?:devo\s+|deve\s+|dovevo\s+|bisogna\s+)?(?:smettere|sospendere|interrompere|ridurre|togliere|lasciare|abbandonare|eliminare|scalare)(?![\p{L}])`
+  + String.raw`|\bsenza\s+(?:prima\s+)?(?:sentire|chiedere|consultare|parlarne|parlare)(?![\p{L}])[^.!?\n]{0,30}?\bmedic`
+  + String.raw`|\bnon\s+basta(?:no|va|vano)?\s+${RIEMPITIVI}${FARMACO_DETTO}`,
+  'iu',
+);
+
+/** Le frasi di un paziente che dicono di aver smesso o ridotto un farmaco, con le parole trovate. */
+export function farmaciSmessi(testo: string): { frase: string; parole: string }[] {
+  return trova(String(testo || ''), FARMACO_SMESSO).filter(({ frase }) => !FARMACO_TENUTO.test(frase));
+}
 
 /**
  * Recensioni o frasi di pazienti che raccontano un esito, un tempo o un numero
@@ -217,7 +299,7 @@ const CONFRONTI = new RegExp(
  * professionista («meglio dell'ortopedico») e i farmaci smessi («non prendo
  * più antidolorifici»): revisione v5.
  */
-export function esitiInRecensione(testo: string): Voce[] {
+export function esitiInRecensione(testo: string, opz: { soloFrasiFatte?: boolean } = {}): Voce[] {
   const t = String(testo || '');
   const voci: Voce[] = trova(t, ESITI).map(({ frase, parole }) => ({
     tipo: 'recensione' as const,
@@ -227,6 +309,20 @@ export function esitiInRecensione(testo: string): Voce[] {
     sostituzione: tagliaEsito(frase),
   }));
   const viste = new Set(voci.map((v) => v.frase));
+  // Revisione 16, secondo giro: il farmaco smesso o ridotto detto con altre
+  // parole. `soloFrasiFatte` lo salta: serve a chi guarda i titoli delle idee,
+  // che non sono frasi di pazienti.
+  for (const { frase, parole } of opz.soloFrasiFatte ? [] : farmaciSmessi(t)) {
+    if (viste.has(frase)) continue;
+    viste.add(frase);
+    voci.push({
+      tipo: 'recensione',
+      frase,
+      perche: `Dice di aver smesso o ridotto un farmaco («${parole}»): pubblicato da uno studio diventa una promessa.`,
+      proposta: tagliaEsito(frase) || 'Tieni la parte sull\'esperienza in studio (accoglienza, spiegazioni, attenzione), togli la parte sui farmaci.',
+      sostituzione: tagliaEsito(frase),
+    });
+  }
   for (const { frase, parole } of trova(t, CONFRONTI)) {
     if (viste.has(frase)) continue;
     voci.push({
@@ -245,7 +341,7 @@ export function esitiInRecensione(testo: string): Voce[] {
 const SEDUTE_CONTATE = /\b(?:\d+|una|due|tre|quattro|cinque|sei|sette|otto|dieci|poche)\s+sedut[ae]\b/iu;
 
 function haEsito(pezzo: string): boolean {
-  return new RegExp(ESITI.source, 'iu').test(pezzo) || new RegExp(CONFRONTI.source, 'iu').test(pezzo) || SEDUTE_CONTATE.test(pezzo);
+  return new RegExp(ESITI.source, 'iu').test(pezzo) || new RegExp(CONFRONTI.source, 'iu').test(pezzo) || SEDUTE_CONTATE.test(pezzo) || farmaciSmessi(pezzo).length > 0;
 }
 
 /**
@@ -256,17 +352,48 @@ function haEsito(pezzo: string): boolean {
 export function tagliaEsito(frase: string): string {
   const pezzi = String(frase || '').split(/[,;.!?]\s*|\s+ma\s+|\s+e\s+(?=non\s)/u);
   const resto = pezzi.filter((p) => p.trim() && !haEsito(p)).join(', ').replace(/\s+/g, ' ').replace(/[,;\s]+$/, '').replace(/^[,;\s]+/, '').trim();
-  return resto.split(/\s+/).length >= 4 ? resto : '';
+  // Revisione v9: quello che resta ripassa dal controllo. Se ha ancora l'aria
+  // di un esito non si propone: la frase va tolta tutta.
+  if (resto.split(/\s+/).length < 4 || restoConEsito(resto)) return '';
+  // «…, ma il parcheggio è scomodo» → «Il parcheggio è scomodo».
+  const pulito = resto.replace(/^(?:ma|però|e|anche\s+se)\s+/iu, '');
+  return pulito.split(/\s+/).length >= 4 ? pulito.charAt(0).toLocaleUpperCase('it') + pulito.slice(1) : '';
+}
+
+// Quello che resta dopo un taglio si guarda con occhi più severi delle regole
+// di sopra: un tempo, un farmaco, un «meglio», un «non… più», l'ospedale. Qui
+// un falso allarme costa poco (il tasto diventa «Togli questa recensione» e il
+// testo si può sempre correggere a mano); un esito lasciato nella proposta
+// finisce pubblicato da chi si fida del tasto (note revisione v9, tassativo 1).
+const RESTO_SOSPETTO = new RegExp(
+  String.raw`\b(?:risolt|guarit|sparit|scompars|svanit|miglior|rinat|salvat|recuperat)\p{L}*`
+  + String.raw`|\bpassat[oaie]\s+(?:il|la|i|le|l['’]|tutt\p{L}+)|\b(?:mi|ci|gli|le)\s+(?:è|era|sono|erano)\s+passat[oaie](?![\p{L}])`
+  + String.raw`|\b(?:sto|sta|stiamo|vado|va)\s+(?:molto\s+|decisamente\s+|già\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo)(?![\p{L}])|\bmeglio\s+(?:di|del|della|dello|dei|degli|delle|dell['’]|che)(?![\p{L}])`
+  + String.raw`|\bnon\s+(?:\p{L}+\s+){1,2}più(?![\p{L}])`
+  + String.raw`|\b(?:smesso|sospeso|interrotto|eliminato|dimezzato|ridotto)(?![\p{L}])|\b(?:${FARMACI_NOMINATI})`
+  + String.raw`|\b(?:dopo|in|con|già\s+dopo|dalla|dal)\s+(?:(?:la|il|le|i)\s+)?(?:(?:una|un)\s+)?(?:sol[oaie]\s+|appena\s+|prim[oaie]\s+|poch[ei]\s+|qualche\s+|\d+\s+|una\s+|un\s+|due\s+|tre\s+|quattro\s+|cinque\s+|sei\s+|dieci\s+)(?:sol[oaie]\s+)?(?:visit[ae]|sedut[ae]|incontr[oi]|trattament[oi]|appuntament[oi]|volt[ae]|minut[oi]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi])(?![\p{L}])`
+  + String.raw`|\b(?:ospedal\p{L}*|pronto\s+soccorso)(?![\p{L}])|\b(?:del|al|dal|nel)\s+pubblico(?![\p{L}])|\bnessun\s+altr[oa](?![\p{L}])|\bfinalmente(?![\p{L}])`,
+  'iu',
+);
+
+/** Vero se quello che resta dopo un taglio racconta ancora (o sembra raccontare) un esito. */
+export function restoConEsito(resto: string): boolean {
+  const r = String(resto || '');
+  return haEsito(r) || RESTO_SOSPETTO.test(r);
 }
 
 /** Una recensione intera senza esiti né confronti: ogni frase che li contiene sparisce tutta. */
 export function recensioneSenzaEsiti(testo: string): string {
-  return frasiDi(testo)
+  const resto = frasiDi(testo)
     .map((f) => (haEsito(f) ? tagliaEsito(f) : f))
     .filter((f) => f && !haEsito(f))
     .map((f) => (/[.!?]$/.test(f) ? f : `${f}.`))
     .join(' ')
     .trim();
+  // Revisione v9: se si è tagliato qualcosa, quello che resta ripassa dal
+  // controllo più severo; se ha ancora un esito non c'è niente da tenere.
+  const tagliata = resto !== frasiDi(testo).map((f) => (/[.!?]$/.test(f) ? f : `${f}.`)).join(' ').trim();
+  return tagliata && restoConEsito(resto) ? '' : resto;
 }
 
 // ── La storia di un paziente col suo risultato (rev8) ──
@@ -452,11 +579,17 @@ const FARMACO_TERMINI = String.raw`(?:farmac\p{L}*|pillol\p{L}*|antidolorific\p{
 const FARMACI_PRESIDI = new RegExp([
   String.raw`\bfarmac\p{L}*`, String.raw`\bantidolorific\p{L}*`, String.raw`\bantinfiammator\p{L}*`, String.raw`\bpastigli\p{L}*`,
   String.raw`\bpillol\p{L}*`, String.raw`\bcortison\p{L}*`, String.raw`\bmiorilassant\p{L}*`, String.raw`\banalgesic\p{L}*`,
+  // Revisione 16 (note v9, centro medico): le famiglie di farmaci dei temi da medico.
+  String.raw`\bstatin[ae]\b`, String.raw`\bantibiotic\p{L}*`, String.raw`\binsulin[ae]\b`, String.raw`\banticoagulant\p{L}*`, String.raw`\bantipertensiv\p{L}*`,
+  String.raw`\bsonnifer\p{L}*`, String.raw`\bansiolitic\p{L}*`, String.raw`\bantidepressiv\p{L}*`, String.raw`\bantistaminic\p{L}*`,
   MEDICINA_FARMACO, String.raw`\binfiltrazion\p{L}*`, String.raw`\bcollar\p{L}*`, BUSTO_PRESIDIO, String.raw`\btutor[ei]\b(?!\s+legal)`,
   PLANTARE_PRESIDIO, String.raw`\bterapi[ae]\s+prescritt\p{L}*`, String.raw`\bprescri(?:zion|tt)\p{L}*`,
   String.raw`\b${NOMI_FARMACI}`, NOMI_FARMACI_AMBIGUI,
 ].join('|'), 'iu');
-const RIMANDO_MEDICO = /\bindicazion\p{L}*\s+del\s+(?:tuo\s+)?medic|\bte\s+l'(?:ha|hanno)\s+(?:indicat|prescritt|consigliat)\p{L}*|\bsegui\s+(?:le\s+indicazioni|quello\s+che\s+ti\s+ha\s+detto)\b|\bparlane\s+(?:con|col)\s+(?:il\s+)?(?:tuo\s+)?medic|\bchiedi\s+(?:al|al\s+tuo)\s+medic|\bdecide\s+il\s+(?:tuo\s+)?medic/iu;
+// Revisione 16 (note v9): «Se te li ha indicati, continua a seguire le sue
+// indicazioni» è già il rimando; lo strumento non lo vedeva e aggiungeva la sua
+// frase subito dopo. Vale anche «te li», «te le», «il medico ti ha indicato».
+const RIMANDO_MEDICO = /\bindicazion\p{L}*\s+del\s+(?:tuo\s+)?medic|\bte\s+(?:l'|l[ioae]\s+)(?:ha|hanno)\s+(?:indicat|prescritt|consigliat)\p{L}*|\bmedic[oi]\s+ti\s+(?:ha|hanno)\s+(?:indicat|prescritt|consigliat)\p{L}*|\bcontinu\p{L}*\s+a\s+seguire\s+le\s+(?:sue\s+|loro\s+)?indicazioni|\bsegui\s+(?:le\s+indicazioni|quello\s+che\s+ti\s+ha\s+detto)\b|\bparlane\s+(?:con|col)\s+(?:il\s+)?(?:tuo\s+)?medic|\bchiedi\s+(?:al|al\s+tuo)\s+medic|\bdecide\s+il\s+(?:tuo\s+)?medic/iu;
 const CURA_STORICA = String.raw`(?:fisio\p{L}*|valutazion\p{L}*|trattament\p{L}*|terapia\s+manual\p{L}*|esercizi\p{L}*|movimento)`;
 // Revisione 15: per gli altri mestieri il confronto vale anche con la loro
 // disciplina («farmaci o dieta?», «psicoterapia o farmaci?»). Per il
@@ -521,6 +654,117 @@ export function farmaciSenzaMedico(testo: string, chiDato?: Chi): Voce[] {
 export function conRimandoMedico(testo: string): string {
   const t = String(testo || '').trim();
   return toccaFarmaci(t) && !RIMANDO_MEDICO.test(t) ? `${t}${/[.!?]$/.test(t) ? '' : '.'} ${FRASE_MEDICO_FARMACI}` : t;
+}
+
+/** Il testo dice già di seguire le indicazioni del medico (con qualunque delle formule riconosciute). */
+export function haRimandoMedico(testo: unknown): boolean {
+  return RIMANDO_MEDICO.test(String(testo ?? ''));
+}
+
+/**
+ * La frase sul medico per un pezzo che non nomina il farmaco (la chiusura di
+ * un carosello, una didascalia): lì «Se te l'ha indicato il medico» resta
+ * senza soggetto (note revisione v9: «Chiedici come possiamo aiutarti a capire
+ * i tuoi valori. Se te l'ha indicato il medico, continua…»).
+ */
+export const FRASE_MEDICO_CON_SOGGETTO = 'Se il medico ti ha indicato una terapia, continua a seguire le sue indicazioni.';
+
+/**
+ * «Se te li ha indicati, continua a seguire le sue indicazioni»: manca chi.
+ * Si aggiunge «il medico» (note revisione v9).
+ */
+export function rimandoConSoggetto(testo: unknown): string {
+  return String(testo ?? '').replace(
+    /((?:^|[^\p{L}])[Ss]e\s+te\s+(?:l'|l[ioae]\s+)ha\s+(?:indicat|prescritt|consigliat)\p{L}*)(\s*,\s*continu\p{L}*\s+a\s+seguire\s+le\s+sue\s+indicazioni)/gu,
+    '$1 il medico$2',
+  );
+}
+
+// ── Frasi doppie e refusi (revisione 16, note v9) ──
+//
+// «Se te li ha indicati, continua a seguire le sue indicazioni. Se te l'ha
+// indicato il medico, continua a seguire le sue indicazioni»; «del eco
+// sonoro»; «prenotare una visita dermatologa»; «L'ecografia non sfrutta i
+// raggi X ma sfrutta…». La riga «Durata e forma» non li vedeva.
+
+const paroleDellaFrase = (f: string): string[] =>
+  f.toLocaleLowerCase('it').replace(/[^\p{L}\p{N}\s'’]/gu, ' ').split(/\s+/).filter(Boolean);
+
+/** Le frasi dette due volte, o che finiscono con le stesse cinque parole di una frase di prima. */
+export function frasiDoppie(testo: unknown): { frase: string; perche: string }[] {
+  const frasi = (String(testo ?? '').match(/[^.!?\n]+[.!?…]*/gu) || []).map((f) => f.trim()).filter(Boolean);
+  const viste: string[][] = [];
+  const out: { frase: string; perche: string }[] = [];
+  for (const f of frasi) {
+    const parole = paroleDellaFrase(f);
+    if (parole.length < 4) continue;
+    if (viste.some((v) => v.join(' ') === parole.join(' '))) {
+      out.push({ frase: f, perche: 'Questa frase c\'è due volte.' });
+    } else {
+      let coda: string[] = [];
+      for (const v of viste) {
+        let n = 0;
+        while (n < v.length && n < parole.length && v[v.length - 1 - n] === parole[parole.length - 1 - n]) n++;
+        if (n >= 5 && n > coda.length) coda = parole.slice(parole.length - n);
+      }
+      if (coda.length) out.push({ frase: f, perche: `Due frasi finiscono con le stesse parole («${coda.join(' ')}»).` });
+    }
+    viste.push(parole);
+  }
+  return out;
+}
+
+const ELISIONE: Record<string, string> = { del: "dell'", al: "all'", dal: "dall'", nel: "nell'", sul: "sull'", il: "l'" };
+// «del eco», «al esame», «il ecografo»: davanti a vocale ci vuole l'apostrofo.
+// Fuori le parole che cominciano con «i» + vocale («lo iato», «allo ione»).
+const SENZA_ELISIONE = /(^|[^\p{L}'’])(del|al|dal|nel|sul|il)\s+((?:[aeouàèéòù]|i(?![aeiouàèéìòù]))\p{L}{2,})/giu;
+// «visita dermatologa»: il nome della specialista al posto dell'aggettivo.
+const VISITA_OLOGA = /(^|[^\p{L}])(visita\s+(?:di\s+controllo\s+)?)(\p{L}{3,}olog)a(?![\p{L}])/giu;
+// «non sfrutta i raggi X ma sfrutta»: lo stesso verbo due volte.
+const VERBO_RIPETUTO = /(?:^|[^\p{L}])non\s+(\p{L}{4,})\s[^.!?\n]{0,40}?[^\p{L}]ma\s+\1(?![\p{L}])/giu;
+// «la la», «che che»: una parola scritta due volte di fila.
+const PAROLA_DOPPIA = /(?:^|[^\p{L}])(\p{L}{2,})\s+\1(?![\p{L}])/giu;
+const DOPPIE_VOLUTE = new Set(['piano', 'pian', 'via', 'man', 'mano', 'così', 'sì', 'no', 'bene', 'ben', 'quasi', 'lento', 'subito', 'poco', 'tanto', 'molto', 'su', 'giù', 'passo', 'zitto', 'nei', 'ora', 'mai', 'ci', 'vi', 'noi', 'voi', 'sempre']);
+
+const conMaiuscolaCome = (modello: string, parola: string): string =>
+  /^\p{Lu}/u.test(modello) ? parola.charAt(0).toLocaleUpperCase('it') + parola.slice(1) : parola;
+
+/** I refusi che si correggono da soli, senza dubbi: «del eco» → «dell'eco», «visita dermatologa» → «visita dermatologica». */
+export function senzaRefusi(testo: unknown): string {
+  return String(testo ?? '')
+    .replace(SENZA_ELISIONE, (_m, prima: string, prep: string, parola: string) => `${prima}${conMaiuscolaCome(prep, ELISIONE[prep.toLocaleLowerCase('it')])}${parola}`)
+    .replace(VISITA_OLOGA, (_m, prima: string, visita: string, radice: string) => `${prima}${visita}${radice}ica`);
+}
+
+/**
+ * Refusi e ripetizioni che restano nel testo, per la riga «Durata e forma»:
+ * l'apostrofo che manca, «visita dermatologa», lo stesso verbo due volte, una
+ * parola doppia, una frase detta due volte. Una parola storpiata
+ * («rigonfeamento») qui non si vede: ci vorrebbe un dizionario.
+ */
+export function refusiDelTesto(testo: unknown): Voce[] {
+  const t = String(testo ?? '');
+  const voci: Voce[] = [];
+  const fraseDi = (indice: number): string => frasiDi(t).find((f) => { const i = t.indexOf(f); return i >= 0 && i <= indice && indice < i + f.length; }) || '';
+  for (const m of t.matchAll(SENZA_ELISIONE)) {
+    const sbagliato = `${m[2]} ${m[3]}`;
+    const giusto = `${conMaiuscolaCome(m[2], ELISIONE[m[2].toLocaleLowerCase('it')])}${m[3]}`;
+    voci.push({ tipo: 'forma', frase: sbagliato, perche: `C'è un refuso: «${sbagliato}».`, proposta: `Scrivi «${giusto}».`, sostituzione: giusto });
+  }
+  for (const m of t.matchAll(VISITA_OLOGA)) {
+    const sbagliato = `${m[2]}${m[3]}a`;
+    voci.push({ tipo: 'forma', frase: sbagliato, perche: `C'è un refuso: «${sbagliato}».`, proposta: `Scrivi «${m[2]}${m[3]}ica».`, sostituzione: `${m[2]}${m[3]}ica` });
+  }
+  for (const m of t.matchAll(VERBO_RIPETUTO)) {
+    voci.push({ tipo: 'forma', frase: fraseDi((m.index ?? 0) + 1), perche: `Ripete lo stesso verbo («non ${m[1]}… ma ${m[1]}»).`, proposta: 'Dillo con un verbo solo, oppure cambia il secondo.' });
+  }
+  for (const m of t.matchAll(PAROLA_DOPPIA)) {
+    if (DOPPIE_VOLUTE.has(m[1].toLocaleLowerCase('it'))) continue;
+    const doppia = m[0].replace(/^[^\p{L}]+/u, '');
+    voci.push({ tipo: 'forma', frase: doppia, perche: `La parola «${m[1].toLocaleLowerCase('it')}» è scritta due volte di fila.`, proposta: 'Togline una.', sostituzione: m[1] });
+  }
+  for (const d of frasiDoppie(t)) voci.push({ tipo: 'forma', frase: d.frase, perche: d.perche, proposta: 'Tieni una sola delle due.' });
+  return voci.slice(0, 6);
 }
 
 /**
@@ -1006,7 +1250,9 @@ const HASHTAG_VIETATI_SANITARI = /guari|miracol|garant|definitiv|scont|promo|gra
 
 // Hashtag che non dicono niente a chi cerca (v5: #trattamento, #dolori,
 // #terapia, #manuale): si tolgono e si sostituiscono con quelli di nicchia.
-const HASHTAG_GENERICI = new Set(['trattamento', 'trattamenti', 'dolore', 'dolori', 'terapia', 'terapie', 'manuale', 'salute', 'benessere', 'cura', 'cure', 'studio', 'paziente', 'pazienti', 'consigli', 'consiglio', 'health', 'wellness', 'fit', 'tips', 'medicina', 'corpo', 'vita', 'stile']);
+const HASHTAG_GENERICI = new Set(['trattamento', 'trattamenti', 'dolore', 'dolori', 'terapia', 'terapie', 'manuale', 'salute', 'benessere', 'cura', 'cure', 'studio', 'paziente', 'pazienti', 'consigli', 'consiglio', 'health', 'wellness', 'fit', 'tips', 'medicina', 'corpo', 'vita', 'stile',
+  // Note revisione v9: «#studioprofessionale» sotto un reel (era una categoria del Kit).
+  'studioprofessionale', 'saluteebenessere']);
 
 /** Vero se l'hashtag è una parola generica che non porta nessuno alla nicchia. */
 export function hashtagGenerico(h: string): boolean {
@@ -1204,7 +1450,22 @@ export function giaDetto(nuovo: ContenutoPrecedente, ultimi: ContenutoPrecedente
       });
       continue;
     }
-    if (!stessoFormato) continue;
+    if (!stessoFormato) {
+      // Revisione 16 (note v9): fra formati diversi un titolo simile va bene, ma
+      // quello identico no («il testo in alto è identico al titolo di una
+      // storia dello stesso giorno»).
+      const miei = [nuovo.titolo, nuovo.gancio].map((x) => String(x || '').trim()).filter((x) => x.split(/\s+/).length >= 3);
+      const suoi = [u.titolo, u.gancio, ...(u.formato === 'storie' ? String(u.tesi || '').split(' / ') : [])].map((x) => String(x || '').trim()).filter((x) => x.split(/\s+/).length >= 3);
+      const mio = miei.find((a) => suoi.some((b) => compatta(a) === compatta(b)));
+      // Una storia che riprende il titolo di un post è voluta (revisione 8):
+      // il confronto vale fra copioni, reel e storie.
+      const conUnPost = nuovo.formato === 'post' || u.formato === 'post' || !nuovo.formato || !u.formato;
+      if (mio && !conUnPost) {
+        const dove = u.formato === 'storie' ? 'una storia' : u.formato === 'reel' ? 'un reel' : u.formato === 'copione' ? 'un copione' : 'un post';
+        voci.push({ tipo: 'gia_detto', frase: mio, perche: `Identico al titolo di ${dove} recente${quando}.`, proposta: 'Cambia le parole: chi ti segue le ha appena lette.' });
+      }
+      continue;
+    }
     // Revisione v7: i lotti di storie si ripetevano da una settimana all'altra
     // («Mobilità della spalla», «Cosa ne pensiamo»): ogni titolo nuovo si
     // confronta con tutti i titoli dei lotti precedenti.
@@ -1753,6 +2014,120 @@ export function temaFuoriRegole(testo: string, chiDato?: Chi, servizi?: unknown)
   }];
 }
 
+// ── Tema da medico (revisione 16, note v9, tassativo 2) ──
+//
+// Con un poliambulatorio (cardiologia, dermatologia, endocrinologia, ecografia,
+// agopuntura) passavano col verde pieno frasi come «La visita serve se resta
+// alta in più controlli fatti nei giorni scorsi a riposo» o «evita
+// assolutamente di mangiare cibi pesanti nelle ore precedenti l'esame». Le
+// regole del semaforo guardano promesse, cautele e pubblicità: se una frase di
+// medicina è giusta non lo sanno. Per chi pubblica come centro o come medico,
+// un tema medico ha sempre una riga gialla sua e la stessa riga in testa al
+// contenuto. Il verde pieno resta ai temi che le regole coprono.
+//
+// Qui stanno solo le parole che sono medicina senza dubbio (specialità, esami,
+// farmaci, malattie). Quelle che sono anche pane di fisioterapisti, osteopati
+// e nutrizionisti («artrosi», «mal di testa», «pelle», «digestione») contano
+// solo quando il tema chiesto è dello specialista medico del Kit.
+const TEMI_DA_MEDICO = new RegExp([
+  // le specialità e chi le esercita
+  String.raw`\b(?:cardiolog|dermatolog|endocrinolog|diabetolog|ginecolog|urolog|androlog|neurolog|gastroenterolog|pneumolog|reumatolog|allergolog|angiolog|flebolog|oculist|oftalmolog|otorin|pediatr|radiolog|oncolog|ematolog|nefrolog|geriatr|psichiatr|senolog|proctolog|epatolog|infettivolog|immunolog)\p{L}*`,
+  // «Visita specialistica» e «check-up» da soli no: «Come prenotare una visita
+  // specialistica» parla di come si prenota, non di medicina.
+  String.raw`\bmedicina\s+(?:interna|generale|del\s+lavoro)`,
+  // cuore e circolazione
+  String.raw`\bpressione\s+(?:(?:è|resta|rimane|sale|troppo|molto|un\s+po['’]?)\s+){0,2}(?:alta|bassa|elevata)\b|\bpressione\s+(?:arteriosa|sanguigna|minima|massima|del\s+sangue)|\b(?:misur\p{L}*|controll\p{L}*|prov\p{L}*)\s+(?:la\s+)?pressione\b|\bipertension\p{L}*|\bipertes[oaie]\b|\bipotension\p{L}*|\bpalpitazion\p{L}*|\baritmi\p{L}*|\btachicardi\p{L}*|\bfibrillazion\p{L}*|\binfart\p{L}*|\bictus\b|\bcolesterol\p{L}*|\btriglicerid\p{L}*|\bcardiac\p{L}*|\bcardiovascolar\p{L}*|\bcoronar\p{L}*|\btrombos\p{L}*|\bvene\s+varicose`,
+  // pelle
+  String.raw`\b(?:i|dei|ai|sui|un|il|del|al|sul|tuoi|quei|questi|alcuni|tanti|molti|quel)\s+ne[oi]\b(?!\s+(?:mamm|pap|genitor|assunt|laureat|diplomat|nat))|\bne[oi]\s+(?:che|sospett\p{L}*|atipic\p{L}*|nuov[oi]|scur[oi]|della\s+pelle|sulla\s+pelle)|\bmelanom\p{L}*|\bdermatit\p{L}*|\bpsorias\p{L}*|\beczem\p{L}*|\borticari\p{L}*|\bacne\b|\bmicosi\b|\bherpes\b|\bbasaliom\p{L}*|\bcarcinom\p{L}*|\btumor\p{L}*|\bcancro\b|\bneoplas\p{L}*|\bmetastas\p{L}*`,
+  // ormoni, metabolismo, apparati
+  String.raw`\b(?:ipo|iper)?tiroid\p{L}*|\bdiabet\p{L}*|\bglicemi\p{L}*|\binsulin\p{L}*|\bormon\p{L}*|\bmenopaus\p{L}*|\bendometrios\p{L}*|\bovai\p{L}*|\bpap[\s-]?test\b|\bcontraccez\p{L}*|\bprostat\p{L}*|\bcalcol[oi]\s+renal\p{L}*`,
+  String.raw`\breflusso\b|\bgastrit\p{L}*|\bceliachi\p{L}*|\bulcer[ae]\b|\bhelicobacter\b|\bcolon\s+irritabile|\bepatit\p{L}*|\bfegato\b`,
+  String.raw`\bparkinson\b|\bsclerosi\b|\bepiless\p{L}*|\bneuropat\p{L}*|\balzheimer\b|\bdemenz\p{L}*`,
+  String.raw`\basma\b|\bbronchit\p{L}*|\bbpco\b|\bpolmonit\p{L}*|\bspirometr\p{L}*|\bapnee\b`,
+  String.raw`\bartrite\s+reumatoide|\bgotta\b|\blupus\b|\ballergi\p{L}*|\brinit\p{L}*|\bvaccin\p{L}*|\binfezion\p{L}*`,
+  // esami
+  String.raw`\becografi\p{L}*|\becocardio\p{L}*|\beco[\s-]?doppler\b|\bdoppler\b|\belettrocardiogramm\p{L}*|\becg\b|\bholter\b|\brisonanz\p{L}*|\btac\b|\bradiografi\p{L}*|\braggi\s+x\b|\bmammograf\p{L}*|\bmoc\b|\bdensitometr\p{L}*|\b(?:analisi|esam[ei])\s+del\s+sangue|\bpreliev[oi]\s+(?:del|di)\s+sangue|\bemocromo\b|\besam[ei]\s+delle\s+urine|\belettromiografi\p{L}*|\bbiopsi\p{L}*|\bendoscop\p{L}*|\bgastroscop\p{L}*|\bcolonscop\p{L}*`,
+  // farmaci e cure che fa o prescrive un medico
+  String.raw`\bfarmac\p{L}*|\bmedicinal\p{L}*|\bantibiotic\p{L}*|\bantinfiammator\p{L}*|\bantidolorific\p{L}*|\bcortison\p{L}*|\bstatin[ae]\b|\banticoagulant\p{L}*|\bantidepressiv\p{L}*|\bansiolitic\p{L}*|\bsonnifer\p{L}*|\bpillol[ae]\b|\bchemioterap\p{L}*|\bradioterap\p{L}*|\bterapi[ae]\s+(?:farmacologic|ormonal|antibiotic|sostitutiv)\p{L}*|\bposologi\p{L}*|\bdosaggi\p{L}*|\bricett[ae]\s+medic\p{L}*|\bprescrizion\p{L}*|\b(?:${NOMI_FARMACI})\b`,
+  String.raw`\bagopuntur\p{L}*|\bmesoterap\p{L}*|\binfiltrazion\p{L}*|\bozonoterap\p{L}*`,
+].join('|'), 'giu');
+
+/** Le parole di medicina trovate nel testo (senza doppioni, al massimo tre). */
+export function paroleDaMedico(testo: string): string[] {
+  const t = senzaModiDiDire(String(testo || ''));
+  const viste = new Set<string>();
+  const out: string[] = [];
+  for (const m of t.matchAll(TEMI_DA_MEDICO)) {
+    const p = m[0].replace(/\s+/g, ' ').trim();
+    const k = p.toLocaleLowerCase('it');
+    if (!p || viste.has(k)) continue;
+    viste.add(k);
+    out.push(p);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+/** A chi il tema da medico si segnala: il centro con i medici e il medico. */
+const conTemaDaMedico = (chi: Chi) => chi?.professione === 'poliambulatorio' || chi?.professione === 'medico';
+
+/** «Tema da medico: fallo leggere al medico del centro prima di pubblicarlo.» */
+export function rigaTemaDaMedico(chi: Chi): string {
+  return `Tema da medico: fallo leggere al medico ${delLuogoDi(chi)} prima di pubblicarlo.`;
+}
+
+/**
+ * Il tema è da medico per chi pubblica come centro o come medico: le parole
+ * trovate, o lista vuota. `richiesta` è il tema chiesto (quando c'è): lì conta
+ * anche lo specialista medico del Kit a cui il tema appartiene («Mal di gola
+ * che non passa» in un centro con l'otorino). Per tutti gli altri (il
+ * fisioterapista per primo) non segnala mai niente.
+ */
+export function temaDaMedico(testo: string, chi: Chi, servizi?: unknown, richiesta?: string): string[] {
+  if (!conTemaDaMedico(chi)) return [];
+  const r = String(richiesta || '').trim();
+  const parole = paroleDaMedico(`${r}\n${String(testo || '')}`);
+  if (parole.length) return parole;
+  // Senza parole certe decide chi parla su quel tema fra gli specialisti del
+  // Kit: se è un medico, il tema è suo. Senza richiesta si guarda l'attacco
+  // del testo (titolo e prima frase), che è dove sta il tema.
+  const tema = r || String(testo || '').slice(0, 300);
+  const sp = chi?.professione === 'poliambulatorio' ? specialistaPerTema(tema, servizi, true) : null;
+  if (sp && (sp.profilo === 'medico' || sp.id === 'dentista')) return [senzaArticolo(sp.chi)];
+  return [];
+}
+
+/** La voce del semaforo per un tema da medico (una sola), o nessuna. */
+export function voceTemaDaMedico(testo: string, chi: Chi, servizi?: unknown, richiesta?: string): Voce[] {
+  const parole = temaDaMedico(testo, chi, servizi, richiesta);
+  if (!parole.length) return [];
+  return [{
+    tipo: 'tema_medico',
+    frase: '',
+    perche: `${parole.map((p) => `«${p}»`).join(', ')}: è un tema da medico. Le altre righe dicono solo che non ho trovato regole violate: se quello che c'è scritto è giusto lo può dire solo un medico.`,
+    proposta: `Fallo leggere al medico ${delLuogoDi(chi)} prima di pubblicarlo.`,
+  }];
+}
+
+/**
+ * La riga da scrivere in testa al contenuto, presa dalle righe del semaforo
+ * (una per tipo, senza doppioni): oggi «Tema da medico: fallo leggere…».
+ */
+export function testateDelSemaforo(righe: RigaSemaforo[]): string[] {
+  const out: string[] = [];
+  for (const r of righe || []) if (!r.verde && r.testata && out.indexOf(r.testata) === -1) out.push(r.testata);
+  return out;
+}
+
+/**
+ * I gialli che una riscrittura può togliere: la riga «Tema da medico» resta
+ * gialla con qualunque parola, quindi non conta quando si decide se una frase
+ * riscritta è migliorata o se un testo va rigenerato.
+ */
+export function gialliDaCorreggere(righe: RigaSemaforo[]): number {
+  return quantiGialli((righe || []).filter((r) => r.id !== 'tema_medico'));
+}
+
 // Sulla stessa frase basta una voce per queste regole (rev8, revisione v7).
 const UNA_VOCE_PER_FRASE = new Set(['esito dato per certo', 'risultato con numero e tempo', 'nessun dolore promesso', 'chili o taglie promessi', 'risultati promessi']);
 
@@ -1828,6 +2203,10 @@ export function semaforo(testo: string, opz: OpzioniSemaforo): RigaSemaforo[] {
     const v = fuori[0];
     righe.push({ id: 'fuori_regole', nome: 'Tema fuori dalle regole che conosco', verde: false, voci: [{ ...v, frase: t.includes(v.frase) ? v.frase : '' }] });
   }
+  // Revisione 16 (note v9): il tema da medico di un centro o di un medico ha
+  // la sua riga, sempre gialla, e la stessa riga va in testa al contenuto.
+  const daMedico = opz.sanitario && t.trim() ? voceTemaDaMedico(t, opz.chi, opz.servizi, opz.richiesta) : [];
+  if (daMedico.length) righe.push({ id: 'tema_medico', nome: 'Tema da medico', verde: false, voci: daMedico, testata: rigaTemaDaMedico(opz.chi) });
   return righe;
 }
 
@@ -2008,7 +2387,8 @@ export function campoDiAltraProfessione(tema: string, kit: string, servizi?: unk
 }
 
 export interface TemaDaConfermare {
-  motivo: 'fuori_mestiere' | 'altra_professione';
+  /** Revisione 16: «tema_medico» è il tema da medico chiesto da un centro. */
+  motivo: 'fuori_mestiere' | 'altra_professione' | 'tema_medico';
   messaggio: string;
 }
 
@@ -2030,6 +2410,17 @@ export function temaDaConfermare(tema: string, kit: string, servizi?: unknown, c
     return {
       motivo: 'altra_professione',
       messaggio: `«${t}» tocca ${p.campo}, che è il lavoro di un'altra professione sanitaria. Vuoi generarlo lo stesso? Se sì, resto sul tuo campo e rimando al professionista giusto.`,
+    };
+  }
+  // Revisione 16 (note v9): in un centro il tema di una specialità medica non
+  // è «di un'altra professione» (lo specialista è dentro). Si scrive, ma prima
+  // lo si dice: la stessa finestra in Post, Caroselli, Reel e Storie. Al
+  // medico che pubblica per sé la finestra a ogni contenuto non serve: gli
+  // restano la riga in testa e quella del semaforo.
+  if (chi?.professione === 'poliambulatorio' && temaDaMedico('', chi, servizi, t).length) {
+    return {
+      motivo: 'tema_medico',
+      messaggio: `«${t}» è un tema da medico: lo scrivo, ma prima di pubblicarlo fallo leggere al medico ${delLuogoDi(chi)}. Vuoi generarlo?`,
     };
   }
   return null;
@@ -2275,8 +2666,13 @@ export function vociFoto(foto: FotoPerSemaforo | null | undefined, opz: { tema?:
   return voci;
 }
 
-/** Le voci gialle come frasi pronte, per i riquadri «Da rivedere» che già esistono. */
-export function avvisiSemaforo(testo: string, opz: OpzioniSemaforo): string[] {
+/**
+ * Le voci gialle come frasi pronte, per i riquadri «Da rivedere» che già esistono.
+ * `salta`: le righe da lasciare fuori. Chi usa l'elenco per far riscrivere il
+ * testo al modello salta «tema_medico» (revisione 16): quella riga resta
+ * gialla con qualunque parola, e una riscrittura non la toglie.
+ */
+export function avvisiSemaforo(testo: string, opz: OpzioniSemaforo, salta: RigaSemaforo['id'][] = []): string[] {
   const out: string[] = [];
   // Stesso motivo su una frase che contiene l'altra, una volta sola: «Commenta
   // PACCHETTO» nella slide e «Commenta PACCHETTO e ti rispondo sul tuo caso»
@@ -2284,6 +2680,7 @@ export function avvisiSemaforo(testo: string, opz: OpzioniSemaforo): string[] {
   const viste = new Map<string, string[]>();
   const piana = (s: string) => s.toLocaleLowerCase('it').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   for (const r of semaforo(testo, opz)) {
+    if (salta.includes(r.id)) continue;
     for (const v of r.voci) {
       const k = `${r.nome}|${v.perche}`;
       const f = piana(v.frase || '');

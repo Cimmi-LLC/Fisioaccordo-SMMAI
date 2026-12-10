@@ -16,6 +16,13 @@ export const TAG_VISTA = '__vista';
 export const TAG_TESTO = '__testo';
 /** C'è un volto in primo piano. */
 export const TAG_VOLTO = '__volto';
+/**
+ * Revisione 16 (note v9): troppo piccola per le slide (lato corto sotto i
+ * 1080 pixel). La Galleria lo diceva («sulle slide esce sgranata») e la foto
+ * entrava lo stesso: ora non entra nei contenuti finché non viene sostituita.
+ * La misura si legge nel browser (caricamento e Galleria) e si salva qui.
+ */
+export const TAG_PICCOLA = '__piccola';
 
 export type FotoPool = { url: string; tags: string[]; caption: string | null };
 
@@ -60,9 +67,11 @@ export function leggiEtichette(raw: string): Etichette | null {
 export function tagDaEtichette(e: Etichette, giaPresenti: string[] = []): string[] {
   const aMano = giaPresenti.filter((t) => t && !t.startsWith('__'));
   const fuocoAMano = giaPresenti.filter((t) => typeof t === 'string' && t.startsWith(TAG_FUOCO_MANO));
+  // Revisione 16: la misura letta nel browser resta quando la foto viene guardata.
+  const piccola = giaPresenti.includes(TAG_PICCOLA) ? [TAG_PICCOLA] : [];
   return [...new Set([
     ...aMano, ...e.parole, TAG_VISTA, ...(e.testoSopra ? [TAG_TESTO] : []), ...(e.volto ? [TAG_VOLTO] : []),
-    tagFuoco(e.fuoco), ...fuocoAMano,
+    tagFuoco(e.fuoco), ...fuocoAMano, ...piccola,
   ])];
 }
 
@@ -138,6 +147,15 @@ export const daGuardare = (tags: string[] | null | undefined): boolean => {
   return t.includes(TAG_VOLTO) && !t.some((x) => typeof x === 'string' && (x.startsWith(TAG_FUOCO) || x.startsWith(TAG_FUOCO_MANO)));
 };
 export const haTestoSopra = (tags: string[] | null | undefined): boolean => (tags || []).includes(TAG_TESTO);
+/** Segnalata come piccola: sulle slide uscirebbe sgranata (revisione 16). */
+export const ePiccola = (tags: string[] | null | undefined): boolean => (tags || []).includes(TAG_PICCOLA);
+/** Foto che non entra nei contenuti: testo o logo sopra, oppure troppo piccola. */
+export const nonSiUsa = (tags: string[] | null | undefined): boolean => haTestoSopra(tags) || ePiccola(tags);
+/** I tag con la misura aggiornata: il segno «piccola» si mette o si toglie, il resto non cambia. */
+export function tagConMisura(tags: string[] | null | undefined, piccola: boolean): string[] {
+  const senza = (tags || []).filter((t) => t !== TAG_PICCOLA);
+  return piccola ? [...senza, TAG_PICCOLA] : senza;
+}
 /** Tag da mostrare allo studio (senza quelli di servizio). */
 export const tagVisibili = (tags: string[] | null | undefined): string[] => (tags || []).filter((t) => t && !t.startsWith('__'));
 
@@ -157,7 +175,7 @@ function punteggio(foto: FotoPool, parole: string[]): number {
  *   di nuove; senza `sempre` nessuna (si passa a immagine generata o stock).
  */
 export function scegliFoto(pool: FotoPool[], paroleSlide: string[], usate: Set<string>, sempre: boolean): string | null {
-  const pulite = pool.filter((p) => p.url && !haTestoSopra(p.tags));
+  const pulite = pool.filter((p) => p.url && !nonSiUsa(p.tags));
   if (pulite.length === 0) return null;
   const nuove = pulite.filter((p) => !usate.has(p.url));
   const candidate = nuove.length > 0 ? nuove : pulite;
@@ -193,7 +211,7 @@ export function scegliFoto(pool: FotoPool[], paroleSlide: string[], usate: Set<s
  * Le slide con meno foto adatte scelgono per prime.
  */
 export function assegnaFoto(pool: FotoPool[], paroleSlide: string[][], sempre: boolean): Array<string | null> {
-  const pulite = pool.filter((p) => p.url && !haTestoSopra(p.tags));
+  const pulite = pool.filter((p) => p.url && !nonSiUsa(p.tags));
   const n = paroleSlide.length;
   const scelta: number[] = new Array(n).fill(-1);
   if (pulite.length === 0 || n === 0) return scelta.map(() => null);

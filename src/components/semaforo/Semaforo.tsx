@@ -4,7 +4,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { applicaVoce, contaDaRivedere, quantiGialli, tuttoVerde, type RigaSemaforo, type Voce } from '@/lib/brand/semaforo';
+import { applicaVoce, contaDaRivedere, quantiGialli, testateDelSemaforo, tuttoVerde, type RigaSemaforo, type Voce } from '@/lib/brand/semaforo';
 import { riscriviFrase } from '@/lib/semaforoBrand';
 
 /**
@@ -13,6 +13,10 @@ import { riscriviFrase } from '@/lib/semaforoBrand';
  * virali e Archivio. Il giallo non blocca: mostra la frase, dice perché e, dove
  * si può, la riscrive con un clic.
  */
+/** Cosa dice il semaforo quando non ha trovato niente (note revisione v9). */
+export const VERDE_VUOL_DIRE = 'nessuna regola violata';
+export const NOTA_SUL_VERDE = 'Vuol dire che non ho trovato regole violate, non che il contenuto è corretto: rileggilo sempre prima di pubblicarlo.';
+
 export interface SemaforoPannelloProps {
   righe: RigaSemaforo[];
   /** Il testo intero (per applicare le correzioni e dare contesto alla riscrittura). */
@@ -73,10 +77,14 @@ export const SemaforoPannello: React.FC<SemaforoPannelloProps> = ({
       >
         <span className="flex items-center gap-2">
           {gialli ? <AlertTriangle className="w-4 h-4 text-amber-500" aria-hidden /> : <CheckCircle2 className="w-4 h-4 text-green-600" aria-hidden />}
-          {titolo}: {gialli ? contaDaRivedere(gialli) : 'tutto verde'}
+          {/* Revisione 16 (note v9): il verde dice «nessuna regola violata», non «contenuto corretto». */}
+          {titolo}: {gialli ? contaDaRivedere(gialli) : VERDE_VUOL_DIRE}
         </span>
         {aperto ? <ChevronUp className="w-4 h-4" aria-hidden /> : <ChevronDown className="w-4 h-4" aria-hidden />}
       </button>
+      {aperto && !gialli && (
+        <p className="mt-1 text-[11px]" style={{ color: 'var(--ink2)' }} data-testid="semaforo-nota-verde">{NOTA_SUL_VERDE}</p>
+      )}
       {aperto && (
         <ul className="mt-2 space-y-1.5">
           {righe.map((r) => (
@@ -133,6 +141,28 @@ export const SemaforoPannello: React.FC<SemaforoPannelloProps> = ({
           ))}
         </ul>
       )}
+    </div>
+  );
+};
+
+/**
+ * Revisione 16 (note v9): le righe del semaforo che vanno scritte anche in
+ * testa al contenuto, sopra il testo. Oggi è «Tema da medico: fallo leggere al
+ * medico… prima di pubblicarlo», per i centri e i medici. Senza righe del
+ * genere non disegna niente.
+ */
+export const TestataSemaforo: React.FC<{ righe: RigaSemaforo[]; className?: string }> = ({ righe, className = '' }) => {
+  const testate = testateDelSemaforo(righe);
+  if (!testate.length) return null;
+  return (
+    <div
+      className={`rounded-xl border px-3 py-2 text-left text-[13px] font-semibold flex items-start gap-2 ${className}`}
+      style={{ borderColor: 'rgba(245,158,11,0.55)', background: 'rgba(245,158,11,0.10)', color: 'var(--ink)' }}
+      role="note"
+      data-testid="semaforo-testata"
+    >
+      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-500" aria-hidden />
+      <span>{testate.join(' ')}</span>
     </div>
   );
 };

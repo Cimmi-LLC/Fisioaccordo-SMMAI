@@ -35,6 +35,8 @@ interface ContentFormProps {
   onPhotoUpload: (photo: string) => void;
   onPhotoRemove: () => void;
   onPublish?: (platforms: string[]) => void;
+  /** Revisione 16 (note v9): l'esempio nel campo segue la professione del Kit. */
+  segnapostoTema?: string;
 }
 
 const FieldLabel: React.FC<{ children: React.ReactNode; id?: string }> = ({ children, id }) => (
@@ -46,6 +48,7 @@ const ContentForm: React.FC<ContentFormProps> = ({
   onInputChange,
   isGenerating,
   onGenerate,
+  segnapostoTema,
 }) => {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const uid = useId();
@@ -98,7 +101,7 @@ const ContentForm: React.FC<ContentFormProps> = ({
               // scrive (prima spariva sotto il caricamento), ma non si cambia.
               readOnly={isGenerating}
               aria-busy={isGenerating}
-              placeholder="es. mal di schiena da scrivania, esercizi per la cervicale, come prevenire gli infortuni sportivi..."
+              placeholder={segnapostoTema || "es. mal di schiena da scrivania, esercizi per la cervicale, come prevenire gli infortuni sportivi..."}
               rows={3}
               style={{
                 width: '100%', backgroundColor: 'var(--bg)', border: '1px solid var(--line)',

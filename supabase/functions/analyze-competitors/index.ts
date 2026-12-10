@@ -6,7 +6,7 @@ import { callGemini } from "./llm.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, eTempoScaduto, scadenzaDa } from "../_shared/durata.ts";
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
 import { chiPubblica, resolveProfession } from "../_shared/brand/profession.ts";
-import { competitorFuoriNicchia, frequenzaDaDate, numeriDaiPost, pulisciAnalisiCompetitor, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
+import { competitorFuoriNicchia, frequenzaDaDate, hashtagConCittaDelKit, numeriDaiPost, pulisciAnalisiCompetitor, togliNonDeducibili } from "../_shared/brand/analisiCompetitor.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import { regolaData, regolaSemaforo } from "../_shared/brand/semaforo.ts";
 import { REGOLA_IDEE } from "../_shared/brand/ideeSicure.ts";
@@ -55,7 +55,7 @@ serve(async (req) => {
           .eq("user_id", auth.userId)
           .maybeSingle();
         if (brand) {
-          owner = { nome: (brand as { nome_business?: string }).nome_business || "il brand", prof: resolveProfession(brand) };
+          owner = { nome: (brand as { nome_business?: string }).nome_business || "il brand", prof: resolveProfession(brand), citta: String((brand as { citta?: string }).citta || "").trim() };
           kit = brand as Record<string, unknown>;
         }
       } catch (e) {
@@ -250,6 +250,10 @@ serve(async (req) => {
     // Niente punteggio; punti di forza e deboli solo su quello che si è letto;
     // idee e opportunità che un sanitario non pubblica, via.
     parsed = pulisciAnalisiCompetitor(parsed, { sanitario, coseDaNonDire });
+    // Revisione 16 (note v9): la città degli hashtag suggeriti è quella del Kit, non del profilo analizzato.
+    if (parsed?.hashtag_analysis && Array.isArray(parsed.hashtag_analysis.suggested)) {
+      parsed.hashtag_analysis.suggested = hashtagConCittaDelKit(parsed.hashtag_analysis.suggested, kit?.citta);
+    }
     if (parsed.tolte) console.log(`analyze-competitors: tolte ${parsed.tolte} voci`);
 
     // Note revisione v5: un profilo di corsa e lifestyle analizzato senza
