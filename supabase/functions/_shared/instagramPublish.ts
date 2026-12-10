@@ -27,6 +27,29 @@ export async function igFetch(
   return await res.json();
 }
 
+/**
+ * L'ID con cui Instagram accetta una pubblicazione. Prova del 10/12/2026: ogni
+ * Reel, carosello e storia falliva con «Object with ID '…' does not exist».
+ * Con l'accesso tramite Instagram, il `user_id` che arriva con il token è
+ * l'ID «Instagram-scoped» dell'utente dell'app; /<IG_ID>/media e
+ * /<IG_ID>/media_publish vogliono invece l'ID dell'account professionale, che
+ * è il campo `user_id` di /me (documentazione Meta, «Get started» e
+ * «Business Login»). I collegamenti salvati prima della correzione hanno il
+ * primo: qui si chiede a Instagram quello giusto con lo stesso token. Se la
+ * domanda non riesce si usa quello salvato, com'era prima.
+ */
+export async function idAccountProfessionale(igIdSalvato: string, token: string): Promise<string> {
+  try {
+    const me = await igFetch(`https://graph.instagram.com/${API_VERSION}/me?fields=user_id`, token);
+    const id = me?.user_id != null ? String(me.user_id) : '';
+    if (/^\d+$/.test(id)) return id;
+    if (me?.error?.message) console.warn('idAccountProfessionale: /me non ha risposto:', me.error.message);
+  } catch (e) {
+    console.warn('idAccountProfessionale:', e instanceof Error ? e.message : String(e));
+  }
+  return igIdSalvato;
+}
+
 async function waitForMediaReady(
   containerId: string,
   token: string,

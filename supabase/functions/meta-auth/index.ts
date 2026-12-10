@@ -82,7 +82,8 @@ Deno.serve(async (req) => {
     const tokenData = await tokenRes.json()
 
     if (tokenData.error_type || tokenData.error_message) {
-      console.error('Token exchange error:', tokenData)
+      // Mai il corpo intero nei log: solo il tipo e il messaggio dell'errore.
+      console.error('Token exchange error:', tokenData.error_type, tokenData.error_message)
       return new Response(
         JSON.stringify({ success: false, error: tokenData.error_message || 'Errore scambio token' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -98,8 +99,8 @@ Deno.serve(async (req) => {
     let tokenExpiresAt = new Date(Date.now() + 3600 * 1000).toISOString()
     let tokenType = 'short-lived'
 
-    // Try POST first, then GET as fallback
-    for (const method of ['POST', 'GET']) {
+    // GET è il modo documentato (la POST rispondeva sempre 400); POST resta come riserva.
+    for (const method of ['GET', 'POST']) {
       try {
         console.log(`Tentativo scambio long-lived token (${method})...`)
         const params = new URLSearchParams({
@@ -120,7 +121,9 @@ Deno.serve(async (req) => {
         }
 
         const longLivedData = await longLivedRes.json()
-        console.log(`Long-lived token (${method}) status:`, longLivedRes.status, JSON.stringify(longLivedData).substring(0, 200))
+        // 10/12/2026: qui finivano nei log i primi 200 caratteri della risposta,
+        // cioè il token in chiaro. Ora solo lo stato e, se c'è, il messaggio d'errore.
+        console.log(`Long-lived token (${method}) status:`, longLivedRes.status, longLivedData?.error?.message || '')
 
         if (longLivedData.access_token) {
           finalToken = longLivedData.access_token
@@ -162,7 +165,11 @@ Deno.serve(async (req) => {
         }
 
         igUsername = profileData.username || null
-        igBusinessId = instagramUserId || profileData.user_id?.toString() || profileData.id
+        // Per pubblicare serve l'ID dell'account professionale, che è il `user_id`
+        // di /me; il `user_id` dello scambio del codice è l'ID «Instagram-scoped»
+        // dell'utente dell'app, e con quello ogni pubblicazione falliva con
+        // «Object with ID … does not exist» (10/12/2026).
+        igBusinessId = profileData.user_id?.toString() || instagramUserId || profileData.id
         accountType = profileData.account_type || 'BUSINESS'
         console.log('Profilo ottenuto:', igUsername, accountType)
         break

@@ -3,7 +3,7 @@
 // Instagram. Usato da meta-publish («Pubblica ora») e da
 // process-scheduled-posts (cron ogni 2 minuti).
 
-import { API_VERSION, igFetch } from "./instagramPublish.ts";
+import { API_VERSION, idAccountProfessionale, igFetch } from "./instagramPublish.ts";
 import {
   avviaReel,
   avanzaReel,
@@ -109,7 +109,9 @@ export async function giroReel(supabase: Client, riga: RigaReelDb): Promise<Esit
     return segnaFallito(supabase, riga, "Il profilo Instagram non è collegato bene: ricollegalo da Impostazioni.");
   }
 
-  const io = creaIo(supabase, riga, conn.instagram_business_id, conn.page_access_token);
+  // L'ID dell'account professionale, non quello salvato al collegamento (10/12/2026).
+  const igId = await idAccountProfessionale(conn.instagram_business_id, conn.page_access_token);
+  const io = creaIo(supabase, riga, igId, conn.page_access_token);
   return riga.status === "processing" ? avanzaReel(riga, io) : avviaReel(riga, io);
 }
 
