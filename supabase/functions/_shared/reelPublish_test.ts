@@ -43,7 +43,11 @@ function supabaseFinto(riga: Riga, conn: Riga) {
   };
 }
 
-function instagramFinto(stati: string[]) {
+// L'ID salvato al collegamento è quello «Instagram-scoped» dell'utente dell'app;
+// /me risponde con l'ID dell'account professionale, l'unico che /media accetta.
+const ID_SALVATO = "28000000000000000";
+
+function instagramFinto(stati: string[], meRisponde = true) {
   const chiamate: Array<{ metodo: string; url: string; corpo?: Riga }> = [];
   const originale = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -51,7 +55,9 @@ function instagramFinto(stati: string[]) {
     const corpo = init?.body ? JSON.parse(String(init.body)) : undefined;
     chiamate.push({ metodo: init?.method || "GET", url, corpo });
     let r: unknown = { error: { code: 100, message: "chiamata inattesa" } };
-    if (url.includes("/17841400000000000/media_publish")) r = { id: "18000000000000001" };
+    if (url.includes("/me?fields=user_id")) r = meRisponde ? { user_id: 17841400000000000 } : { error: { code: 190, message: "token non valido" } };
+    else if (url.includes(`/${ID_SALVATO}/`)) r = { error: { code: 100, message: `Object with ID '${ID_SALVATO}' does not exist` } };
+    else if (url.includes("/17841400000000000/media_publish")) r = { id: "18000000000000001" };
     else if (url.includes("/17841400000000000/media")) r = { id: "contenitore-1" };
     else if (url.includes("/contenitore-1?fields=status_code,status")) r = { status_code: stati.shift() || "FINISHED" };
     return new Response(JSON.stringify(r), { headers: { "Content-Type": "application/json" } });
@@ -62,7 +68,7 @@ function instagramFinto(stati: string[]) {
 const UTENTE = "11111111-2222-3333-4444-555555555555";
 const connessione = {
   user_id: UTENTE, is_active: true, token_expires_at: "2026-12-30T00:00:00Z",
-  instagram_business_id: "17841400000000000", page_access_token: "TOKEN-FINTO",
+  instagram_business_id: ID_SALVATO, page_access_token: "TOKEN-FINTO",
 };
 
 function nuovaRiga(): Riga {
@@ -79,9 +85,10 @@ Deno.test("Reel programmato: container REELS, attesa, pubblicazione", async () =
   const sb = supabaseFinto(riga, connessione);
   const ig = instagramFinto(["IN_PROGRESS", "FINISHED"]);
   try {
-    // Giro 1 del cron: crea il container.
+    // Giro 1 del cron: chiede a Instagram l'ID giusto, poi crea il container.
     assertEquals((await giroReel(sb, { ...riga } as unknown as RigaReelDb)).esito, "in_elaborazione");
-    const crea = ig.chiamate[0];
+    assertMatch(ig.chiamate[0].url, /graph\.instagram\.com\/v22\.0\/me\?fields=user_id&access_token=TOKEN-FINTO$/);
+    const crea = ig.chiamate[1];
     assertEquals(crea.metodo, "POST");
     assertMatch(crea.url, /graph\.instagram\.com\/v22\.0\/17841400000000000\/media\?access_token=TOKEN-FINTO$/);
     assertEquals(crea.corpo, {
@@ -133,6 +140,19 @@ Deno.test("Collegamento scaduto: messaggio in italiano per ricollegare", async (
     assertEquals(esito.esito, "fallito");
     assertMatch(String(riga.error_message), /ricollega il profilo/);
     assertEquals(ig.chiamate.length, 0);
+  } finally {
+    ig.ripristina();
+  }
+});
+
+Deno.test("Pubblicazione con l'ID salvato quando /me non risponde: si usa quello di prima", async () => {
+  const riga = nuovaRiga();
+  const ig = instagramFinto([], false);
+  try {
+    const esito = await giroReel(supabaseFinto(riga, connessione), { ...riga } as unknown as RigaReelDb);
+    // Instagram rifiuta l'ID salvato: il giro non si blocca e la chiamata va all'ID salvato.
+    assertEquals(ig.chiamate[1].url.includes(`/${ID_SALVATO}/media`), true);
+    assertEquals(esito.esito === "in_elaborazione", false);
   } finally {
     ig.ripristina();
   }

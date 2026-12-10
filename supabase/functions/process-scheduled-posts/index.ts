@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { publishToInstagram, publishStory } from "../_shared/instagramPublish.ts";
+import { idAccountProfessionale, publishToInstagram, publishStory } from "../_shared/instagramPublish.ts";
 import { adminClient, requireCronSecret } from "../_shared/auth.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { giroReel, REEL_COLONNE, type RigaReelDb, type Client } from "../_shared/reelPublish.ts";
@@ -151,15 +151,17 @@ async function processPost(
       ? `${post.content}\n\n${post.hashtags}`
       : post.content;
 
+    // L'ID dell'account professionale, non quello salvato al collegamento (10/12/2026).
+    const igId = await idAccountProfessionale(conn.instagram_business_id, conn.page_access_token);
     const isStory = post.media_type === 'story';
     const result = isStory
       ? await publishStory(
-          conn.instagram_business_id,
+          igId,
           conn.page_access_token,
           mediaUrls[0]
         )
       : await publishToInstagram(
-          conn.instagram_business_id,
+          igId,
           conn.page_access_token,
           fullCaption,
           mediaUrls

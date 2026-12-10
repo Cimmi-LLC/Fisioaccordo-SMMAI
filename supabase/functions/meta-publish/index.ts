@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { publishSingleImage, publishCarousel, publishStory } from '../_shared/instagramPublish.ts'
+import { idAccountProfessionale, publishSingleImage, publishCarousel, publishStory } from '../_shared/instagramPublish.ts'
 import { giroReel, leggiRigaReel, REEL_COLONNE, type RigaReelDb, type Client } from '../_shared/reelPublish.ts'
 import { REEL_BUCKET, validaDidascalia } from '../_shared/brand/reel.ts'
 
@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
     }
 
     const accessToken = connection.page_access_token
-    const igId = connection.instagram_business_id
+    const igIdSalvato = connection.instagram_business_id
 
     if (!accessToken) {
       return errorResponse('Token non disponibile (configurazione Vault mancante)', 500)
@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
       return errorResponse('Piattaforma non supportata', 400)
     }
 
-    if (!igId) {
+    if (!igIdSalvato) {
       return errorResponse('Nessun account Instagram collegato', 400)
     }
 
@@ -150,6 +150,9 @@ Deno.serve(async (req) => {
         videoPath: video_path, coverPath: cover_path, thumbOffsetMs: thumb_offset_ms, shareToFeed: share_to_feed,
       })
     }
+
+    // L'ID dell'account professionale, non quello salvato al collegamento (10/12/2026).
+    const igId = await idAccountProfessionale(igIdSalvato, accessToken)
 
     // Resolve paths → signed URLs at publish time (TTL 10 min; Meta downloads
     // each image during the container creation, well within the window).
