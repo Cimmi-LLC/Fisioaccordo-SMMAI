@@ -11,6 +11,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, TempoScaduto, eTempoScaduto, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
@@ -83,6 +84,8 @@ serve(async (req) => {
     const auth = await requireAuth(req);
     if (!auth.ok) return jsonResponse(req, { error: auth.error }, auth.status);
     const admin = adminClient();
+    const accesso = await controllaAccesso(admin, auth.userId);
+    if (!accesso.ok) return jsonResponse(req, { error: accesso.error, motivo: accesso.motivo }, accesso.status);
     const rl = await requireWithinRateLimit(admin, auth.userId, "duplica-video", 10, 60);
     if (!rl.ok) return jsonResponse(req, { error: rl.error }, 429);
 

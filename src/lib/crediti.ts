@@ -95,7 +95,7 @@ export function creditiDellaGenerazione(metadata: unknown, motoreBrand?: unknown
 export type StatoSaldo =
   | { stato: 'caricamento' }
   | { stato: 'non_disponibile' }
-  | { stato: 'pronto'; speso: number; tetto: number | null };
+  | { stato: 'pronto'; speso: number; tetto: number | null; acquistati?: number };
 
 export const SALDO_IN_CARICAMENTO: StatoSaldo = { stato: 'caricamento' };
 export const SALDO_NON_DISPONIBILE: StatoSaldo = { stato: 'non_disponibile' };
@@ -114,11 +114,14 @@ export function leggiRispostaSaldo(risposta: { data?: unknown; error?: unknown }
   if (!risposta || risposta.error) return SALDO_NON_DISPONIBILE;
   const riga = Array.isArray(risposta.data) ? risposta.data[0] : risposta.data;
   if (!riga || typeof riga !== 'object') return SALDO_NON_DISPONIBILE;
-  const r = riga as { speso_mese?: unknown; tetto_mensile?: unknown };
+  const r = riga as { speso_mese?: unknown; tetto_mensile?: unknown; acquistati_residui?: unknown };
   const speso = interoNonNegativo(r.speso_mese);
   if (speso === null) return SALDO_NON_DISPONIBILE;
   const tetto = r.tetto_mensile == null ? null : interoNonNegativo(r.tetto_mensile);
-  return { stato: 'pronto', speso, tetto };
+  // Crediti comprati e non ancora usati (dall'11/12/2026): si aggiungono a
+  // quelli del mese e non scadono.
+  const acquistati = interoNonNegativo(r.acquistati_residui) ?? 0;
+  return acquistati > 0 ? { stato: 'pronto', speso, tetto, acquistati } : { stato: 'pronto', speso, tetto };
 }
 
 /** «1 credito», «0 crediti», «12 crediti». */
@@ -126,10 +129,10 @@ export function nCrediti(n: number): string {
   return `${n} ${n === 1 ? 'credito' : 'crediti'}`;
 }
 
-/** Crediti che restano nel mese (mai sotto zero), o null senza tetto. */
+/** Crediti che restano: quelli del mese (mai sotto zero) più quelli comprati, o null senza tetto. */
 export function creditiRimasti(s: StatoSaldo): number | null {
   if (s.stato !== 'pronto' || s.tetto === null) return null;
-  return Math.max(0, s.tetto - s.speso);
+  return Math.max(0, s.tetto - s.speso) + (s.acquistati ?? 0);
 }
 
 /** La riga in alto: «Saldo: 12 crediti» col tetto, «Speso questo mese: 3 crediti» senza. */
@@ -143,8 +146,9 @@ export function testoSaldo(s: StatoSaldo): string | null {
 export function dettaglioSaldo(s: StatoSaldo): string | null {
   if (s.stato !== 'pronto') return null;
   if (s.tetto === null) return 'Nessun tetto mensile';
-  if (s.speso > s.tetto) return `Tetto del mese superato di ${nCrediti(s.speso - s.tetto)}`;
-  return `Su ${s.tetto} questo mese`;
+  const comprati = s.acquistati ? `, più ${nCrediti(s.acquistati)} comprati` : '';
+  if (s.speso > s.tetto && !s.acquistati) return `Tetto del mese superato di ${nCrediti(s.speso - s.tetto)}`;
+  return `Su ${s.tetto} questo mese${comprati}`;
 }
 
 /** La frase dopo il costo stimato, sotto «Genera». */
@@ -157,10 +161,10 @@ export function fraseSaldoDopoCosto(s: StatoSaldo): string | null {
 }
 
 /**
- * Avviso prima di generare: il costo stimato supera il saldo del mese. Non
- * blocca (revisione v7: «avvisa e lascia procedere»; le regole si possono
- * irrigidire solo se lo decide il titolare). Senza tetto, o col costo dentro
- * il saldo, nessun avviso.
+ * Avviso prima di generare: il costo stimato supera i crediti rimasti. Dall'11/12/2026
+ * (abbonamento e crediti a pagamento, decisione del titolare) il server non
+ * genera le immagini se i crediti non bastano: l'avviso dice di comprarne
+ * altri. Senza tetto, o col costo dentro il saldo, nessun avviso.
  */
 export function avvisoSaldo(costoCrediti: number, s: StatoSaldo, opzioni: { almassimo?: boolean } = {}): string | null {
   const rimasti = creditiRimasti(s);
@@ -169,7 +173,7 @@ export function avvisoSaldo(costoCrediti: number, s: StatoSaldo, opzioni: { alma
   const resto = rimasti === 0
     ? 'questo mese non ti restano crediti'
     : `questo mese ti ${rimasti === 1 ? 'resta' : 'restano'} ${nCrediti(rimasti)}`;
-  return `Attenzione: questa generazione ${costo} e ${resto}. Puoi generare lo stesso: il conteggio del mese andrà oltre il tetto.`;
+  return `Attenzione: questa generazione ${costo} e ${resto}. Compra altri crediti dalle Impostazioni per generare le immagini.`;
 }
 
 // ── Tetto (pagina Admin) ─────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -108,6 +109,12 @@ serve(async (req) => {
     const auth = await requireAuth(req);
     if (auth.ok) {
       const supabaseAdmin = adminClient();
+      const accesso = await controllaAccesso(supabaseAdmin, auth.userId);
+      if (!accesso.ok) {
+        return new Response(JSON.stringify({ error: accesso.error, motivo: accesso.motivo }), {
+          status: accesso.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       const rl = await requireWithinRateLimit(supabaseAdmin, auth.userId, "generate-stories", 50, 60);
       if (!rl.ok) {
         // Il messaggio comune nomina la funzione («su generate-stories»): qui uno per le persone.

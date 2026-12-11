@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { callGeminiWithRetry, type GeminiCallResult } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
 import { resolveProfession, professionKeywordExamples, delLuogo, nelMioLuogo, ilCliente, soloDalBrand } from "../_shared/brand/profession.ts";
@@ -233,6 +234,13 @@ serve(async (req) => {
         if (user) {
           resolvedUserId = user.id;
           db = supabase;
+
+          const accesso = await controllaAccesso(supabase, user.id);
+          if (!accesso.ok) {
+            return new Response(JSON.stringify({ error: accesso.error, motivo: accesso.motivo }), {
+              status: accesso.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
 
           // Rate limit: max 20 content generations per minute per user
           const rl = await requireWithinRateLimit(supabase, user.id, "generate-content", 20, 60);

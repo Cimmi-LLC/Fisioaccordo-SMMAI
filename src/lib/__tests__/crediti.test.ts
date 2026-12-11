@@ -142,15 +142,27 @@ describe('saldo', () => {
 });
 
 describe('avviso prima di generare', () => {
-  it('compare solo se il costo supera il saldo, e non blocca', () => {
+  it('compare solo se il costo supera il saldo, e dice di comprare crediti', () => {
     expect(avvisoSaldo(6, pronto(10, 30))).toBeNull();
     expect(avvisoSaldo(20, pronto(10, 30))).toBeNull();
     expect(avvisoSaldo(0, pronto(30, 30))).toBeNull();
     expect(avvisoSaldo(6, pronto(26, 30))).toBe(
-      'Attenzione: questa generazione costa circa 6 crediti e questo mese ti restano 4 crediti. Puoi generare lo stesso: il conteggio del mese andrà oltre il tetto.',
+      'Attenzione: questa generazione costa circa 6 crediti e questo mese ti restano 4 crediti. Compra altri crediti dalle Impostazioni per generare le immagini.',
     );
     expect(avvisoSaldo(1, pronto(30, 30))).toMatch(/costa circa 1 credito e questo mese non ti restano crediti\./);
     expect(avvisoSaldo(5, pronto(29, 30), { almassimo: true })).toMatch(/può costare fino a 5 crediti e questo mese ti resta 1 credito\./);
+  });
+
+  it('i crediti comprati si sommano a quelli del mese', () => {
+    const conComprati: StatoSaldo = { stato: 'pronto', speso: 200, tetto: 200, acquistati: 500 };
+    expect(creditiRimasti(conComprati)).toBe(500);
+    expect(testoSaldo(conComprati)).toBe('Saldo: 500 crediti');
+    expect(dettaglioSaldo(conComprati)).toBe('Su 200 questo mese, più 500 crediti comprati');
+    expect(avvisoSaldo(6, conComprati)).toBeNull();
+    expect(avvisoSaldo(6, { stato: 'pronto', speso: 50, tetto: 200, acquistati: 0 })).toBeNull();
+    expect(leggiRispostaSaldo({ data: [{ speso_mese: 210, tetto_mensile: 200, acquistati_residui: 90, rimasti: 90 }] }))
+      .toEqual({ stato: 'pronto', speso: 210, tetto: 200, acquistati: 90 });
+    expect(leggiRispostaSaldo({ data: [{ speso_mese: 10, tetto_mensile: 200, acquistati_residui: 0 }] })).toEqual(pronto(10, 200));
   });
 
   it('senza tetto nessun avviso', () => {

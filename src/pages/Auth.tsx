@@ -17,7 +17,9 @@ const Auth = () => {
   const { toast } = useToast();
   const { user, loading: authLoading } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'signin' | 'signup'>('signin');
+  // Dalla landing (/inizia) si arriva con ?registrati=1: si apre «Crea account».
+  const [activeTab, setActiveTab] = useState<'signin' | 'signup'>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('registrati') === '1' ? 'signup' : 'signin');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   // Evidenzia la casella dei termini se si preme "Crea account" senza spuntarla:
   // prima il pulsante restava sbiadito e non succedeva nulla, senza spiegazioni.

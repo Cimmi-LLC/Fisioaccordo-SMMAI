@@ -6,6 +6,7 @@ import { checkBrandGate } from '@/lib/brandGate';
 import Sidebar from './Sidebar';
 import OnboardingTour from './OnboardingTour';
 import CaricamentoBloccato from './CaricamentoBloccato';
+import BannerAbbonamento from './BannerAbbonamento';
 import { useTempoScaduto } from '@/hooks/useTempoScaduto';
 
 const AppLayout: React.FC = () => {
@@ -78,6 +79,7 @@ const AppLayout: React.FC = () => {
         className="main-content"
         style={{ flex: 1, minHeight: '100vh' }}
       >
+        <BannerAbbonamento />
         <Outlet />
       </main>
       <OnboardingTour />

@@ -33,6 +33,7 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const CookiePolicy = lazy(() => import("./pages/CookiePolicy"));
 const Terms = lazy(() => import("./pages/Terms"));
+const Inizia = lazy(() => import("./pages/Inizia"));
 const DeletionStatus = lazy(() => import("./pages/DeletionStatus"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const Settings = lazy(() => import("./pages/Settings"));
@@ -96,6 +97,7 @@ const App = () => (
                     <Route path="/privacy" element={<Privacy />} />
                     <Route path="/cookie-policy" element={<CookiePolicy />} />
                     <Route path="/terms" element={<Terms />} />
+                    <Route path="/inizia" element={<Inizia />} />
                     <Route path="/deletion-status" element={<DeletionStatus />} />
                     <Route path="/data-deletion" element={<DataDeletion />} />
 

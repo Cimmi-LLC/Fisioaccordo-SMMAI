@@ -62,7 +62,7 @@ describe('avviso prima di generare (pagina Post)', () => {
     saldo.valore = { stato: 'pronto', speso: 26, tetto: 30 };
     const html = paginaPost();
     expect(html).toContain('data-testid="avviso-saldo"');
-    expect(html).toContain('Attenzione: questa generazione costa circa 6 crediti e questo mese ti restano 4 crediti. Puoi generare lo stesso');
+    expect(html).toContain('Attenzione: questa generazione costa circa 6 crediti e questo mese ti restano 4 crediti. Compra altri crediti dalle Impostazioni');
     expect(html).toContain('Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti). Questo mese ti restano 4 crediti.');
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>[^<]*<svg[^>]*>[\s\S]*?Genera/);
   });
