@@ -12,6 +12,7 @@ import {
   FRASE_CAUTELA, alSingolare, avvisiSemaforo, datiChiestiNonNelKit, esteticaPropria, figureDentro, regolaAltraProfessione, regolaData, regolaFattiStudio, regolaSemaforo,
   regolaTono, regolaUltimiContenuti, temaDaConfermare, temaFuoriRegole, type ContenutoPrecedente,
   professionistaDiFuori, regolaCampoDelloStudio,
+  avvisoRichiestaSoloDati, chiFaLaDiagnosi, diagnosiDaSoli, istruzioneDatiMancanti, nominaChiValuta, richiestaSoloDatiMancanti, senzaDiagnosiDaSoli,
 } from "../_shared/brand/semaforo.ts";
 import { delloStudio, frasiAlloStudio, regolaServiziDelloStudio } from "../_shared/brand/serviziDelloStudio.ts";
 import {
@@ -21,6 +22,7 @@ import {
   etichettaDellAzione, refusiDelTesto, senzaRefusi, temaDiVisitaOEsame,
   istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
   tempiDaParole, temaChiedeFattiStudio, tipiGancio, vociPersona, type AngoloReel, type PezziScript,
+  scriptConChiValuta, scriptSenzaDatiInventati,
 } from "../_shared/brand/copioneReel.ts";
 import { AVVISO_TELEFONO, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
@@ -93,7 +95,9 @@ function pezziDalBody(v: unknown): PezziScript[] {
     tesi: str(x?.tesi, 400),
     // Prova dal vivo dell'08/12: il loro «perché succede», da non usare.
     perche: str(x?.perche),
-  })).filter((x) => x.gancio || x.azione || x.cta || x.tesi);
+    // Prova delle dieci generazioni (10/12): il loro titolo, da non ripetere.
+    titolo: str(x?.titolo, 200),
+  })).filter((x) => x.gancio || x.azione || x.cta || x.tesi || x.titolo);
 }
 
 // Archivio per brand: la colonna brand_id si prova una volta per istanza.
@@ -309,6 +313,21 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     // Costo, parcheggio, orari… chiesti e non nei Fatti li dice la riga Fatti
     // del semaforo sotto lo script; qui solo quello che quella riga non copre.
     if (temaChiedeFattiStudio(topic) && !fattiStudio && datiChiestiNonNelKit(topic, fattiStudio).length === 0) avvisi.push(AVVISO_FATTI);
+    // Prova delle dieci generazioni (10/12/2026): «Dove si parcheggia quando
+    // vieni in studio» col Kit senza parcheggio. Il parcheggio si inventava in
+    // 9 script su 10: ora non si scrive, il reel dice cosa sapere prima di
+    // venire, e le frasi inventate che restano si tolgono dopo.
+    const datiMancanti = datiChiestiNonNelKit(topic, fattiStudio);
+    const soloDatiMancanti = richiestaSoloDatiMancanti(topic, fattiStudio);
+    if (soloDatiMancanti.length) avvisi.push(avvisoRichiestaSoloDati(soloDatiMancanti));
+    const doveArrivi = luogo === "centro" ? "al centro" : luogo === "palestra" ? "in palestra" : "in studio";
+    // Con un tema fatto solo del dato che manca il modello ne parlava
+    // comunque, con altre parole («la via è larga e offre posti liberi»): al
+    // modello va il tema riscritto.
+    const temaPerIlModello = soloDatiMancanti.length ? `Cosa sapere prima di venire ${doveArrivi}` : topic;
+    // «Come riconoscere un melanoma da soli»: chi fa la diagnosi sul tema.
+    const diagnosiChiesta = sanitario && diagnosiDaSoli(topic).length > 0;
+    const chiValuta = chiFaLaDiagnosi(topic);
     // Revisione 16 (note v9, tassativo 3): gli hashtag si scelgono
     // dall'argomento. Per un centro le voci del Kit buone come hashtag sono
     // solo quelle dello specialista del tema (mai #fisioterapia sotto la
@@ -335,7 +354,7 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
       regolaData(oggi),
     ].filter(Boolean).join("\n\n");
     // Promozione, regalo o promessa nella richiesta: cosa non riscrivere.
-    const istruzionePromozione = istruzioneRichiesta(topic, sanitario);
+    const istruzionePromozione = istruzioneRichiesta(topic, sanitario) + istruzioneDatiMancanti(topic, fattiStudio, inLuogo);
 
     // ── Fase 1 del lotto: N angoli diversi in una sola chiamata ──
     if (faseAngoli) {
@@ -347,10 +366,10 @@ ${brandContext}
 ${regoleComuni}
 
 Rispondi SOLO con JSON valido.`;
-      const usr = `TEMA: "${topic.trim()}"${istruzionePromozione}
+      const usr = `TEMA: "${temaPerIlModello.trim()}"${istruzionePromozione}
 Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "tipo_gancio": quello indicato sotto, nell'ordine;
-- "titolo": l'angolo in una riga;
+- "titolo": l'angolo in una riga, che diventa il titolo del reel: DIVERSO per ogni angolo (mai due titoli che dicono la stessa cosa, come «Come si svolge l'esame» due volte);
 - "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA);
 - "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con ${E.perche}, nessun altro usa questa spiegazione);
 - "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre errori»): il reel ne spiega una sola;
@@ -408,7 +427,7 @@ STRUTTURA (5 sezioni, in quest'ordine):
 1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito. Se il gancio promette un numero di cose («due abitudini», «tre errori»), lo script le dice tutte, una per una; meglio un gancio su una cosa sola.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}), con un'immagine che resta in testa ed è corretta (es. «${E.immagine}»). È il meccanismo che convince.
-${visitaEsame ? `4. AZIONE (in questo script la casella si chiama «${nomeAzione}»): il tema è una visita o un esame, quindi NIENTE esercizi, gesti col corpo, respirazioni o autotest da fare a casa. Di' in una o due frasi come si svolge e cosa portare (i referti e gli esami già fatti, l'elenco dei farmaci che prendi), usando solo i Fatti del Kit e quello che vale per ogni visita. Durata, costi, digiuno, farmaci da sospendere e ogni altra preparazione si dicono solo se sono nei Fatti del Kit: altrimenti di' di chiederli in segreteria quando si prenota. Niente frase di cautela.` : `4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}`}
+${visitaEsame ? `4. AZIONE (in questo script la casella si chiama «${nomeAzione}»): il tema è una visita o un esame, quindi NIENTE esercizi, gesti col corpo, respirazioni o autotest da fare a casa. Di' in una o due frasi ${angolo ? "la cosa da sapere dell'angolo di questo script (in «Azione da far provare» qui sotto): i referti o l'elenco dei farmaci solo se l'angolo parla di questo (gli altri script del lotto hanno ognuno la sua cosa)" : "come si svolge e cosa portare (i referti e gli esami già fatti, l'elenco dei farmaci che prendi)"}, usando solo i Fatti del Kit e quello che vale per ogni visita. Durata, costi, digiuno, farmaci da sospendere e ogni altra preparazione si dicono solo se sono nei Fatti del Kit: altrimenti di' di chiederli in segreteria quando si prenota. Niente frase di cautela.` : `4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}`}
 5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} ${E.parolaCta} nei commenti e ti ${isPlural ? "diciamo" : "dico"} cosa guardare»). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), ${fisioDiSempre ? "mai DIETA, FARMACI o simili" : "mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro)"}, e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
@@ -425,11 +444,12 @@ ${regoleComuni}
 Rispondi SOLO con JSON valido.`;
 
     const primaNonCausa = E.nonCause.split(",")[0].trim();
-    const userPrompt = `TEMA DEL REEL: "${topic.trim()}"${istruzionePromozione}
+    const userPrompt = `TEMA DEL REEL: "${temaPerIlModello.trim()}"${istruzionePromozione}
 Resta su QUESTO tema dall'inizio alla fine, anche se ${ilLuogo} si occupa di altro.
 DURATA: ${durata} secondi = ${P.obiettivo} parole in tutto (tra ${P.min} e ${P.max}).
 TIPO DI GANCIO: ${gancio.nome}, cioè ${gancio.istruzione}.${angolo ? `
-ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: seguilo):
+ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: seguilo):${angolo.titolo ? `
+- Titolo del reel: parti da «${angolo.titolo}» (diverso dai titoli degli altri script)` : ""}
 - Idea: ${angolo.idea || angolo.titolo}
 - Perché succede (la SPIEGAZIONE racconta questo meccanismo, con parole tue, e non quello degli altri script): ${angolo.perche || "scegline uno diverso da quelli degli altri script del lotto"}
 - Gancio da cui partire: «${angolo.gancio}» (puoi limarlo, non cambiarne l'idea)${angolo.errore ? `
@@ -437,8 +457,8 @@ ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: 
 - Azione da far provare: ${angolo.azione}
 - Parola della CTA: ${(altraProfessione && ctaSulCampoAltrui(angolo.parola_cta) ? "" : angolo.parola_cta) || "scegline una legata a questo angolo"}` : quanti > 1 ? `
 Questo è lo script ${Number(variante) + 1} di ${quanti}: gli altri usano altri tipi di gancio. Scegli anche un angolo tuo sul tema (una causa, un errore, un segnale, un falso mito), non il più ovvio.` : ""}${altri.length ? `
-GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (gancio, azione, parola della CTA e perché succede devono essere diversi: la SPIEGAZIONE di questo script non racconta il meccanismo di un altro, nemmeno con altre parole):
-${altri.map((a) => `- gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · chiusura «${a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}`).join("\n")}${altri.some((a) => a.tesi) ? `
+GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (titolo, gancio, azione, parola della CTA e perché succede devono essere diversi: la SPIEGAZIONE di questo script non racconta il meccanismo di un altro, nemmeno con altre parole):
+${altri.map((a) => `- ${a.titolo ? `titolo «${a.titolo}» · ` : ""}gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · chiusura «${a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}`).join("\n")}${altri.some((a) => a.tesi) ? `
 E dicono queste cose: lo script è diverso ma NON le contraddice (se un altro mette ${primaNonCausa} fra le cause, questo non dice che ${primaNonCausa} non c'entra, e viceversa):
 ${altri.filter((a) => a.tesi).map((a) => `- «${a.tesi}»`).join("\n")}` : ""}` : ""}
 
@@ -557,7 +577,10 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
         caption = paragrafi.join("\n\n");
       }
       if (sanitario) caption = captionConRimandoMedico(captionCautelaSoloSeServe(caption, { conAzione }));
-      return { ...p, titolo_reel: detto.titolo || p?.titolo_reel, sezioni, caption_instagram: caption };
+      // Prova del 10/12/2026: «Come riconoscere un melanoma da soli» restava
+      // nel titolo 10 volte su 10.
+      const titolo = String(detto.titolo || p?.titolo_reel || "");
+      return { ...p, titolo_reel: sanitario ? senzaDiagnosiDaSoli(titolo) : titolo, sezioni, caption_instagram: caption };
     };
     parsed = finalizza(parsed);
 
@@ -617,7 +640,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (promesso) correggi.push(`il gancio promette «${promesso}» ma lo script ne spiega una sola: dille tutte, una per una, oppure riscrivi il gancio su una cosa sola`);
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
-      for (const d of doppioneDi(pezziDelloScript(sezioniDi(p)), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      for (const d of doppioneDi(pezziDelloScript(sezioniDi(p), p?.titolo_reel), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      // Prova del 10/12/2026: sul melanoma, 5 script su 10 senza il dermatologo.
+      if (diagnosiChiesta && !nominaChiValuta(parlato(p), chiValuta)) correggi.push(`lo script non dice chi fa la diagnosi: aggiungi una frase col soggetto, per esempio «Solo ${chiValuta} può dirti cos'è: se noti uno di questi segnali, prenota una visita»`);
       // Revisione 16 (note v9): frasi dette due volte e lo stesso verbo ripetuto.
       for (const r of refusiDelTesto(parlato(p)).filter((v) => !v.sostituzione).slice(0, 3)) correggi.push(`${r.perche.replace(/\.$/, "")}${r.frase ? ` nella frase «${r.frase}»` : ""}: ${r.proposta}`);
       for (const c of contraddizioniCon(parlato(p), tesiAltri)) correggi.push(`lo script ${c}: non smentire gli altri script del lotto, scegli un'altra causa o un altro errore`);
@@ -661,6 +686,28 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
         (esito2.correggi.length <= esito.correggi.length + 1 && !(esito2.durataFuori && !esito.durataFuori))
       );
       if (meglio) { parsed = secondo; esito = esito2; }
+    }
+
+    // Prova delle dieci generazioni (10/12/2026): quello che i due giri di
+    // correzione non hanno sistemato si sistema qui. Sul melanoma, la frase
+    // col soggetto («solo il dermatologo può dirti cos'è»); sul parcheggio
+    // che il Kit non ha, le frasi inventate escono e resta «chiedi le
+    // indicazioni quando prenoti».
+    if (sanitario && (diagnosiChiesta || diagnosiDaSoli(testoScript(parsed)).length > 0)) {
+      parsed.sezioni = scriptConChiValuta(sezioniDi(parsed), chiValuta);
+    }
+    const datiDaTogliere = datiMancanti.filter((d) => d === "parcheggio" || d === "indirizzo");
+    if (datiDaTogliere.length) {
+      const pulito = scriptSenzaDatiInventati(
+        { sezioni: sezioniDi(parsed), caption: String(parsed.caption_instagram || ""), titolo: String(parsed.titolo_reel || "") },
+        datiDaTogliere, testoKit, `Prima di venire ${doveArrivi}: cosa sapere`,
+      );
+      if (pulito.tolte) {
+        parsed.sezioni = pulito.sezioni;
+        parsed.caption_instagram = pulito.caption;
+        parsed.titolo_reel = pulito.titolo;
+        console.log("generate-reel-script: tolte le frasi su dati che il Kit non ha", { dati: datiDaTogliere });
+      }
     }
 
     // Revisione v7 (come nei post): quello che dopo la correzione manda

@@ -24,6 +24,8 @@
 import {
   FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, refusiDelTesto, rimandoConSoggetto, senzaRefusi, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
   promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, toccaFarmaci, type ContenutoPrecedente, type Voce,
+  avvisoDiagnosiDaSoli, chiFaLaDiagnosi, diagnosiDaSoli, fraseChiValuta, fraseChiediDato, fraseCheRimanda, istruzioneDiagnosiDaSoli, nominaChiValuta,
+  senzaDatiChiestiInventati, senzaDiagnosiDaSoli,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
 import type { ChiPubblica, ProfessionEsempi } from './profession.ts';
@@ -369,6 +371,11 @@ export interface PezziScript {
   azione: string;
   cta: string;
   /**
+   * Prova delle dieci generazioni (10/12/2026): il titolo, perché due script
+   * dello stesso lotto non si chiamino tutti «Come si svolge l'ecografia».
+   */
+  titolo?: string;
+  /**
    * Revisione v7: la tesi dello script (la RISPOSTA), passata agli altri
    * del lotto perché non la contraddicano («la scelta del cuscino» contro
    * «Il tuo cuscino forse non c'entra nulla»).
@@ -399,13 +406,15 @@ function sezioneDi(sezioni: SezioneTesto[], nome: string): string {
 }
 
 /** Gancio, azione e chiusura di uno script, per confrontarli con gli altri. */
-export function pezziDelloScript(sezioni: SezioneTesto[]): PezziScript {
+export function pezziDelloScript(sezioni: SezioneTesto[], titolo?: unknown): PezziScript {
   const lista = Array.isArray(sezioni) ? sezioni : [];
+  const t = String(titolo ?? '').trim();
   return {
     gancio: sezioneDi(lista, 'GANCIO') || String(lista[0]?.testo ?? '').trim(),
     azione: sezioneDi(lista, 'AZIONE'),
     cta: sezioneDi(lista, 'CTA') || String(lista[lista.length - 1]?.testo ?? '').trim(),
     tesi: [sezioneDi(lista, 'RISPOSTA'), sezioneDi(lista, 'SPIEGAZIONE')].filter(Boolean).join(' ').slice(0, 400),
+    ...(t ? { titolo: t } : {}),
   };
 }
 
@@ -509,11 +518,53 @@ export function parolaDellaCta(cta: unknown): string {
   return dopo ? parolaMaiuscola(dopo) : '';
 }
 
+// Prova delle dieci generazioni (10/12/2026), lotti da cinque sull'ecografia:
+// in 2 lotti su 10 tre script si chiamavano «Come si svolge l'ecografia», e
+// «porta i referti precedenti» tornava in 3 caselle «Cosa aspettarti» su 5.
+// Il controllo del lotto guardava gancio, gesto e parola della CTA, non il
+// titolo né la cosa da portare.
+
+/** Due titoli quasi uguali: le stesse parole, o quattro su cinque di quelle che contano. */
+export function titoliQuasiUguali(a: unknown, b: unknown): boolean {
+  const pulito = (s: unknown) => piano(String(s ?? '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const pa = pulito(a);
+  const pb = pulito(b);
+  if (!pa || !pb) return false;
+  return pa === pb || somiglianzaParole(pa, pb) >= 0.8;
+}
+
+const COSE_DA_PORTARE: [RegExp, string][] = [
+  [/(?:^|[^\p{L}])refert\p{L}*/iu, 'i referti'],
+  [/(?:^|[^\p{L}])(?:esami\s+(?:precedent|già|fatt|recent|del\s+sangue)\p{L}*|analisi)(?![\p{L}])/iu, 'gli esami già fatti'],
+  [/(?:^|[^\p{L}])(?:farmac|medicin)\p{L}*/iu, "l'elenco dei farmaci"],
+  [/(?:^|[^\p{L}])(?:impegnativ|ricett|prescrizion)\p{L}*/iu, "l'impegnativa"],
+  [/(?:^|[^\p{L}])(?:tessera\s+sanitaria|document\p{L}*)(?![\p{L}])/iu, 'i documenti'],
+];
+const VERBO_PORTARE = /(?:^|[^\p{L}])(?:port[aio]\p{L}*|tieni\s+pront\p{L}*|prepar\p{L}*|ricordat\p{L}*|abbi\s+con\s+te|metti\s+in\s+borsa)(?![\p{L}])/iu;
+
+/** Le cose da portare alla visita che una casella AZIONE nomina («porta i referti e l'elenco dei farmaci»). */
+export function coseDaPortare(azione: unknown): string[] {
+  const out: string[] = [];
+  for (const f of String(azione ?? '').match(/[^.!?\n]+[.!?]*/gu) || []) {
+    if (!VERBO_PORTARE.test(f)) continue;
+    for (const [re, nome] of COSE_DA_PORTARE) if (re.test(f) && !out.includes(nome)) out.push(nome);
+  }
+  return out;
+}
+
 /** Perché `nuovo` è un doppione di uno degli `altri` (vuoto se non lo è). */
 export function doppioneDi(nuovo: PezziScript, altri: PezziScript[]): string[] {
   const perche: string[] = [];
+  const mieDaPortare = coseDaPortare(nuovo.azione);
   for (const a of Array.isArray(altri) ? altri : []) {
     if (!a) continue;
+    if (nuovo.titolo && a.titolo && titoliQuasiUguali(nuovo.titolo, a.titolo)) {
+      perche.push(`il titolo è quasi uguale a «${a.titolo}»`);
+    }
+    const stesse = mieDaPortare.filter((c) => coseDaPortare(a.azione).includes(c));
+    if (stesse.length) {
+      perche.push(`l'azione dice di nuovo di portare ${stesse.length === 1 ? stesse[0] : `${stesse.slice(0, -1).join(', ')} e ${stesse[stesse.length - 1]}`}`);
+    }
     if (nuovo.gancio && a.gancio && giaDetto({ gancio: nuovo.gancio }, [{ gancio: a.gancio }]).length > 0) {
       perche.push(`il gancio è quasi uguale a «${a.gancio}»`);
     }
@@ -595,7 +646,9 @@ export function scriptDaRiprovare(errore: unknown): boolean {
  */
 export function avvisiConRichiesta(avvisi: string[], tema: string, sanitario: boolean): string[] {
   const tutti = [...new Set([...avvisiDellaRichiesta(tema, sanitario), ...(Array.isArray(avvisi) ? avvisi : [])].filter((a) => typeof a === 'string' && a.trim()))];
-  const riscritta = tutti.some((a) => a.startsWith('Ho riscritto la tua richiesta'));
+  // Prova del 10/12/2026: la diagnosi da soli e i dati che il Kit non ha
+  // hanno un loro «Ho riscritto…», che non dice niente della promozione.
+  const riscritta = tutti.some((a) => a.startsWith('Ho riscritto la tua richiesta') && a.includes('profilo sanitario'));
   return riscritta ? tutti.filter((a) => a !== AVVISO_PROMOZIONE) : tutti;
 }
 
@@ -797,6 +850,72 @@ export function captionConRimandoMedico(caption: string): string {
   return fraseNellaCaption(c, FRASE_MEDICO_FARMACI);
 }
 
+// ── Diagnosi da soli e dati inventati nello script finito (prova del 10/12/2026) ──
+
+/** Aggiunge una frase in fondo a un testo, col punto in mezzo. */
+function conFraseInFondo(testo: string, frase: string): string {
+  const t = String(testo || '').trim();
+  return t ? `${t}${/[.!?]$/.test(t) ? '' : '.'} ${frase}` : frase;
+}
+
+/**
+ * Lo script su una diagnosi chiesta da soli: i testi a schermo perdono «da
+ * soli» e, se il parlato non dice chi valuta, in fondo all'AZIONE va la frase
+ * col soggetto («solo il dermatologo può dirti cos'è»). In 5 script su 10 sul
+ * melanoma il dermatologo non c'era.
+ */
+export function scriptConChiValuta<T extends { nome: string; testo: string; testo_a_schermo?: string }>(sezioni: T[], chi: string): T[] {
+  const out = sezioni.map((s) => {
+    if (s.testo_a_schermo === undefined) return s;
+    const a = senzaDiagnosiDaSoli(s.testo_a_schermo);
+    return a === s.testo_a_schermo ? s : { ...s, testo_a_schermo: a };
+  });
+  if (out.length === 0 || nominaChiValuta(out.map((s) => s.testo).join(' '), chi)) return out;
+  const azione = out.findIndex((s) => eSezione(s.nome, 'AZIONE'));
+  const cta = out.findIndex((s) => eSezione(s.nome, 'CTA'));
+  const i = azione >= 0 ? azione : cta > 0 ? cta - 1 : out.length - 1;
+  return out.map((s, k) => (k === i ? { ...s, testo: conFraseInFondo(s.testo, fraseChiValuta(chi)) } : s));
+}
+
+/**
+ * Lo script senza le frasi sul parcheggio o su come si arriva che la
+ * richiesta chiedeva e il Kit non ha (9 script su 10 col fisioterapista).
+ * Dove si toglie, una volta sola, va «Per il parcheggio, chiedi le
+ * indicazioni quando prenoti». Un titolo che lo nomina diventa
+ * `titoloDiRiserva`.
+ */
+export function scriptSenzaDatiInventati<T extends { nome: string; testo: string; testo_a_schermo?: string }>(
+  script: { sezioni: T[]; caption: string; titolo: string },
+  mancanti: string[],
+  kit: string,
+  titoloDiRiserva: string,
+): { sezioni: T[]; caption: string; titolo: string; tolte: boolean } {
+  const togli = (x: string) => senzaDatiChiestiInventati(x, mancanti, kit);
+  const rimando = fraseChiediDato(mancanti);
+  const rimanda = (t: string) => (String(t || '').match(/[^.!?\n]+[.!?]*/gu) || [])
+    .some((f) => fraseCheRimanda(f) && !/\?\s*$/u.test(f) && /parcheg|posteggi|indicazion|arriv/iu.test(f));
+  const pulite = script.sezioni.map((s) => {
+    const testo = togli(s.testo);
+    const schermo = s.testo_a_schermo === undefined ? undefined : togli(s.testo_a_schermo);
+    return { s, testo, schermo, cambiata: testo !== s.testo };
+  });
+  // Il rimando va una volta sola: nella sezione rimasta vuota (meglio
+  // l'AZIONE), altrimenti nell'AZIONE o nella prima sezione toccata.
+  const giaRimanda = script.sezioni.some((s) => rimanda(s.testo));
+  const vuote = pulite.map((x, i) => (x.cambiata && !x.testo ? i : -1)).filter((i) => i >= 0);
+  const toccate = pulite.map((x, i) => (x.cambiata ? i : -1)).filter((i) => i >= 0);
+  const azione = (lista: number[]) => lista.find((i) => eSezione(pulite[i].s.nome, 'AZIONE'));
+  const dove = giaRimanda && vuote.length === 0 ? -1 : (azione(vuote) ?? vuote[0] ?? azione(toccate) ?? toccate[0] ?? -1);
+  const sezioni = pulite.map(({ s, testo, schermo }, i) => {
+    if (testo === s.testo && schermo === s.testo_a_schermo) return s;
+    const nuovo = i !== dove ? testo : eSezione(s.nome, 'CTA') ? `${rimando} ${testo}`.trim() : conFraseInFondo(testo, rimando);
+    return { ...s, testo: nuovo, ...(schermo === undefined ? {} : { testo_a_schermo: schermo || (i === dove ? 'Chiedi quando prenoti' : '') }) };
+  });
+  const caption = togli(script.caption);
+  const titolo = togli(script.titolo) !== script.titolo ? titoloDiRiserva : script.titolo;
+  return { sezioni, caption, titolo, tolte: toccate.length > 0 || sezioni.some((x, i) => x !== script.sezioni[i]) || caption !== script.caption || titolo !== script.titolo };
+}
+
 // ── Avvisi sulla richiesta (in testa ai risultati) ──
 
 /** Tema promozionale o regalo: si scrive la versione informativa (v4, v5). */
@@ -811,15 +930,19 @@ export const AVVISO_PROMOZIONE = 'Questo è un messaggio promozionale: per un sa
  * stessa cosa.
  */
 export function avvisiDellaRichiesta(tema: string, sanitario: boolean): string[] {
+  const t = String(tema || '');
+  // Prova delle dieci generazioni (10/12/2026): «Come riconoscere un melanoma
+  // da soli» si ribalta, e lo si dice.
+  const d = sanitario ? diagnosiDaSoli(t)[0] : undefined;
+  const diagnosi = d ? [avvisoDiagnosiDaSoli(d.parole, chiFaLaDiagnosi(t))] : [];
   const r = richiestaRiscritta(tema, sanitario);
-  if (!r) return [];
+  if (!r) return diagnosi;
   // Revisione v7 (08/12/2026): la storia di un paziente col risultato
   // riceveva l'avviso della promozione («Questo è un messaggio
   // promozionale»), e la pagina non diceva di aver cambiato la richiesta.
   // L'avviso della promozione resta solo quando c'è soltanto la promozione.
-  const t = String(tema || '');
   const soloPromozione = claimSanitari(t).length === 0 && storieConEsito(t).length === 0;
-  return soloPromozione ? [AVVISO_PROMOZIONE] : [r];
+  return [soloPromozione ? AVVISO_PROMOZIONE : r, ...diagnosi];
 }
 
 /** Le istruzioni per il modello quando la richiesta va riscritta. */
@@ -837,6 +960,8 @@ export function istruzioneRichiesta(tema: string, sanitario: boolean): string {
   if (claim.length) {
     righe.push(`LA RICHIESTA CONTIENE UNA PROMESSA (${[...new Set(claim.map((c) => c.cosa))].join(', ')}): né il titolo né lo script la ripetono, nemmeno come domanda. Parla dello stesso argomento dicendo cosa fai, per chi e come.`);
   }
+  const diagnosi = istruzioneDiagnosiDaSoli(t).trim();
+  if (diagnosi) righe.push(diagnosi);
   return righe.length ? `\n${righe.join('\n')}` : '';
 }
 
@@ -1347,8 +1472,7 @@ export function stimaTempoLotto(n: number): string {
  */
 export function titoliDiversi(lotto: Array<{ titolo?: unknown; gancio?: unknown }>): string[] {
   const out: string[] = [];
-  const pulito = (s: string) => piano(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  const simile = (a: string) => out.some((o) => pulito(o) === pulito(a) || somiglianzaParole(o, a) >= 0.8);
+  const simile = (a: string) => out.some((o) => titoliQuasiUguali(o, a));
   for (const x of Array.isArray(lotto) ? lotto : []) {
     const t = String(x?.titolo ?? '').trim();
     if (t && !simile(t)) {
