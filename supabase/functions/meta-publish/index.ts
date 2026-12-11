@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { idAccountProfessionale, publishSingleImage, publishCarousel, publishStory } from '../_shared/instagramPublish.ts'
 import { giroReel, leggiRigaReel, REEL_COLONNE, type RigaReelDb, type Client } from '../_shared/reelPublish.ts'
 import { REEL_BUCKET, validaDidascalia } from '../_shared/brand/reel.ts'
+import { controllaAccesso } from '../_shared/accesso.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -42,6 +43,17 @@ Deno.serve(async (req) => {
       )
     }
     const verified_user_id = user.id
+
+    // Prova finita o pagamento non andato a buon fine: niente pubblicazioni.
+    {
+      const accesso = await controllaAccesso(supabase, verified_user_id)
+      if (!accesso.ok) {
+        return new Response(
+          JSON.stringify({ success: false, error: accesso.error, motivo: accesso.motivo }),
+          { status: accesso.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+    }
 
     const body = await req.json()
     const {

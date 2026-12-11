@@ -11,6 +11,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
 import { regolaSemaforo, semaforo, gialliDaCorreggere, type OpzioniSemaforo } from "../_shared/brand/semaforo.ts";
 import { chiPubblica, resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
@@ -36,6 +37,8 @@ serve(async (req) => {
   try {
     const auth = await requireAuth(req);
     if (!auth.ok) return risposta({ error: auth.error }, auth.status);
+    const accesso = await controllaAccesso(adminClient(), auth.userId);
+    if (!accesso.ok) return risposta({ error: accesso.error, motivo: accesso.motivo }, accesso.status);
 
     const body = await req.json().catch(() => ({}));
     const frase = pulisci(body?.frase).slice(0, 600);

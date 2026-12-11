@@ -4,6 +4,7 @@ import { idAccountProfessionale, publishToInstagram, publishStory } from "../_sh
 import { adminClient, requireCronSecret } from "../_shared/auth.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { giroReel, REEL_COLONNE, type RigaReelDb, type Client } from "../_shared/reelPublish.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { recordSocialPost, runSocialJob } from "../_shared/socialPublish.ts";
 import { loadConnection, tiktokPublishStatus } from "../_shared/socialApi.ts";
 
@@ -58,7 +59,23 @@ serve(async (req) => {
     }
 
     const results = [];
+    // Prova finita o pagamento non andato a buon fine: il post programmato
+    // non parte e resta «fallito» con il perché (i reel già in elaborazione
+    // su Instagram si lasciano finire).
+    const accessi = new Map<string, Awaited<ReturnType<typeof controllaAccesso>>>();
     for (const post of pronti) {
+      const uid = typeof post.user_id === "string" ? post.user_id : "";
+      if (uid) {
+        if (!accessi.has(uid)) accessi.set(uid, await controllaAccesso(supabase, uid));
+        const accesso = accessi.get(uid)!;
+        if (!accesso.ok) {
+          await supabase.from("published_posts").update({
+            status: "failed", error_message: accesso.error, updated_at: new Date().toISOString(),
+          }).eq("id", post.id);
+          results.push({ id: post.id, success: false, error: accesso.error });
+          continue;
+        }
+      }
       results.push(post.media_type === "reel" ? await processReel(supabase, post) : await processPost(supabase, post));
     }
     for (const reel of inCorso) {

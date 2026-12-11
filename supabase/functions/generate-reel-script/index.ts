@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
@@ -174,6 +175,13 @@ serve(async (req) => {
         const { data: { user } } = await supabase.auth.getUser(token);
         if (user) {
           resolvedUserId = user.id;
+
+          const accesso = await controllaAccesso(supabase, user.id);
+          if (!accesso.ok) {
+            return new Response(JSON.stringify({ error: accesso.error, motivo: accesso.motivo }), {
+              status: accesso.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
 
           // Limite: 25 chiamate al minuto. Un lotto da 10 ne fa fino a 20
           // (1 per gli angoli, 10 script, fino a 9 riscritture dei doppioni).

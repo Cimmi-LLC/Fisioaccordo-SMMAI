@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso, controllaCrediti, creditiPerImmagine } from "../_shared/accesso.ts";
 import { corsHeaders, handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { safeFetch } from "../_shared/ssrf.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
@@ -117,6 +118,10 @@ serve(async (req) => {
     const auth = await requireAuth(req);
     if (!auth.ok) { console.warn("accesso:", auth.error); return jsonResponse(req, { error: messaggioLogin(auth.status) }, auth.status); }
     const verifiedUserId = auth.userId;
+    {
+      const accesso = await controllaAccesso(adminClient(), verifiedUserId);
+      if (!accesso.ok) return jsonResponse(req, { error: accesso.error, motivo: accesso.motivo }, accesso.status);
+    }
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
@@ -377,6 +382,13 @@ serve(async (req) => {
     // senza foto del brand: una slide fallita cade sullo stock senza bloccare
     // le altre.
     const aiMap = new Map<number, { bucket: string; path: string }>();
+    // Crediti: le immagini fatte dal modello si pagano (nano-2 1, nano-pro 3,
+    // gpt-2 5). Se non bastano ci si ferma prima di spendere.
+    if (aiEnabled && daGenerare.length > 0) {
+      const costo = daGenerare.length * creditiPerImmagine(motoreScelto);
+      const crediti = await controllaCrediti(supabaseAdmin, verifiedUserId, costo);
+      if (!crediti.ok) return jsonResponse(req, { error: crediti.error, motivo: crediti.motivo }, crediti.status);
+    }
     if (aiEnabled && daGenerare.length > 0) {
       const aiErrors: AiErrorLog = [];
       console.log(
