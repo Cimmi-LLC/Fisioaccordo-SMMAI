@@ -26,6 +26,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, requireAuth, assertBrandOwnership, requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
@@ -469,6 +470,8 @@ serve(async (req) => {
     const userId = auth.userId;
 
     const supabase = adminClient();
+    const accesso = await controllaAccesso(supabase, userId);
+    if (!accesso.ok) return jsonResponse(req, { error: accesso.error, motivo: accesso.motivo }, accesso.status);
     const body = await req.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonResponse(req, { error: "Richiesta non valida: ricarica la pagina e riprova." }, 400);
 

@@ -11,6 +11,7 @@
 // social-pubblici, sempre sotto la cartella dell'utente.
 
 import { adminClient, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { validateTikTokOptions } from "../_shared/social/socialCore.ts";
 import { loadConnection, tiktokCreatorInfo } from "../_shared/socialApi.ts";
@@ -32,6 +33,8 @@ Deno.serve(async (req) => {
     if (!auth.ok) return jsonResponse(req, { success: false, error: auth.error }, auth.status);
     const userId = auth.userId;
     const admin = adminClient();
+    const accesso = await controllaAccesso(admin, userId);
+    if (!accesso.ok) return jsonResponse(req, { success: false, error: accesso.error, motivo: accesso.motivo }, accesso.status);
     const body = await req.json().catch(() => ({}));
 
     const connectionId = body.connection_id;

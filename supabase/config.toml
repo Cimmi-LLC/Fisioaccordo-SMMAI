@@ -51,6 +51,9 @@ verify_jwt = false
 [functions.meta-publish]
 verify_jwt = false
 
+[functions.stripe-webhook]
+verify_jwt = false
+
 [functions.meta-data-deletion]
 verify_jwt = false
 

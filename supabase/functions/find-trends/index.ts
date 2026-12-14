@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, assertBrandOwnership, requireAuth, requireWithinRateLimit } from "../_shared/auth.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { resolveProfession, soloDalBrand, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
@@ -54,6 +55,12 @@ serve(async (req) => {
         return new Response(JSON.stringify({ error: rl.error }), {
           status: 429,
           headers: { ...corsHeaders, "Content-Type": "application/json", "Retry-After": String(rl.retryAfter ?? 60) },
+        });
+      }
+      const accesso = await controllaAccesso(supabaseAdmin, auth.userId);
+      if (!accesso.ok) {
+        return new Response(JSON.stringify({ error: accesso.error, motivo: accesso.motivo }), {
+          status: accesso.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
     }

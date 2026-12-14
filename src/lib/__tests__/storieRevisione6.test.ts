@@ -262,7 +262,8 @@ describe('v6 Storie, 5. il nome del modello non si mostra', () => {
     // Ogni errore che esce dalla funzione è uno dei messaggi scritti per le persone.
     const errori = [...funzione.matchAll(/JSON\.stringify\(\{\s*error:\s*([^}]+?)\s*\}/g)].map((m) => m[1]);
     expect(errori.length).toBeGreaterThanOrEqual(5);
-    for (const e of errori) expect(e).toMatch(/^(?:MESSAGGI\.\w+|userMsg)$/);
+    // Dall'11/12/2026 anche il blocco dell'abbonamento (frasi in _shared/accesso.ts, MESSAGGI_ACCESSO).
+    for (const e of errori) expect(e).toMatch(/^(?:MESSAGGI\.\w+|userMsg|accesso\.error, motivo: accesso\.motivo)$/);
     const messaggi = funzione.slice(funzione.indexOf('const MESSAGGI = {'), funzione.indexOf('};', funzione.indexOf('const MESSAGGI = {')));
     const frasi = [...messaggi.matchAll(/["`]([^"`]+)["`]/g)].map((m) => m[1]);
     expect(frasi).toHaveLength(7);

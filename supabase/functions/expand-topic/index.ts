@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { controllaAccesso } from "../_shared/accesso.ts";
 import { delLuogo, resolveProfession, soloDalBrand, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, profiloDelTema } from "../_shared/brand/specialisti.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
@@ -62,6 +63,12 @@ serve(async (req) => {
         const token = authHeader.replace("Bearer ", "");
         const { data: { user } } = await supabase.auth.getUser(token);
         if (user) {
+          const accesso = await controllaAccesso(supabase, user.id);
+          if (!accesso.ok) {
+            return new Response(JSON.stringify({ error: accesso.error, motivo: accesso.motivo }), {
+              status: accesso.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
           // brandId esplicito quando il client lo passa (utenti multi-brand);
           // altrimenti il primo brand dell'utente, mai maybeSingle su piu righe.
           let brandQuery = supabase

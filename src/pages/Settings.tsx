@@ -9,6 +9,7 @@ import MetaConnection from '@/components/MetaConnection';
 import SocialConnections from '@/components/SocialConnections';
 import AccountPreferences from '@/components/settings/AccountPreferences';
 import SaldoCrediti from '@/components/settings/SaldoCrediti';
+import Abbonamento from '@/components/settings/Abbonamento';
 
 const Settings: React.FC = () => {
   const navigate = useNavigate();
@@ -42,6 +43,7 @@ const Settings: React.FC = () => {
       {/* Content */}
       <div className="max-w-3xl mx-auto px-4 py-8">
         {/* Revisione v5 (02/12/2026): il saldo in alto, con il costo di ogni generazione. */}
+        <Abbonamento />
         <SaldoCrediti />
         <Tabs defaultValue="social">
           <TabsList

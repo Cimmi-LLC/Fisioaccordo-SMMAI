@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { REEL_BUCKET, validaDidascalia } from "../_shared/brand/reel.ts";
+import { controllaAccesso } from "../_shared/accesso.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,6 +33,14 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: "Non autorizzato" }), {
         status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+    {
+      const accesso = await controllaAccesso(createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY), user.id);
+      if (!accesso.ok) {
+        return new Response(JSON.stringify({ error: accesso.error, motivo: accesso.motivo }), {
+          status: accesso.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
     }
 
     const body = await req.json();
