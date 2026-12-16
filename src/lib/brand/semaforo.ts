@@ -2103,7 +2103,7 @@ export function causeOpposte(testoNuovo: string, ultimi: ContenutoPrecedente[] |
 const parolaInMaiuscolo = (cta: string): string => cta.match(/(?:^|[^\p{L}])([A-ZÀÈÉÌÒÙ]{3,})(?![\p{L}])/u)?.[1] || '';
 
 export function regolaUltimiContenuti(ultimi: ContenutoPrecedente[], massimo = 12, opz: { soloParolaCta?: boolean } = {}): string {
-  const chiusura = (cta?: string): string => {
+  const chiusura = (cta?: string | null): string => {
     if (!cta) return '';
     const parola = opz.soloParolaCta ? parolaInMaiuscolo(cta) : '';
     return parola ? `parola della chiusura: ${parola}` : opz.soloParolaCta ? '' : `chiusura: ${cta}`;
