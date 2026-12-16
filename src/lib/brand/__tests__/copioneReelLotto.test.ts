@@ -23,7 +23,7 @@ describe('angoli del lotto', () => {
         { tipo_gancio: 'domanda', titolo: 'Antidolorifici', gancio: 'Mal di testa dal collo e la pastiglia non basta?', azione: 'Gira piano la testa a destra e a sinistra prima di alzarti', parola_cta: 'collo' },
         { tipo_gancio: 'domanda', titolo: 'Errore del mattino', gancio: 'Fai un errore comune ogni mattina', errore: 'guardare il telefono a letto col collo piegato', azione: 'Tieni il telefono all\'altezza degli occhi per una settimana', parola_cta: 'COLLO' },
         { tipo_gancio: 'lista', titolo: 'Copia', gancio: 'Mal di testa dal collo e la pastiglia non basta mai?', azione: 'Altro gesto', parola_cta: 'TESTA' },
-        { tipo_gancio: 'lista', titolo: 'Tre segnali', gancio: 'Tre segnali che il mal di testa parte dal collo', azione: 'Nota se peggiora dopo ore al computer', parola_cta: 'SEGNALI' },
+        { tipo_gancio: 'lista', titolo: 'Tre segnali', gancio: 'Tre segnali che il mal di testa parte dal collo', elenco: ['il collo rigido al mattino', 'il fastidio dopo ore al computer', 'la testa pesante la sera'], azione: 'Nota se peggiora dopo ore al computer', parola_cta: 'SEGNALI' },
       ],
     }, 3);
     expect(a).toHaveLength(3);

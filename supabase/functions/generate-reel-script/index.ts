@@ -21,12 +21,14 @@ import {
   captionCautelaSoloSeServe, captionConRimandoMedico, cautelaSoloSeServe, citazioniNelParlato, contaParole, contraddizioniCon,
   ctaSulCampoAltrui, doppioneDi, eSezione, elencoNicchia, erroreDettoSubito, frasiInsicure, gancioPerVariante, gestoDellAzione, hashtagDiNicchia, kitHashtagDelCentro,
   etichettaDellAzione, refusiDelTesto, senzaRefusi, temaDiVisitaOEsame,
-  istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
+  istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolaDellaCta, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
   tempiDaParole, temaChiedeFattiStudio, tipiGancio, vociPersona, type AngoloReel, type PezziScript,
   scriptConChiValuta, scriptSenzaDatiInventati,
+  azioneDiceCosaFare, schermiCoerenti, schermiPieni, scriptConCosaFare, scriptSenzaNumeroPromesso, senzaDigiunoDiGiorni,
 } from "../_shared/brand/copioneReel.ts";
 import { angoliSenzaRipetizioni } from "../_shared/brand/lottoReel.ts";
-import { AVVISO_TELEFONO, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
+import { chiusuraPer, scriptConChiusuraNuova } from "../_shared/brand/chiusuraReel.ts";
+import { AVVISO_TELEFONO, arrivareSenzaFemminile, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
 
 // Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
@@ -360,7 +362,8 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
       regolaCoseDelBrand(coseDaNonDire),
       regolaTono(tonoVoce, Number(variante) || undefined, E),
       regolaFattiStudio(fattiStudio),
-      regolaUltimiContenuti(ultimi),
+      // Prova dal vivo del 16/12/2026: con la frase intera il modello la copiava.
+      regolaUltimiContenuti(ultimi, 12, { soloParolaCta: true }),
       regolaData(oggi),
     ].filter(Boolean).join("\n\n");
     // Promozione, regalo o promessa nella richiesta: cosa non riscrivere.
@@ -382,7 +385,8 @@ Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "titolo": l'angolo in una riga, che diventa il titolo del reel: DIVERSO per ogni angolo (mai due titoli che dicono la stessa cosa, come «Come si svolge l'esame» due volte);
 - "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA);
 - "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con ${E.perche}, nessun altro usa questa spiegazione);
-- "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre errori»): il reel ne spiega una sola;
+- "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre passaggi»): il reel ne spiega una sola. Solo per «lista» il gancio può dire quante cose sono (due o tre), e «elenco» le scrive tutte;
+- "elenco": solo per «lista», le cose promesse dal gancio, una per una, in poche parole concrete (tante quante ne dice il gancio); altrimenti [];
 - "errore": solo per «negativo», l'errore concreto in parole semplici (es. «${E.erroreConcreto}»), che il reel dirà subito; altrimenti "";
 - "azione": ${visitaEsame ? "UNA cosa da sapere prima di venire, DIVERSA per ogni angolo (come si svolge, cosa portare, cosa chiedere quando prenoti; i referti o i farmaci da portare in UN angolo solo): mai un esercizio, un gesto col corpo, una respirazione o un autotest, mai «non serve» per una cosa che il medico può chiedere durante l'esame" : movimento ? "UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento)" : `UNA cosa concreta e sicura da provare da soli (${E.azioneSicura}), DIVERSA per ogni angolo (mai due volte la stessa)`};
 - "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (${movimento ? "non tutte la stessa zona del corpo" : "non tutte la stessa parola"}).
@@ -391,7 +395,7 @@ Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa 
 Tipi di gancio, nell'ordine:
 ${tipiLotto.map((t, i) => `${i + 1}. ${t.id} (${t.nome}): ${t.istruzione}`).join("\n")}
 
-Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche":"…","gancio":"…","errore":"…","azione":"…","parola_cta":"…"}]}`;
+Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche":"…","gancio":"…","errore":"…","elenco":[],"azione":"…","parola_cta":"…"}]}`;
       const r = await callGeminiWithRetry({
         apiKey: GEMINI_API_KEY,
         maxRetries: 2,
@@ -441,7 +445,7 @@ STRUTTURA (5 sezioni, in quest'ordine):
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}), con un'immagine che resta in testa ed è corretta (es. «${E.immagine}»). È il meccanismo che convince.
 ${visitaEsame ? `4. AZIONE (in questo script la casella si chiama «${nomeAzione}»): il tema è una visita o un esame, quindi NIENTE esercizi, gesti col corpo, respirazioni o autotest da fare a casa. Di' in una o due frasi ${angolo ? "la cosa da sapere dell'angolo di questo script (in «Azione da far provare» qui sotto): i referti o l'elenco dei farmaci solo se l'angolo parla di questo (gli altri script del lotto hanno ognuno la sua cosa)" : "come si svolge e cosa portare (i referti e gli esami già fatti, l'elenco dei farmaci che prendi)"}, usando solo i Fatti del Kit e quello che vale per ogni visita. Durata, costi, digiuno, farmaci da sospendere e ogni altra preparazione si dicono solo se sono nei Fatti del Kit: altrimenti di' di chiederli in segreteria quando si prenota. Niente frase di cautela, e dopo l'elenco dei farmaci da portare niente «Se te l'ha indicato il medico…». Mai dire che non serve una cosa che il medico può chiedere durante l'esame (trattenere il respiro, cambiare posizione, stare fermi). Mai inventare cose ${delLuogo(prof.profile)} (un'app, una bacheca, strumenti speciali, il referto pronto subito) che i Fatti del Kit non dicono.` : `4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}`}
-5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} ${E.parolaCta} nei commenti e ti ${isPlural ? "diciamo" : "dico"} cosa guardare»). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), ${fisioDiSempre ? "mai DIETA, FARMACI o simili" : "mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro)"}, e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
+5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema, come ${E.parolaCta} (parti dalla chiusura indicata per questo script, qui sotto nella richiesta). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), ${fisioDiSempre ? "mai DIETA, FARMACI o simili" : "mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro)"}, e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
 
@@ -456,6 +460,9 @@ ${regoleComuni}
 
 Rispondi SOLO con JSON valido.`;
 
+    // Prova dal vivo del 16/12/2026: ogni script parte da una chiusura diversa,
+    // che gli ultimi contenuti del brand non hanno usato.
+    const opzChiusura = { variante: Number(variante) || 0, ultime: ultimi.map((u) => u.cta), altre: altri.map((a) => a.cta), io: !isPlural, visita: visitaEsame };
     const primaNonCausa = E.nonCause.split(",")[0].trim();
     const userPrompt = `TEMA DEL REEL: "${temaPerIlModello.trim()}"${istruzionePromozione}
 Resta su QUESTO tema dall'inizio alla fine, anche se ${ilLuogo} si occupa di altro.
@@ -467,13 +474,16 @@ ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: 
 - Perché succede (la SPIEGAZIONE racconta questo meccanismo, con parole tue, e non quello degli altri script): ${angolo.perche || "scegline uno diverso da quelli degli altri script del lotto"}
 - Gancio da cui partire: «${angolo.gancio}» (puoi limarlo, non cambiarne l'idea)${angolo.errore ? `
 - L'errore da DIRE entro la frase dopo il gancio, con parole concrete: ${angolo.errore}` : ""}
-- Azione da far provare: ${angolo.azione}
+${angolo.elenco?.length ? `- Le cose che il gancio promette: dille TUTTE nella RISPOSTA o nella SPIEGAZIONE, numerate a voce (la prima…, la seconda…): ${angolo.elenco.map((x, i) => `${i + 1}) ${x}`).join("; ")}
+` : ""}- Azione da far provare: ${angolo.azione}
 - Parola della CTA: ${(altraProfessione && ctaSulCampoAltrui(angolo.parola_cta) ? "" : angolo.parola_cta) || "scegline una legata a questo angolo"}` : quanti > 1 ? `
 Questo è lo script ${Number(variante) + 1} di ${quanti}: gli altri usano altri tipi di gancio. Scegli anche un angolo tuo sul tema (una causa, un errore, un segnale, un falso mito), non il più ovvio.` : ""}${altri.length ? `
 GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (titolo, gancio, azione, parola della CTA e perché succede devono essere diversi: la SPIEGAZIONE di questo script non racconta il meccanismo di un altro, nemmeno con altre parole):
-${altri.map((a) => `- ${a.titolo ? `titolo «${a.titolo}» · ` : ""}gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · chiusura «${a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}`).join("\n")}${altri.some((a) => a.tesi) ? `
+${altri.map((a) => `- ${a.titolo ? `titolo «${a.titolo}» · ` : ""}gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · parola della chiusura «${parolaDellaCta(a.cta) || a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}`).join("\n")}${altri.some((a) => a.tesi) ? `
 E dicono queste cose: lo script è diverso ma NON le contraddice (se un altro mette ${primaNonCausa} fra le cause, questo non dice che ${primaNonCausa} non c'entra, e viceversa):
 ${altri.filter((a) => a.tesi).map((a) => `- «${a.tesi}»`).join("\n")}` : ""}` : ""}
+
+CHIUSURA DI QUESTO SCRIPT: parti da «${chiusuraPer("PAROLA", opzChiusura)}», con la tua parola al posto di PAROLA. Puoi limarla sul tema; la stessa frase va dopo 👉 nella didascalia.
 
 Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
 {
@@ -575,7 +585,14 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (detto.numero) numeroSpostato = detto.numero;
       // Revisione 16 (note v9): i refusi sicuri si correggono prima di mostrare
       // lo script («del eco» → «dell'eco», «visita dermatologa» → «visita dermatologica»).
-      let sezioni = detto.sezioni.map((x) => ({ ...x, testo: senzaRefusi(x.testo), testo_a_schermo: senzaRefusi(x.testo_a_schermo) }));
+      // Prova dal vivo del 16/12/2026: «digiuno nei giorni precedenti»,
+      // «arrivare preparata» a un target di uomini e donne.
+      const perTutti = targetPazienti !== undefined && !parlaDiDonne(targetPazienti) && !parlaDiDonne(topic);
+      const corretto = (t: string) => {
+        const pulito = sanitario ? senzaDigiunoDiGiorni(senzaRefusi(t), topic) : senzaRefusi(t);
+        return perTutti ? arrivareSenzaFemminile(pulito) : pulito;
+      };
+      let sezioni = detto.sezioni.map((x) => ({ ...x, testo: corretto(x.testo), testo_a_schermo: corretto(x.testo_a_schermo) }));
       if (sanitario) sezioni = rimandoMedicoNelloScript(cautelaSoloSeServe(sezioni));
       const conAzione = sezioni.some((x) => eSezione(x.nome, "AZIONE") && azionePerIlPaziente(x.testo));
       if (!isPlural) {
@@ -583,7 +600,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
           ? { ...x, testo: alSingolare(x.testo), testo_a_schermo: alSingolare(x.testo_a_schermo) }
           : x);
       }
-      let caption = senzaRefusi(detto.caption);
+      let caption = corretto(detto.caption);
       if (!isPlural) {
         const paragrafi = caption.split(/\n\s*\n/);
         paragrafi[paragrafi.length - 1] = alSingolare(paragrafi[paragrafi.length - 1]);
@@ -593,7 +610,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       // Prova del 10/12/2026: «Come riconoscere un melanoma da soli» restava
       // nel titolo 10 volte su 10.
       // Prova degli 80 script (16/12/2026): «Le due fasi principali dell ecografia».
-      const titolo = senzaRefusi(String(detto.titolo || p?.titolo_reel || ""));
+      const titolo = corretto(String(detto.titolo || p?.titolo_reel || ""));
       return { ...p, titolo_reel: sanitario ? senzaDiagnosiDaSoli(titolo) : titolo, sezioni, caption_instagram: caption };
     };
     parsed = finalizza(parsed);
@@ -652,8 +669,10 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (!sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && contaParole(x?.testo) >= 8)) correggi.push(visitaEsame ? "manca la sezione AZIONE: come si svolge la visita o l'esame e cosa portare" : "manca la sezione AZIONE: una cosa concreta che la persona può provare da sola");
       if (visitaEsame && sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && azionePerIlPaziente(String(x?.testo || "")))) correggi.push("la sezione AZIONE propone un gesto o un esercizio, ma il tema è una visita o un esame: di' come si svolge e cosa portare, senza niente da fare col corpo");
       // Prova delle 10 generazioni: «Due abitudini serali…» con una sola abitudine.
-      const promesso = numeroNonMantenuto(sezioniDi(p));
-      if (promesso) correggi.push(`il gancio promette «${promesso}» ma lo script ne spiega una sola: dille tutte, una per una, oppure riscrivi il gancio su una cosa sola`);
+      const promesso = numeroNonMantenuto(sezioniDi(p), p?.titolo_reel);
+      if (promesso) correggi.push(`il gancio o il titolo promette «${promesso}» ma lo script non le dice: ${angolo?.elenco?.length ? `dille tutte, una per una (${angolo.elenco.join("; ")})` : "dille tutte, una per una, oppure riscrivi gancio e titolo su una cosa sola"}`);
+      // Prova dal vivo del 16/12/2026: «Il cardiologo esamina la tua storia clinica…».
+      if (visitaEsame && sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && !azioneDiceCosaFare(x?.testo))) correggi.push(`la sezione AZIONE racconta cosa fa il medico ma non dice a chi ascolta cosa fare: aggiungi una cosa concreta da fare prima della visita${angolo?.azione ? ` («${angolo.azione}»)` : ""}`);
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
       for (const d of doppioneDi(pezziDelloScript(sezioniDi(p), p?.titolo_reel), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
@@ -725,6 +744,26 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
         console.log("generate-reel-script: tolte le frasi su dati che il Kit non ha", { dati: datiDaTogliere });
       }
     }
+
+    // Prova dal vivo del 16/12/2026: quello che i giri di correzione hanno
+    // lasciato si sistema qui. Un numero di cose promesso e mai detto esce dal
+    // gancio e dal titolo, un'AZIONE che non dice cosa fare prende la sua
+    // indicazione, la chiusura già usata cambia frase, e nessuna sezione resta
+    // senza testo a schermo.
+    const senzaNumero = scriptSenzaNumeroPromesso({ sezioni: sezioniDi(parsed), caption: String(parsed.caption_instagram || ""), titolo: String(parsed.titolo_reel || "") });
+    if (senzaNumero.tolto) {
+      console.log("generate-reel-script: numero promesso e non detto", { tolto: senzaNumero.tolto });
+      parsed.sezioni = senzaNumero.sezioni;
+      parsed.caption_instagram = senzaNumero.caption;
+      parsed.titolo_reel = senzaNumero.titolo;
+    }
+    if (visitaEsame) parsed.sezioni = scriptConCosaFare(sezioniDi(parsed));
+    const conChiusura = scriptConChiusuraNuova({ sezioni: sezioniDi(parsed), caption: String(parsed.caption_instagram || "") }, opzChiusura);
+    if (conChiusura.cambiata) {
+      parsed.sezioni = conChiusura.sezioni;
+      parsed.caption_instagram = conChiusura.caption;
+    }
+    parsed.sezioni = schermiPieni(schermiCoerenti(sezioniDi(parsed)), parsed.titolo_reel);
 
     // Revisione v7 (come nei post): quello che dopo la correzione manda
     // ancora fuori il professionista dello studio si porta dentro qui

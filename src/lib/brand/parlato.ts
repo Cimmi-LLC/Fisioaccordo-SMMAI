@@ -415,7 +415,18 @@ export function femminileATu(testo: unknown): string[] {
       }
     }
   }
+  for (const m of t.matchAll(ARRIVARE_AL_FEMMINILE)) trovate.add(`${m[2]} ${m[3]}a`);
   return [...trovate];
+}
+
+// Prova dal vivo del 16/12/2026: «segui le indicazioni per arrivare preparata
+// nel modo migliore», con un target di uomini e donne. Solo «arrivare» e
+// «presentarti»: «la pelle può essere preparata» parla di una cosa.
+const ARRIVARE_AL_FEMMINILE = /(^|[^\p{L}])(arrivare|arrivi|arriva|presentarti|presentati|sentirti)\s+((?:già\s+|più\s+|ben\s+)?(?:preparat|pront|rilassat|riposat|informat|tranquill|sicur))a(?![\p{L}])/giu;
+
+/** «Arrivare preparata» → «arrivare preparato»: per un target che non è solo di donne. */
+export function arrivareSenzaFemminile(testo: unknown): string {
+  return String(testo ?? '').replace(ARRIVARE_AL_FEMMINILE, '$1$2 $3o');
 }
 
 // ── Numeri di telefono: a schermo, non a voce ───────────────────────────

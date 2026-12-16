@@ -305,6 +305,12 @@ export interface AngoloReel {
   azione: string;
   /** La parola da scrivere nei commenti, in maiuscolo. */
   parola_cta: string;
+  /**
+   * Prova dal vivo del 16/12/2026: solo per il gancio «Lista», le cose che il
+   * gancio promette, una per una. «Tre passaggi fondamentali compongono la tua
+   * seduta» usciva senza dire quali: 4 script su 25.
+   */
+  elenco?: string[];
 }
 
 function testo(v: unknown, max = 300): string {
@@ -335,7 +341,7 @@ export function sistemaAngoli(raw: unknown, quanti: number): AngoloReel[] {
     if (out.length >= quanti) break;
     if (!v || typeof v !== 'object') continue;
     const a = v as Record<string, unknown>;
-    const gancio = testo(a.gancio, 200);
+    let gancio = testo(a.gancio, 200);
     // Il modello scrive la cautela anche nell'azione dell'angolo: la si toglie
     // (lo script la rimette dove serve), così non rende «uguali» due gesti diversi.
     const azione = gestoDellAzione(testo(a.azione));
@@ -350,8 +356,18 @@ export function sistemaAngoli(raw: unknown, quanti: number): AngoloReel[] {
     if (parola) paroleUsate.add(parola);
     let perche = testo(a.perche);
     if (perche && out.some((o) => o.perche && somiglianzaParole(o.perche, perche) >= 0.6)) perche = '';
+    // Le cose promesse dal gancio «Lista». Se non ci sono tutte, il numero si
+    // toglie dal gancio e dal titolo: lo script non può mantenerlo.
+    const elenco = tipo === 'lista' && Array.isArray(a.elenco) ? a.elenco.map((x) => testo(x, 120)).filter((x) => contaParole(x) >= 2).slice(0, 4) : [];
+    const promesse = Math.max(quanteCose(gancio), quanteCose(testo(a.titolo, 120)));
+    const mantenute = promesse === 0 || elenco.length >= promesse;
+    let titolo = testo(a.titolo, 120) || gancio;
+    if (!mantenute) {
+      gancio = senzaNumeroDiCose(gancio);
+      titolo = senzaNumeroDiCose(titolo);
+    }
     out.push({
-      titolo: testo(a.titolo, 120) || gancio,
+      titolo,
       tipo_gancio: tipo,
       gancio,
       idea: testo(a.idea),
@@ -359,6 +375,7 @@ export function sistemaAngoli(raw: unknown, quanti: number): AngoloReel[] {
       errore: tipo === 'negativo' ? testo(a.errore) : '',
       azione,
       parola_cta: parola,
+      ...(mantenute && promesse > 0 ? { elenco: elenco.slice(0, promesse) } : {}),
     });
   }
   return out;
@@ -675,16 +692,170 @@ export function erroreDettoSubito(sezioni: SezioneTesto[], errore: string): bool
 // ne spiegavano una sola. Un gancio che promette un numero di cose chiede
 // che lo script arrivi alla seconda: se dopo il gancio non c'è nessun segno
 // di una seconda cosa («la seconda», «l'altra», «poi c'è»…), va rivisto.
-const NUMERO_DI_COSE = /(^|[^\p{L}\p{N}])(due|tre|quattro|cinque|[2-5])\s+(?:\p{L}+\s+)?(abitudin\p{L}*|error\p{L}*|cose|segnal\p{L}*|motiv\p{L}*|esercizi\p{L}*|truc\p{L}*|gest[oi]|regol\p{L}*|caus\p{L}*|consigl\p{L}*|mod[oi]|sbagl\p{L}*|mosse|passi)(?![\p{L}])/iu;
-const SECONDA_COSA = /(^|[^\p{L}])(?:second[oaie]|terz[oaie]|quart[oaie]|l['’]altr[oaie]|gli\s+altri|le\s+altre|poi\s+c['’]è|e\s+poi|in\s+più|inoltre|anche\s+(?:la|il|lo|l['’])|numero\s+(?:due|2)|ultim[oaie])(?![\p{L}])/iu;
+// Prova dal vivo del 16/12/2026: «Tre passaggi fondamentali», «Tre momenti
+// della giornata», «Le tre parti della tua ecografia» non si vedevano (parole
+// fuori dall'elenco), e nessuno dei quattro script diceva quali fossero. Il
+// genere serve per togliere il numero («Tre passaggi» → «I passaggi»).
+const COSE_CONTATE: [string, 'i' | 'gli' | 'le'][] = [
+  [String.raw`abitudin[ei]`, 'le'], [String.raw`error[ei]`, 'gli'], ['cose', 'le'], [String.raw`segnal[ei]`, 'i'], [String.raw`motiv[oi]`, 'i'], [String.raw`esercizi[o]?`, 'gli'],
+  [String.raw`trucc?h?[oi]`, 'i'], [String.raw`gest[oi]`, 'i'], [String.raw`regol[ae]|regole`, 'le'], [String.raw`caus[ae]`, 'le'], [String.raw`consigl[io]+`, 'i'], ['mod[oi]', 'i'],
+  [String.raw`sbagli[o]?`, 'gli'], ['mosse', 'le'], ['passi', 'i'], [String.raw`passaggi`, 'i'], ['momenti', 'i'], ['fasi', 'le'], ['parti', 'le'], ['dettagli', 'i'],
+  ['aspetti', 'gli'], ['elementi', 'gli'], ['ragioni', 'le'], ['punti', 'i'], ['domande', 'le'], ['indicazioni', 'le'], ['informazioni', 'le'], ['accorgimenti', 'gli'],
+  ['verità', 'le'], ['segreti', 'i'], ['falsi\\s+miti', 'i'], ['miti', 'i'], ['curiosità', 'le'], ['controlli', 'i'], ['attenzioni', 'le'],
+];
+const NOMI_CONTATI = COSE_CONTATE.map(([n]) => n).join('|');
+const NUMERO_DI_COSE = new RegExp(String.raw`(^|[^\p{L}\p{N}])(due|tre|quattro|cinque|[2-5])\s+(?:\p{L}+\s+)?(${NOMI_CONTATI})(?![\p{L}])`, 'iu');
+const QUANTE: Record<string, number> = { due: 2, tre: 3, quattro: 4, cinque: 5 };
+const SECONDA_COSA = /(^|[^\p{L}])(?:second[oaie]|terz[oaie]|quart[oaie]|l['’]altr[oaie]|gli\s+altri|le\s+altre|poi\s+c['’]è|e\s+poi|in\s+più|inoltre|infine|per\s+ultim[oa]|anche\s+(?:la|il|lo|l['’])|numero\s+(?:due|2)|ultim[oaie]|seguit[oaie]\s+da\p{L}*|(?:continua|prosegue|si\s+conclude|si\s+chiude|termina|finisce)\s+con)(?![\p{L}])/iu;
+// «L'esame unisce l'accoglienza iniziale, l'applicazione del gel e la lettura
+// delle immagini»: le tre cose sono dette, anche senza numerarle.
+const ARTICOLO = String.raw`(?:(?:il|lo|la|i|gli|le|un|uno|una|del|dello|della|dei|degli|delle)\s+|(?:l|un|dell)['’]\s*)`;
+const IN_FILA = new RegExp(String.raw`(?:^|[^\p{L}])${ARTICOLO}\p{L}[^.!?,;:]*,\s+(?:poi\s+)?${ARTICOLO}\p{L}[^.!?]*?(?:,|\s+e)\s+(?:infine\s+)?${ARTICOLO}\p{L}`, 'iu');
 
-/** Il numero promesso dal gancio («due abitudini») se lo script non arriva alla seconda cosa, altrimenti ''. */
-export function numeroNonMantenuto(sezioni: SezioneTesto[]): string {
-  const gancio = sezioneDi(sezioni, 'GANCIO');
-  const m = NUMERO_DI_COSE.exec(gancio);
+/** Quante cose promette una frase («tre passaggi» → 3), altrimenti 0. */
+export function quanteCose(frase: unknown): number {
+  const n = NUMERO_DI_COSE.exec(String(frase ?? ''))?.[2]?.toLocaleLowerCase('it') || '';
+  return n ? QUANTE[n] || Number(n) || 0 : 0;
+}
+
+/**
+ * Il numero promesso dal gancio o dal titolo («due abitudini») se lo script non
+ * arriva alla seconda cosa, altrimenti ''.
+ */
+export function numeroNonMantenuto(sezioni: SezioneTesto[], titolo?: unknown): string {
+  const m = NUMERO_DI_COSE.exec(sezioneDi(sezioni, 'GANCIO')) || NUMERO_DI_COSE.exec(String(titolo ?? ''));
   if (!m) return '';
   const resto = (Array.isArray(sezioni) ? sezioni : []).filter((x) => !eSezione(x.nome, 'GANCIO') && !eSezione(x.nome, 'CTA')).map((x) => String(x.testo ?? '')).join(' ');
-  return SECONDA_COSA.test(resto) ? '' : m[0].replace(/^[^\p{L}\p{N}]+/u, '').trim();
+  return SECONDA_COSA.test(resto) || IN_FILA.test(resto) ? '' : m[0].replace(/^[^\p{L}\p{N}]+/u, '').trim();
+}
+
+/**
+ * Toglie il numero promesso: «Tre passaggi fondamentali compongono…» → «I
+ * passaggi fondamentali compongono…», «Le tre parti» → «Le parti», «seguiamo
+ * tre momenti» → «seguiamo dei momenti», «in tre fasi» → «in fasi».
+ */
+export function senzaNumeroDiCose(testo: unknown): string {
+  const tutti = new RegExp(NUMERO_DI_COSE.source, 'giu');
+  return String(testo ?? '').replace(tutti, (intero: string, prima: string, numero: string, nome: string, indice: number, t: string) => {
+    const inizio = indice + prima.length;
+    const davanti = t.slice(0, inizio);
+    const resto = intero.slice(prima.length + numero.length).trimStart();
+    const art = COSE_CONTATE.find(([n]) => new RegExp(`^(?:${n})$`, 'iu').test(nome))?.[1] || 'i';
+    if (/(?:^|[^\p{L}])(?:i|gli|le|dei|degli|delle|nei|negli|nelle|ai|agli|alle|sui|sugli|sulle|dai|dagli|dalle|quest[ei]|quell[ei]|quei|in|di|a|con|per|su|da|tuoi|tue|nostri|nostre)\s*$/iu.test(davanti)) return `${prima}${resto}`;
+    if (!/[\p{L}\p{N}]/u.test(davanti) || /[.!?:«"“]\s*$/u.test(davanti)) return `${prima}${art.charAt(0).toLocaleUpperCase('it')}${art.slice(1)} ${resto}`;
+    return `${prima}${art === 'i' ? 'dei' : art === 'gli' ? 'degli' : 'delle'} ${resto}`;
+  });
+}
+
+/**
+ * Lo script che promette un numero di cose e, dopo le correzioni, ancora non
+ * le dice: il numero esce da titolo, parlato, testo a schermo e caption.
+ */
+export function scriptSenzaNumeroPromesso<T extends { nome: string; testo: string; testo_a_schermo?: string }>(
+  script: { sezioni: T[]; caption: string; titolo: string },
+): { sezioni: T[]; caption: string; titolo: string; tolto: string } {
+  const tolto = numeroNonMantenuto(script.sezioni, script.titolo);
+  if (!tolto) return { ...script, tolto: '' };
+  return {
+    sezioni: script.sezioni.map((x) => ({ ...x, testo: senzaNumeroDiCose(x.testo), ...(x.testo_a_schermo === undefined ? {} : { testo_a_schermo: senzaNumeroDiCose(x.testo_a_schermo) }) })),
+    caption: senzaNumeroDiCose(script.caption),
+    titolo: senzaNumeroDiCose(script.titolo),
+    tolto,
+  };
+}
+
+// ── Testo a schermo (prova dal vivo del 16/12/2026) ──
+
+const FINE_MONCA = /(?:^|\s)(?:e|ed|o|ma|che|di|a|da|in|con|su|per|tra|fra|il|lo|la|i|gli|le|l['’]|un|uno|una|del|dello|della|dei|degli|delle|al|allo|alla|ai|alle|nel|nella|sul|sulla|se|come|quando|dove|cosa|perché|non|più|molto|ogni|tuo|tua|tuoi|tue|quanto|quanta)$/iu;
+
+/** Un testo a schermo preso dal parlato: la prima frase se è corta, altrimenti il suo inizio fino a una pausa (al massimo sette parole). */
+export function schermoDalParlato(testo: unknown, titolo?: unknown): string {
+  const frase = (String(testo ?? '').match(/[^.!?\n]+[.!?]?/u)?.[0] || '').trim();
+  const domanda = frase.endsWith('?') ? '?' : '';
+  const nuda = frase.replace(/[.!?\s]+$/u, '');
+  if (nuda && contaParole(nuda) <= 7) return `${nuda}${domanda}`;
+  let migliore = '';
+  for (const m of nuda.matchAll(/[,;:]\s+|\s+(?=(?:e|ed|ma|che|perché|quando|mentre|per|così)\s)/giu)) {
+    const pezzo = nuda.slice(0, m.index).trim();
+    const n = contaParole(pezzo);
+    if (n >= 4 && n <= 7 && !FINE_MONCA.test(pezzo)) migliore = pezzo;
+  }
+  if (migliore) return `${migliore}${domanda}`;
+  return String(titolo ?? '').trim();
+}
+
+/**
+ * Nessuna sezione senza testo a schermo: chi guarda senza audio non vede
+ * niente. Il gancio di due reel su cinque restava vuoto, perché la frase sul
+ * parcheggio inventato si toglieva e al suo posto non andava niente.
+ */
+export function schermiPieni<T extends { nome: string; testo: string; testo_a_schermo?: string }>(sezioni: T[], titolo?: unknown): T[] {
+  return sezioni.map((x) => {
+    if (String(x.testo_a_schermo ?? '').trim() || !String(x.testo || '').trim()) return x;
+    const parola = eSezione(x.nome, 'CTA') ? parolaDellaCta(x.testo) : '';
+    const nuovo = parola ? `Scrivi ${parola} nei commenti` : schermoDalParlato(x.testo, titolo);
+    return nuovo ? { ...x, testo_a_schermo: nuovo } : x;
+  });
+}
+
+/**
+ * Il testo a schermo che smentisce il parlato: «Non serve affatto a farti
+ * rilassare» detto, «Non serve solo a farti rilassare» scritto.
+ */
+export function schermiCoerenti<T extends { testo: string; testo_a_schermo?: string }>(sezioni: T[]): T[] {
+  return sezioni.map((x) => {
+    const detto = String(x.testo || '');
+    const schermo = String(x.testo_a_schermo ?? '');
+    if (!/(?:^|[^\p{L}])non\s+(?:\p{L}+\s+){1,2}(?:affatto|per\s+niente)(?![\p{L}])/iu.test(detto) || /(?:^|[^\p{L}])(?:solo|soltanto|solamente)(?![\p{L}])/iu.test(detto)) return x;
+    const nuovo = schermo.replace(/((?:^|[^\p{L}])non\s+\p{L}+)\s+(?:solo|soltanto|solamente)(?![\p{L}])/iu, '$1');
+    return nuovo === schermo ? x : { ...x, testo_a_schermo: nuovo };
+  });
+}
+
+// Prova dal vivo del 16/12/2026: «verifica le indicazioni sul digiuno da
+// seguire nei giorni precedenti». Per un esame si sta a digiuno ore, non giorni.
+const DIGIUNO_DI_GIORNI = /((?:^|[^\p{L}])digiun\p{L}*(?:\s+\p{L}+){0,4}?)\s+(?:nei|per\s+i|durante\s+i)\s+(?:\p{L}+\s+)?giorni\s+(?:precedenti|prima|che\s+precedono)(?:\s+(?:a|al|alla|all['’]|d(?:i|el|ella|ell['’])|il|la|l['’])\s*(?:esame|visita|controllo|ecografia))?(?![\p{L}])/giu;
+
+/** Il digiuno «nei giorni precedenti» diventa «prima dell'esame» (o della visita). */
+export function senzaDigiunoDiGiorni(testo: unknown, tema: unknown = ''): string {
+  const t = String(testo ?? '');
+  const esame = /esam|ecograf|prelievo|analisi|risonanz|\btac\b|radiograf|gastroscop|colonscop/iu.test(`${tema} ${t}`);
+  return t.replace(DIGIUNO_DI_GIORNI, `$1 prima ${esame ? "dell'esame" : 'della visita'}`);
+}
+
+// ── L'AZIONE che non dice cosa fare (prova dal vivo del 16/12/2026) ──
+
+// «Il cardiologo esamina la tua storia clinica e guarda con attenzione ogni
+// esame precedente»: racconta cosa fa il medico, chi ascolta non sa cosa fare.
+const CHIEDE_A_CHI_ASCOLTA = /(?:^|[^\p{L}])(?:puoi|potrai|devi|dovrai|ti\s+(?:consigli|invit|ricord|sugger|raccomand|chied|bast|convien|serv)\p{L}*|ricord(?:a|ati|are)|è\s+(?:bene|meglio|utile|importante)|non\s+(?:dimenticare|serve|aver\p{L}*|sottovalutare)|cerca\s+di|prova\s+a)(?![\p{L}])/iu;
+const SUBITO_UN_INVITO = /^(?:(?:e|ed|poi|quindi|così|allora|intanto|sempre|non|prima|subito|oggi|stasera|domani|domattina)\s+)*(?:prova|fai|resta|rimani|conta|nota|annota|osserva|guarda|ascolta|senti|metti|porta|portati|tieni|mantieni|gira|ruota|piega|inclina|abbassa|solleva|alza|appoggia|spingi|premi|allunga|stendi|stringi|apri|chiudi|respira|inspira|espira|cammina|cambia|scegli|bevi|mangia|sposta|segna|controlla|misura|ripeti|alterna|rilassa|muovi|accompagna|tocca|massaggia|usa|evita|comincia|inizia|lascia|scendi|sali|scrivi|scrivici|scrivimi|chiedi|chiedici|chiedimi|domanda|indossa|metti|togli|arriva|presentati|verifica|segnala|indica|comunica|racconta|raccontaci|raccontami|spiega|spiegaci|raccogli|prepara|segui|leggi|chiama|chiamaci|chiamami|contatta|contattaci|contattami|telefona|prenota|avvisa|avvisaci|informa|informati|informaci|di['’]|dicci|dimmi|elenca|fotografa|salva|conserva|consegna|mostra|mostraci|mostrami|confronta|organizza|programma|pianifica|dedica|prenditi|concediti|mettiti|sdraiati|siediti|alzati|fermati|muoviti|rilassati|girati|piegati|appoggiati|allungati|assicurati|parla|parlane|parlaci|parlami|rispondi|vieni|torna|cerca|crea|fissa|stabilisci|compila|stampa|aggiungi|riduci|aumenta|sostituisci|riempi|pesa|dormi|spegni|accendi)(?![\p{L}])/iu;
+
+/** L'AZIONE dice a chi ascolta una cosa da fare? Vero anche se la sezione è vuota (lo dice già un altro controllo). */
+export function azioneDiceCosaFare(azione: unknown): boolean {
+  const t = String(azione ?? '').trim();
+  if (!t) return true;
+  for (const f of t.match(/[^.!?\n]+[.!?]*/gu) || []) {
+    if (CHIEDE_A_CHI_ASCOLTA.test(f)) return true;
+    const pezzi = f.trim().split(/[,;:]\s+/u);
+    if (pezzi.some((x) => SUBITO_UN_INVITO.test(x.trim()))) return true;
+    // «Quando arrivi in studio chiedi…», senza virgola.
+    if (/^(?:quando|prima\s+d\p{L}*|dopo|se|durante|appena|al|alla|per)(?![\p{L}])/iu.test(f.trim()) && f.trim().split(/\s+/u).some((_, k, a) => k >= 2 && SUBITO_UN_INVITO.test(a.slice(k).join(' ')) && !/^(?:e|ed|non|prima|sempre|così)$/iu.test(a[k]))) return true;
+  }
+  return false;
+}
+
+/** Su una visita o un esame, l'AZIONE che non dice cosa fare prende il suo testo a schermo («Porta tutti i vecchi esami»), o una frase vera dovunque. */
+export function scriptConCosaFare<T extends { nome: string; testo: string; testo_a_schermo?: string }>(sezioni: T[]): T[] {
+  return sezioni.map((x) => {
+    if (!eSezione(x.nome, 'AZIONE') || azioneDiceCosaFare(x.testo)) return x;
+    const schermo = String(x.testo_a_schermo ?? '').trim().replace(/[.!?]+$/u, '');
+    const dallo = contaParole(schermo) >= 3 && SUBITO_UN_INVITO.test(schermo) ? `${schermo}.` : '';
+    return {
+      ...x,
+      testo: conFraseInFondo(x.testo, dallo || 'Quando prenoti, chiedi se ti serve una preparazione particolare.'),
+      ...(dallo || x.testo_a_schermo === undefined ? {} : { testo_a_schermo: 'Chiedi quando prenoti' }),
+    };
+  });
 }
 
 /**
@@ -912,7 +1083,7 @@ export function scriptSenzaDatiInventati<T extends { nome: string; testo: string
   const sezioni = pulite.map(({ s, testo, schermo }, i) => {
     if (testo === s.testo && schermo === s.testo_a_schermo) return s;
     const nuovo = i !== dove ? testo : eSezione(s.nome, 'CTA') ? `${rimando} ${testo}`.trim() : conFraseInFondo(testo, rimando);
-    return { ...s, testo: nuovo, ...(schermo === undefined ? {} : { testo_a_schermo: schermo || (i === dove ? 'Chiedi quando prenoti' : '') }) };
+    return { ...s, testo: nuovo, ...(schermo === undefined ? {} : { testo_a_schermo: schermo || (i === dove ? 'Chiedi quando prenoti' : schermoDalParlato(nuovo, togli(script.titolo))) }) };
   });
   const caption = togli(script.caption);
   const titolo = togli(script.titolo) !== script.titolo ? titoloDiRiserva : script.titolo;
