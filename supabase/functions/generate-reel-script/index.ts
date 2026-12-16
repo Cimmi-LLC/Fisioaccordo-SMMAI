@@ -3,9 +3,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logGeneration } from "../_shared/historyLogger.ts";
 import { requireWithinRateLimit } from "../_shared/auth.ts";
 import { controllaAccesso } from "../_shared/accesso.ts";
-import { leggiArchivioDiConfronto } from "../_shared/leggiArchivio.ts";
+import { leggiArchivioPerReel } from "../_shared/leggiArchivio.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
-import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa } from "../_shared/durata.ts";
+import { MESSAGGIO_TEMPO_SCADUTO, msRestanti, scadenzaDa } from "../_shared/durata.ts";
 import { HASHTAG_PROFESSIONE, delLuogo, nelMioLuogo, resolveProfession, soloDalBrand, type ResolvedProfession } from "../_shared/brand/profession.ts";
 import { bloccoChiPubblica, delMovimento, figurePerRiscrivere, profiloDelTema, type ProfiloDelTema } from "../_shared/brand/specialisti.ts";
 import { REGOLA_CLAIM, regolaCoseDelBrand } from "../_shared/brand/metodoCopy.ts";
@@ -28,8 +28,13 @@ import {
 } from "../_shared/brand/copioneReel.ts";
 import { angoliSenzaRipetizioni } from "../_shared/brand/lottoReel.ts";
 import { chiusuraPer, scriptConChiusuraNuova } from "../_shared/brand/chiusuraReel.ts";
-import { AVVISO_TELEFONO, arrivareSenzaFemminile, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, telefonoDalKit, vociAlVoi } from "../_shared/brand/parlato.ts";
+import { AVVISO_TELEFONO, arrivareSenzaFemminile, femminileATu, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, telefonoDalKit, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
+import { comeEraRotta, leggiJsonDelModello, oggettoConElenco, scriptUsabile } from "../_shared/brand/jsonModello.ts";
+import { angoliNuovi, giaRaccontato, paragoneCorto, paragoniDi, paragoniGiaUsati, paragoniUsati, regolaReelGiaFatti, type ReelInArchivio } from "../_shared/brand/ripetizioniReel.ts";
+import {
+  PAROLE_DA_AGGIUNGERE_MAX, REGOLA_PAZIENTE, REGOLA_VERO, pazienteComeOperatore, richiestaRevisore, ritocchiLetti, schermiDelPaziente, scriptRitoccato, type DaCambiare,
+} from "../_shared/brand/ritocchiReel.ts";
 
 // Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
 // studio (note revisione v4, 27/11/2026). Quando mancano solo alcuni dati
@@ -101,8 +106,29 @@ function pezziDalBody(v: unknown): PezziScript[] {
     perche: str(x?.perche),
     // Prova delle dieci generazioni (10/12): il loro titolo, da non ripetere.
     titolo: str(x?.titolo, 200),
+    // PR #61: il paragone del loro angolo, da non riprendere.
+    paragone: str(x?.paragone, 160),
   })).filter((x) => x.gancio || x.azione || x.cta || x.tesi || x.titolo);
 }
+
+// La forma dello script, per la richiesta nuova dopo una risposta illeggibile.
+const FORMA_SCRIPT = {
+  type: "OBJECT",
+  properties: {
+    titolo_reel: { type: "STRING" },
+    sezioni: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: { nome: { type: "STRING" }, testo: { type: "STRING" }, testo_a_schermo: { type: "STRING" }, inquadratura: { type: "STRING" } },
+        required: ["nome", "testo", "testo_a_schermo", "inquadratura"],
+      },
+    },
+    caption_instagram: { type: "STRING" },
+    hashtag_suggeriti: { type: "ARRAY", items: { type: "STRING" } },
+  },
+  required: ["titolo_reel", "sezioni", "caption_instagram", "hashtag_suggeriti"],
+};
 
 // Archivio per brand: la colonna brand_id si prova una volta per istanza.
 
@@ -161,6 +187,8 @@ serve(async (req) => {
     let serviziKit: string[] = [];
     let citta = "";
     let ultimi: ContenutoPrecedente[] = [];
+    // Gli ultimi 40 reel, con quello che raccontano e i loro paragoni.
+    let reelFatti: ReelInArchivio[] = [];
     let prof: ResolvedProfession = resolveProfession(null, topic);
     // Revisione 15: esempi, campo e luogo di chi pubblica; per un centro sono
     // quelli dello specialista che parla su questo tema.
@@ -249,7 +277,9 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
           // post, storie, reel e copioni dei Video virali, non solo i reel.
           // I reel vengono prima: titoli e ganci simili contano nello stesso
           // formato, le contraddizioni fra tutti.
-          ultimi = await leggiArchivioDiConfronto(supabase, { userId: user.id, brandId: resolvedBrandId, primo: "reel" });
+          const archivio = await leggiArchivioPerReel(supabase, { userId: user.id, brandId: resolvedBrandId });
+          ultimi = archivio.ultimi;
+          reelFatti = archivio.reel;
         }
       } catch (e) { console.error("Brand load error:", e); }
     }
@@ -356,6 +386,10 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
       sanitario ? REGOLA_CLAIM : "",
       sanitario ? regolaSemaforo(chi) : "",
       sanitario ? regoleCliniche(movimento, delLuogo(prof.profile), inLuogo, prof.profile.clientePlurale) : "",
+      // Prova dal vivo del 16/12/2026, PR #61: cause inventate, paragoni
+      // impossibili e il paziente trattato come chi fa l'esame.
+      sanitario ? REGOLA_VERO : "",
+      visitaEsame ? REGOLA_PAZIENTE : "",
       regolaAltra,
       regolaStudio,
       regolaServizi,
@@ -364,6 +398,7 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
       regolaFattiStudio(fattiStudio),
       // Prova dal vivo del 16/12/2026: con la frase intera il modello la copiava.
       regolaUltimiContenuti(ultimi, 12, { soloParolaCta: true }),
+      regolaReelGiaFatti(reelFatti, topic),
       regolaData(oggi),
     ].filter(Boolean).join("\n\n");
     // Promozione, regalo o promessa nella richiesta: cosa non riscrivere.
@@ -373,6 +408,12 @@ La specializzazione e i servizi dicono CHI parla, non DI COSA si parla: il video
     if (faseAngoli) {
       const n = Math.max(2, Math.min(10, Number(totale) || 2));
       const tipiLotto = Array.from({ length: n }, (_, i) => tipi[i % tipi.length]);
+      // Se l'Archivio ha già dei reel, qualche angolo in più: quelli che
+      // raccontano la stessa cosa di un reel fatto si scartano qui, senza
+      // un'altra richiesta. Niente «Lista», che vuole il suo elenco.
+      const semplici = tipi.filter((t) => t.id !== "lista");
+      const diRiserva = reelFatti.length > 0 ? Math.min(4, Math.ceil(n * 0.6)) : 0;
+      for (let i = 0; i < diRiserva; i++) tipiLotto.push(semplici[i % semplici.length]);
       const sys = `Sei il content strategist di ${prof.profile.labelPlural} per i reel (metodo Short Form Academy). Proponi angoli DIVERSI sullo stesso tema: ognuno diventerà un reel a sé, registrato dalla stessa persona, e nessuno deve sembrare la copia di un altro.
 ${brandContext}
 
@@ -380,14 +421,15 @@ ${regoleComuni}
 
 Rispondi SOLO con JSON valido.`;
       const usr = `TEMA: "${temaPerIlModello.trim()}"${istruzionePromozione}
-Proponi ESATTAMENTE ${n} angoli. Per ognuno:
+Proponi ESATTAMENTE ${tipiLotto.length} angoli. Per ognuno:
 - "tipo_gancio": quello indicato sotto, nell'ordine;
 - "titolo": l'angolo in una riga, che diventa il titolo del reel: DIVERSO per ogni angolo (mai due titoli che dicono la stessa cosa, come «Come si svolge l'esame» due volte);
 - "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA). Prima di rispondere rileggi le idee: se due angoli parlano della stessa cosa con parole diverse${visitaEsame ? " (due volte il gel, due volte lo stare fermi, due volte le regolazioni dell'apparecchio, due volte i passaggi dell'esame)" : ""}, cambia il secondo;
 - "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con ${E.perche}, nessun altro usa questa spiegazione);
+- "immagine": facoltativa, un paragone con una cosa di tutti i giorni che spiega il «perche», in poche parole (es. «${E.immagine}»): solo se regge davvero, cioè la scena è possibile e ogni suo pezzo corrisponde a una cosa vera; DIVERSO per ogni angolo. Se non ne trovi uno così, "";
 - "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre passaggi»): il reel ne spiega una sola. Solo per «lista» il gancio può dire quante cose sono (due o tre), e «elenco» le scrive tutte;
 - "elenco": solo per «lista», le cose promesse dal gancio, una per una, in poche parole concrete (tante quante ne dice il gancio); altrimenti [];
-- "errore": solo per «negativo», l'errore concreto in parole semplici (es. «${E.erroreConcreto}»), che il reel dirà subito; altrimenti "";
+- "errore": solo per «negativo», l'errore concreto in parole semplici (${visitaEsame ? "un errore del paziente: come arriva, cosa non dice, cosa non chiede; mai di chi fa l'esame" : `es. «${E.erroreConcreto}»`}), che il reel dirà subito; altrimenti "";
 - "azione": ${visitaEsame ? "UNA cosa da sapere prima di venire, DIVERSA per ogni angolo (come si svolge, cosa portare, cosa chiedere quando prenoti; i referti o i farmaci da portare in UN angolo solo): mai un esercizio, un gesto col corpo, una respirazione o un autotest, mai «non serve» per una cosa che il medico può chiedere durante l'esame" : movimento ? "UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento)" : `UNA cosa concreta e sicura da provare da soli (${E.azioneSicura}), DIVERSA per ogni angolo (mai due volte la stessa)`};
 - "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (${movimento ? "non tutte la stessa zona del corpo" : "non tutte la stessa parola"}).
 Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa non c'entra (${E.nonCause}), nessun altro la mette fra le cause, e viceversa.
@@ -395,7 +437,7 @@ Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa 
 Tipi di gancio, nell'ordine:
 ${tipiLotto.map((t, i) => `${i + 1}. ${t.id} (${t.nome}): ${t.istruzione}`).join("\n")}
 
-Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche":"…","gancio":"…","errore":"…","elenco":[],"azione":"…","parola_cta":"…"}]}`;
+Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche":"…","immagine":"","gancio":"…","errore":"…","elenco":[],"azione":"…","parola_cta":"…"}]}`;
       const r = await callGeminiWithRetry({
         apiKey: GEMINI_API_KEY,
         maxRetries: 2,
@@ -411,9 +453,13 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche
       let angoli: AngoloReel[] = [];
       // Revisione v7: tutte le parti della risposta, non solo la prima.
       const lettura = r.ok ? letturaGemini(r.data) : null;
-      const grezzo = lettura ? jsonDaTesto(lettura.testo, "angoli") : null;
-      if (grezzo) angoli = sistemaAngoli(grezzo, n);
-      else if (lettura) console.warn("generate-reel-script: angoli non letti", { motivo: lettura.motivo, blocco: lettura.blocco, lunghezza: lettura.testo.length });
+      const letti = lettura ? oggettoConElenco(lettura.testo, "angoli") : null;
+      if (letti?.oggetto) {
+        const scelti = angoliNuovi(letti.oggetto.angoli, n, reelFatti, { tema: topic });
+        angoli = sistemaAngoli(scelti.angoli, n);
+        if (letti.riparazioni.length) console.warn("generate-reel-script: angoli riparati", comeEraRotta(letti));
+        if (scelti.ripetuti > 0) console.log("generate-reel-script: angoli già raccontati in un reel", { ripetuti: scelti.ripetuti, chiesti: tipiLotto.length });
+      } else if (lettura && letti) console.warn("generate-reel-script: angoli non letti", { motivo: lettura.motivo, blocco: lettura.blocco, lunghezza: lettura.testo.length, ...comeEraRotta(letti) });
       // Tema di un'altra professione: niente parola della CTA come DIETA.
       if (altraProfessione) angoli = angoli.map((a) => (ctaSulCampoAltrui(a.parola_cta) ? { ...a, parola_cta: "" } : a));
       // Prova degli 80 script (16/12/2026): una parola vuota la sceglieva ogni
@@ -449,7 +495,7 @@ LUNGHEZZA (si misura, non si stima):
 STRUTTURA (5 sezioni, in quest'ordine):
 1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito. Se il gancio promette un numero di cose («due abitudini», «tre errori»), lo script le dice tutte, una per una; meglio un gancio su una cosa sola.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
-3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}), con un'immagine che resta in testa ed è corretta (es. «${E.immagine}»). È il meccanismo che convince.
+3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}). È il meccanismo che convince. Un paragone aiuta solo se regge (es. «${E.immagine}»): ${angolo ? (angolo.immagine ? "usa quello indicato per questo script, qui sotto nella richiesta" : "per questo script non ce n'è uno, quindi spiega cosa succede con parole concrete e senza «è come»") : "se non ne hai uno vero in ogni suo pezzo, spiega cosa succede con parole concrete"}.
 ${visitaEsame ? `4. AZIONE (in questo script la casella si chiama «${nomeAzione}»): il tema è una visita o un esame, quindi NIENTE esercizi, gesti col corpo, respirazioni o autotest da fare a casa. Di' in una o due frasi ${angolo ? "la cosa da sapere dell'angolo di questo script (in «Azione da far provare» qui sotto): i referti o l'elenco dei farmaci solo se l'angolo parla di questo (gli altri script del lotto hanno ognuno la sua cosa)" : "come si svolge e cosa portare (i referti e gli esami già fatti, l'elenco dei farmaci che prendi)"}, usando solo i Fatti del Kit e quello che vale per ogni visita. Durata, costi, digiuno, farmaci da sospendere e ogni altra preparazione si dicono solo se sono nei Fatti del Kit: altrimenti di' di chiederli in segreteria quando si prenota. Niente frase di cautela, e dopo l'elenco dei farmaci da portare niente «Se te l'ha indicato il medico…». Mai dire che non serve una cosa che il medico può chiedere durante l'esame (trattenere il respiro, cambiare posizione, stare fermi). Mai inventare cose ${delLuogo(prof.profile)} (un'app, una bacheca, strumenti speciali, il referto pronto subito) che i Fatti del Kit non dicono.` : `4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}`}
 5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema, come ${E.parolaCta} (parti dalla chiusura indicata per questo script, qui sotto nella richiesta). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), ${fisioDiSempre ? "mai DIETA, FARMACI o simili" : "mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro)"}, e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
 
@@ -478,7 +524,8 @@ ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: 
 - Titolo del reel: parti da «${angolo.titolo}» (diverso dai titoli degli altri script)` : ""}
 ${stessaCosa.length ? `- La versione di prima ${stessaCosa.join(" e ")}: cambia ARGOMENTO, non parole. Scegli un'altra cosa vera sul tema che nessuno degli altri script dice, e cambia titolo, gancio e spiegazione di conseguenza
 ` : ""}- Idea${stessaCosa.length ? " di partenza, da cambiare" : ""}: ${angolo.idea || angolo.titolo}
-- Perché succede (la SPIEGAZIONE racconta questo meccanismo, con parole tue, e non quello degli altri script): ${angolo.perche || "scegline uno diverso da quelli degli altri script del lotto"}
+- Perché succede (la SPIEGAZIONE racconta questo meccanismo, con parole tue, e non quello degli altri script): ${angolo.perche || "scegline uno diverso da quelli degli altri script del lotto"}${angolo.immagine ? `
+- Paragone da usare nella SPIEGAZIONE, una volta sola: ${angolo.immagine}` : ""}
 - Gancio da cui partire: «${angolo.gancio}» (puoi limarlo, non cambiarne l'idea)${angolo.errore ? `
 - L'errore da DIRE entro la frase dopo il gancio, con parole concrete: ${angolo.errore}` : ""}
 ${angolo.elenco?.length ? `- Le cose che il gancio promette: dille TUTTE nella RISPOSTA o nella SPIEGAZIONE, numerate a voce (la prima…, la seconda…): ${angolo.elenco.map((x, i) => `${i + 1}) ${x}`).join("; ")}
@@ -486,7 +533,7 @@ ${angolo.elenco?.length ? `- Le cose che il gancio promette: dille TUTTE nella R
 - Parola della CTA: ${(altraProfessione && ctaSulCampoAltrui(angolo.parola_cta) ? "" : angolo.parola_cta) || "scegline una legata a questo angolo"}` : quanti > 1 ? `
 Questo è lo script ${Number(variante) + 1} di ${quanti}: gli altri usano altri tipi di gancio. Scegli anche un angolo tuo sul tema (una causa, un errore, un segnale, un falso mito), non il più ovvio.` : ""}${altri.length ? `
 GLI ALTRI SCRIPT DI QUESTO LOTTO usano già questi pezzi: NON riusarli, né uguali né simili (titolo, gancio, azione, parola della CTA e perché succede devono essere diversi: la SPIEGAZIONE di questo script non racconta il meccanismo di un altro, nemmeno con altre parole):
-${altri.map((a) => `- ${a.titolo ? `titolo «${a.titolo}» · ` : ""}gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · parola della chiusura «${parolaDellaCta(a.cta) || a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}`).join("\n")}${altri.some((a) => a.tesi) ? `
+${altri.map((a) => `- ${a.titolo ? `titolo «${a.titolo}» · ` : ""}gancio «${a.gancio}» · azione «${gestoDellAzione(a.azione) || a.azione}» · parola della chiusura «${parolaDellaCta(a.cta) || a.cta}»${a.perche ? ` · perché «${a.perche}»` : ""}${[a.paragone || "", ...paragoniDi(a.tesi)].filter(Boolean).slice(0, 2).map((p) => ` · paragone «${paragoneCorto(p)}»`).join("")}`).join("\n")}${altri.some((a) => a.tesi) ? `
 E dicono queste cose: lo script è diverso ma NON le contraddice (se un altro mette ${primaNonCausa} fra le cause, questo non dice che ${primaNonCausa} non c'entra, e viceversa):
 ${altri.filter((a) => a.tesi).map((a) => `- «${a.tesi}»`).join("\n")}` : ""}` : ""}
 
@@ -514,22 +561,33 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     // leggono tutte le parti, il JSON si cerca anche dentro una frase, il
     // motivo va nei log e una risposta che non si legge si chiede fino a due
     // volte ancora, chiedendo parole proprie (il tema copiava il sito).
+    // Prova dal vivo del 16/12/2026, PR #61: 12 risposte su 51 non si leggevano,
+    // tutte intere (STOP, 1851-2683 lettere): un errore di scrittura nel JSON.
+    // Ora il testo si ripara (jsonModello.ts), si tiene solo se lo script c'è
+    // tutto, e nei log resta che cosa era rotto e dove.
     const leggi = (r: any, dove: string): any => {
       if (!r?.ok) return null;
       const l = letturaGemini(r.data);
-      const j = jsonDaTesto(l.testo, "sezioni");
-      if (!j) console.warn("generate-reel-script: risposta non letta", { dove, motivo: l.motivo, blocco: l.blocco, lunghezza: l.testo.length });
-      return j;
+      const j = oggettoConElenco(l.testo, "sezioni");
+      if (scriptUsabile(j)) {
+        if (j.riparazioni.length) console.warn("generate-reel-script: risposta riparata", { dove, ...comeEraRotta(j) });
+        return j.oggetto;
+      }
+      console.warn("generate-reel-script: risposta non letta", { dove, motivo: l.motivo, blocco: l.blocco, lunghezza: l.testo.length, ...comeEraRotta(j) });
+      return null;
     };
     const ANTI_COPIA = "Scrivi con parole tue: non copiare frasi del sito o del Brand Kit (indirizzo, telefono, descrizioni).";
-    const chiedi = (testoUtente: string, temperatura: number, maxRetries?: number) => callGeminiWithRetry({
+    // `forma`: con lo schema è il servizio a scrivere parentesi e virgolette al
+    // posto giusto. Solo sulla prima richiesta nuova: se lo schema non fosse
+    // accettato (400), la seconda va come prima.
+    const chiedi = (testoUtente: string, temperatura: number, maxRetries?: number, forma = false) => callGeminiWithRetry({
       apiKey: GEMINI_API_KEY,
       ...(maxRetries !== undefined ? { maxRetries } : {}),
       scadenza,
       body: {
         system_instruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: testoUtente }] }],
-        generationConfig: { temperature: temperatura, responseMimeType: "application/json" },
+        generationConfig: { temperature: temperatura, responseMimeType: "application/json", ...(forma ? { responseSchema: FORMA_SCRIPT } : {}) },
       },
     });
 
@@ -549,7 +607,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
 
     let parsed: any = leggi(geminiResult, "prima risposta");
     for (let prova = 1; !parsed && prova <= 2; prova++) {
-      const ancora = await chiedi(`${userPrompt}\n\n${ANTI_COPIA}`, prova === 1 ? 0.7 : 1, 1);
+      const ancora = await chiedi(`${userPrompt}\n\n${ANTI_COPIA}`, prova === 1 ? 0.7 : 1, 1, prova === 1);
       if (!ancora.ok && ancora.tempo) break;
       parsed = leggi(ancora, `nuova richiesta ${prova}`);
     }
@@ -658,18 +716,36 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
     // Revisione v7: le tesi degli altri script del lotto, per non smentirle.
     const tesiAltri = altri.map((a) => ({ testo: [a.gancio, a.tesi].filter(Boolean).join(" ") }));
     const secondiDi = (p: any) => tempiDaParole(sezioniDi(p).map((x: any) => String(x?.testo || ""))).secondi;
+    const raccontatoGia = (p: Record<string, unknown>): ReelInArchivio | undefined => {
+      const x = pezziDelloScript(sezioniDi(p), p?.titolo_reel);
+      return giaRaccontato({ titolo: x.titolo, racconto: `${x.gancio} ${x.tesi}` }, reelFatti, { tema: topic, massimo: 1 })[0];
+    };
     const problemi = (p: any) => {
       const fuori = semaforoDi(p, false, true);
       for (const f of frasiInsicure(parlato(p))) fuori.push(`frase che fa sembrare insicuro chi parla: «${f}»`);
       const parole = contaParole(parlato(p));
       const secondi = secondiDi(p);
       const correggi: string[] = [];
+      // Quello che si sistema cambiando una frase o aggiungendone una: lo fa il
+      // revisore qui sotto, senza riscrivere lo script.
+      const ritocchi: DaCambiare[] = [];
+      const daRitoccare = (frase: string, perche: string) => {
+        correggi.push(`la frase «${frase}» va cambiata: ${perche}`);
+        ritocchi.push({ frase, perche });
+      };
+      const fraseCon = (pezzo: string) => (parlato(p).match(/[^.!?\n]+[.!?]*/gu) || []).map((f: string) => f.trim()).find((f: string) => f.includes(pezzo)) || pezzo;
       // Revisione v7: la durata resta entro il 10% di quella scelta (nel lotto
       // da 45 secondi uno usciva da 50).
       const lungo = parole > P.max || secondi > durata * 1.1;
       const corto = parole < P.min || secondi < durata * 0.9;
       if (lungo) correggi.push(`lo script ha ${parole} parole, ${secondi} secondi detti invece di ${durata}: accorcialo a circa ${P.obiettivo} parole (tra ${P.min} e ${P.max}) togliendo frasi, non il senso`);
-      if (corto) correggi.push(`lo script ha solo ${parole} parole, ${secondi} secondi detti invece di ${durata}: allungalo a circa ${P.obiettivo} parole (tra ${P.min} e ${P.max}) spiegando meglio il meccanismo e il gesto`);
+      // PR #61: «allungalo a circa 112 parole» non bastava (9 script su 25 fra
+      // 36 e 40 secondi): si dice dove mancano.
+      const mancano = corto ? P.obiettivo - parole : 0;
+      const sezioniCorte = corto ? ([["RISPOSTA", B.risposta], ["SPIEGAZIONE", B.spiegazione], ["AZIONE", B.azione]] as [string, number][])
+        .map(([nome, quante]) => ({ nome, quante, ha: contaParole(sezioniDi(p).find((x) => eSezione(x?.nome, nome))?.testo) }))
+        .filter((x) => x.quante - x.ha >= 4).map((x) => `${x.nome} ne ha ${x.ha}, portala a ${x.quante}`) : [];
+      if (corto) correggi.push(`lo script ha solo ${parole} parole, ${secondi} secondi detti invece di ${durata}: aggiungi ${mancano} parole per arrivare a circa ${P.obiettivo} (tra ${P.min} e ${P.max})${sezioniCorte.length ? `. ${sezioniCorte.join("; ")}` : ""}, con un pezzo in più del meccanismo e dettagli concreti, senza ripetere`);
       const g = sezioniDi(p)[0];
       const paroleGancio = contaParole(g?.testo);
       if (paroleGancio > Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO) + 2) correggi.push(`il GANCIO ha ${paroleGancio} parole: deve starne al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)}`);
@@ -682,9 +758,19 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (visitaEsame && sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && !azioneDiceCosaFare(x?.testo))) correggi.push(`la sezione AZIONE racconta cosa fa il medico ma non dice a chi ascolta cosa fare: aggiungi una cosa concreta da fare prima della visita${angolo?.azione ? ` («${angolo.azione}»)` : ""}`);
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
-      for (const d of doppioneDi(pezziDelloScript(sezioniDi(p), p?.titolo_reel), altri)) correggi.push(d.startsWith(RACCONTA_LA_STESSA_COSA) ? `${d}: cambia argomento, non parole` : `${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      const pezziMiei = pezziDelloScript(sezioniDi(p), p?.titolo_reel);
+      for (const d of doppioneDi(pezziMiei, altri)) {
+        const paragone = d.startsWith("usa lo stesso paragone") ? paragoniDi(pezziMiei.tesi).find((x) => d.includes(paragoneCorto(x))) : "";
+        if (paragone) { daRitoccare(fraseCon(paragone), `${d}: un altro paragone che regge, oppure nessuno`); continue; }
+        correggi.push(d.startsWith(RACCONTA_LA_STESSA_COSA) ? `${d}: cambia argomento, non parole` : `${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      }
+      // PR #61: le stesse cose di un reel già in Archivio, anche con altre parole.
+      const gia = raccontatoGia(p);
+      if (gia) correggi.push(`racconta la stessa cosa del reel «${gia.titolo}» ${gia.quando}: cambia argomento, non parole. Scegli un'altra cosa vera sul tema, e cambia titolo, gancio e spiegazione di conseguenza`);
+      for (const x of paragoniGiaUsati(parlato(p), reelFatti).slice(0, 2)) daRitoccare(fraseCon(x.paragone), `il paragone «${paragoneCorto(x.paragone)}» c'è già ${x.dove}: un altro che regge, oppure nessuno`);
+      if (visitaEsame) for (const f of pazienteComeOperatore(parlato(p)).slice(0, 3)) daRitoccare(f, "parla a chi ascolta come se facesse lui l'esame: il soggetto è il medico, chi ascolta è il paziente");
       // Prova dal vivo del 16/12/2026, PR #60: la stessa spiegazione in 4 visite su 5.
-      for (const x of frasiGiaDette(sezioniDi(p), ultimi).slice(0, 3)) correggi.push(`la frase «${x.frase}» c'è già quasi uguale nel reel «${x.titolo}»: di' un'altra cosa vera sul tema, non la stessa con altre parole`);
+      for (const x of frasiGiaDette(sezioniDi(p), ultimi).slice(0, 3)) daRitoccare(x.frase, `c'è già quasi uguale nel reel «${x.titolo}»: di' un'altra cosa vera sul tema, non la stessa con altre parole`);
       // Prova del 10/12/2026: sul melanoma, 5 script su 10 senza il dermatologo.
       if (diagnosiChiesta && !nominaChiValuta(parlato(p), chiValuta)) correggi.push(`lo script non dice chi fa la diagnosi: aggiungi una frase col soggetto, per esempio «Solo ${chiValuta} può dirti cos'è: se noti uno di questi segnali, prenota una visita»`);
       // Revisione 16 (note v9): frasi dette due volte e lo stesso verbo ripetuto.
@@ -705,13 +791,18 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (telefoniDetti(parlato(p)).length) correggi.push(`togli il numero di telefono dal parlato: ${haTelefono ? "di' «trovi il numero sullo schermo» e metti il numero nel testo a schermo" : "di' «chiedi quando prenoti»"}`);
       const w = ctaAltrui(p);
       if (w) correggi.push(`la CTA usa «${w}», che è il lavoro di un'altra professione: chiudi con una parola chiave sul tuo lavoro (${campoMio}), senza invito ${inLuogo} per quella parte`);
-      return { fuori, correggi, durataFuori: lungo || corto };
+      const pochePiu = mancano > 0 && mancano <= PAROLE_DA_AGGIUNGERE_MAX;
+      const grossi = correggi.length - ritocchi.length - (pochePiu ? 1 : 0) - (gia ? 1 : 0);
+      return { fuori, correggi, durataFuori: lungo || corto, ritocchi, mancano, parole, grossi, gia: !!gia };
     };
     // Revisione v7: fino a due giri di correzione (prima uno). Una
     // riscrittura si tiene se non peggiora il semaforo e non aggiunge
     // problemi; a parità, se rimette la durata nel 10%.
     let esito = problemi(parsed);
-    for (let giro = 1; giro <= 2 && esito.fuori.length + esito.correggi.length > 0; giro++) {
+    // PR #61: si riscrive tutto solo per quello che non si sistema cambiando una
+    // frase. Un reel che racconta la stessa cosa di uno in Archivio ha un giro
+    // solo: se il tema chiede proprio quella, un secondo non la cambia.
+    for (let giro = 1; giro <= 2 && esito.fuori.length + esito.grossi + (giro === 1 && esito.gia ? 1 : 0) > 0; giro++) {
       // Se il tempo finisce si tiene la versione che c'è.
       const riscrittura = await chiedi(`${userPrompt}
 
@@ -730,6 +821,53 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
         (esito2.correggi.length <= esito.correggi.length + 1 && !(esito2.durataFuori && !esito.durataFuori))
       );
       if (meglio) { parsed = secondo; esito = esito2; }
+      else console.log("generate-reel-script: riscrittura scartata", { giro, prima: esito.correggi.length, dopo: esito2.correggi.length, semaforo: [esito.fuori.length, esito2.fuori.length] });
+    }
+
+    // Il revisore: rilegge lo script e cambia solo le frasi sbagliate (cause
+    // inventate, paragoni che non reggono, il paziente trattato come il
+    // medico), quelle già dette in un altro reel, e aggiunge le parole che
+    // mancano. Se non risponde o peggiora qualcosa, resta lo script di prima.
+    if ((sanitario || esito.ritocchi.length > 0 || esito.mancano > 0) && msRestanti(scadenza) > 25_000) {
+      const r = await callGeminiWithRetry({
+        apiKey: GEMINI_API_KEY,
+        maxRetries: 1,
+        tempoMassimoMs: 30_000,
+        scadenza,
+        body: {
+          system_instruction: { parts: [{ text: `${brandContext}\n\n${regoleComuni}` }] },
+          contents: [{
+            role: "user",
+            parts: [{
+              text: richiestaRevisore({
+                tema: temaPerIlModello,
+                sezioni: sezioniDi(parsed),
+                caption: String(parsed.caption_instagram || ""),
+                daCambiare: esito.ritocchi,
+                mancano: esito.mancano,
+                visita: visitaEsame,
+                paragoni: [...new Set([...altri.map((a) => a.paragone || ""), ...paragoniUsati(reelFatti, 8)])].filter(Boolean),
+              }),
+            }],
+          }],
+          generationConfig: { temperature: 0.4, responseMimeType: "application/json" },
+        },
+      });
+      const lettura = r.ok ? leggiJsonDelModello(letturaGemini(r.data).testo) : null;
+      if (lettura?.riparazioni.length) console.warn("generate-reel-script: revisore riparato", { riparazioni: lettura.riparazioni, punto: lettura.punto });
+      const letti = ritocchiLetti(lettura?.valore);
+      const prove = [letti, ...(letti.aggiungi && letti.cambia.length ? [{ cambia: letti.cambia, aggiungi: null }, { cambia: [], aggiungi: letti.aggiungi }] : [])];
+      for (const prova of prove) {
+        const nuovo = scriptRitoccato({ sezioni: sezioniDi(parsed), caption: String(parsed.caption_instagram || "") }, prova, { parole: esito.mancano > 0 ? Math.max(0, P.max - esito.parole) : 0 });
+        if (nuovo.cambiate.length === 0 && !nuovo.aggiunta) break;
+        const dopo = finalizza({ ...parsed, sezioni: nuovo.sezioni, caption_instagram: nuovo.caption });
+        const esito2 = problemi(dopo);
+        if (esito2.fuori.length > esito.fuori.length || esito2.correggi.length > esito.correggi.length || (esito2.durataFuori && !esito.durataFuori)) continue;
+        console.log("generate-reel-script: ritocchi", { cambiate: nuovo.cambiate.map((c) => c.difetto), parole: [esito.parole, esito2.parole] });
+        parsed = dopo;
+        esito = esito2;
+        break;
+      }
     }
 
     // Prova delle dieci generazioni (10/12/2026): quello che i due giri di
@@ -775,7 +913,7 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
     // PR #60: «Il gel non serve a…» nel titolo, «non serve solo a…» detto.
     const conSolo = soloAncheNelTitolo(schermiCoerenti(sezioniDi(parsed)), String(parsed.titolo_reel || ""));
     parsed.titolo_reel = conSolo.titolo;
-    parsed.sezioni = schermiPieni(conSolo.sezioni, parsed.titolo_reel);
+    parsed.sezioni = schermiPieni(visitaEsame ? schermiDelPaziente(conSolo.sezioni) : conSolo.sezioni, parsed.titolo_reel);
 
     // Revisione v7 (come nei post): quello che dopo la correzione manda
     // ancora fuori il professionista dello studio si porta dentro qui
@@ -810,12 +948,16 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
     if (numeroSpostato && telefoniDetti(parsed.script_completo).length === 0) avvisi.push(AVVISO_TELEFONO);
     parsed.avvisi = avvisi;
     const parolaAltrui = ctaAltrui(parsed);
+    const giaInArchivio = raccontatoGia(parsed);
     parsed.da_rivedere = [
       ...new Set([
         ...semaforoDi(parsed, true),
         ...frasiInsicure(parlato(parsed)).map((f) => `frase che fa sembrare insicuro chi parla: «${f}»`),
       ]),
       ...frasiGiaDette(sezioni, ultimi).slice(0, 2).map((x) => `«${x.frase}» c'è già, quasi uguale, nel reel «${x.titolo}»: dilla in un altro modo, oppure spiega un'altra cosa`),
+      ...paragoniGiaUsati(parlato(parsed), reelFatti).slice(0, 2).map((x) => `il paragone «${paragoneCorto(x.paragone)}» c'è già ${x.dove}: cambialo o toglilo`),
+      ...(giaInArchivio ? [`racconta la stessa cosa del reel «${giaInArchivio.titolo}» ${giaInArchivio.quando}: cambia argomento, oppure ripubblica quello`] : []),
+      ...(visitaEsame ? pazienteComeOperatore(parlato(parsed)).slice(0, 2).map((f) => `«${f}» parla a chi ascolta come se facesse lui l'esame: di' cosa fa il medico`) : []),
       ...(secondi > durata * 1.1 ? [`dura circa ${secondi} secondi detti, più dei ${durata} scelti: taglia qualche frase`] : []),
       ...(secondi < durata * 0.9 ? [`dura circa ${secondi} secondi detti, meno dei ${durata} scelti: aggiungi una frase alla spiegazione`] : []),
       ...(parolaAltrui ? [`la CTA invita su «${parolaAltrui}», che è il lavoro di un'altra professione: cambiala con una parola sul tuo lavoro`] : []),
@@ -825,6 +967,8 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
     ];
     // Gli ultimi contenuti per la riga «Già detto» del semaforo sotto lo script.
     parsed.ultimi = ultimi;
+    // I reel già fatti, per dire sullo schermo «racconta la stessa cosa di…» anche dopo una modifica.
+    parsed.reel_fatti = reelFatti.slice(0, 30).map((x) => ({ ...x, racconto: x.racconto.slice(0, 900) }));
     // Rev8: durata e CTA su un altro campo diventano una riga del semaforo
     // («Durata e forma»), non più un riquadro a parte.
     parsed.durata_scelta = durata;

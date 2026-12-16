@@ -1,3 +1,4 @@
+import type { ReelInArchivio } from '@/lib/brand/ripetizioniReel';
 import type { ContenutoPrecedente } from '@/lib/brand/semaforo';
 
 export interface ReelSection {
@@ -32,6 +33,8 @@ export interface ReelScript {
   avvisi?: string[];
   /** Gli ultimi script del brand in Archivio, per la riga «Già detto» del semaforo. */
   ultimi?: ContenutoPrecedente[];
+  /** Gli ultimi 30 reel con quello che raccontano: stessa spiegazione o stesso paragone nella riga «Già detto». */
+  reel_fatti?: ReelInArchivio[];
 }
 
 /**

@@ -90,7 +90,7 @@ describe('rev8 · un solo archivio per «Già detto»', () => {
   });
   it('post, reel e copioni leggono lo stesso archivio sul server', () => {
     for (const f of ['generate-content', 'generate-reel-script', 'duplica-video']) {
-      expect(sorgente(`supabase/functions/${f}/index.ts`)).toMatch(/leggiArchivioDiConfronto\(/);
+      expect(sorgente(`supabase/functions/${f}/index.ts`)).toMatch(/leggiArchivio(?:DiConfronto|PerReel)\(/);
     }
     const lettore = sorgente('supabase/functions/_shared/leggiArchivio.ts');
     for (const tabella of ['generation_history', 'generated_story_batches', 'generated_contents', 'virali_copioni']) expect(lettore).toContain(tabella);

@@ -30,6 +30,10 @@ MIRRORED.push('criteriPunteggio.ts');
 MIRRORED.push('logoDaSito.ts');
 MIRRORED.push('specialisti.ts');
 MIRRORED.push('lottoReel.ts');
+MIRRORED.push('jsonModello.ts');
+MIRRORED.push('chiusuraReel.ts');
+MIRRORED.push('ripetizioniReel.ts');
+MIRRORED.push('ritocchiReel.ts');
 
 describe('sincronizzazione mirror Vite <-> Deno', () => {
   it.each(MIRRORED)('%s e byte-identico tra src e _shared', (file) => {

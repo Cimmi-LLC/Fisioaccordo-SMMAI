@@ -1,8 +1,8 @@
 // Il parlato degli script reel e dei copioni dei Video virali: a chi si
 // parla, come parla lo studio, numeri di telefono, forme sbagliate, lettura
 // della risposta del modello. File PURO, specchiato in
-// supabase/functions/_shared/brand/parlato.ts (vedi mirrorSync.test): non
-// importa niente, gira uguale in Vite e in Deno.
+// supabase/functions/_shared/brand/parlato.ts (vedi mirrorSync.test):
+// importa solo jsonModello.ts, gira uguale in Vite e in Deno.
 //
 // Revisione v7 (08/12/2026), note sugli Script reel: «Ti svegli al mattino
 // con il collo immobile... senza muovervi... appena cercate di girarvi»,
@@ -17,6 +17,8 @@
 // numeri si mostrano a schermo, non si fanno dire.
 
 // ── Utilità ─────────────────────────────────────────────────────────────
+
+import { oggettoConElenco } from './jsonModello.ts';
 
 /** Applica `fn` solo al testo fuori dalle virgolette (le parole dei pazienti restano com'erano). */
 function fuoriDaVirgolette(testo: string, fn: (t: string) => string): string {
@@ -669,44 +671,9 @@ export function letturaGemini(data: unknown): LetturaGemini {
 /**
  * Il JSON dentro il testo del modello: senza i ``` intorno, anche se prima o
  * dopo c'è una frase, anche se è dentro un elenco o sotto una chiave
- * («script», «reel»). null se non si legge.
+ * («script», «reel»), anche con la sintassi rotta (jsonModello.ts). null se
+ * non si legge.
  */
 export function jsonDaTesto(testo: string, chiave = 'sezioni'): Record<string, unknown> | null {
-  const t = String(testo ?? '').replace(/```(?:json)?/giu, '').trim();
-  if (!t) return null;
-  const prova = (s: string): unknown => { try { return JSON.parse(s); } catch { return undefined; } };
-  let j = prova(t);
-  if (j === undefined) {
-    const a = t.indexOf('{');
-    const b = t.lastIndexOf('}');
-    if (a >= 0 && b > a) j = prova(t.slice(a, b + 1));
-  }
-  if (j === undefined) {
-    const a = t.indexOf('[');
-    const b = t.lastIndexOf(']');
-    if (a >= 0 && b > a) j = prova(t.slice(a, b + 1));
-  }
-  const scegli = (v: unknown, profondita = 0): Record<string, unknown> | null => {
-    if (!v || profondita > 2) return null;
-    if (Array.isArray(v)) {
-      for (const x of v) { const r = scegli(x, profondita + 1); if (r) return r; }
-      return null;
-    }
-    if (typeof v !== 'object') return null;
-    const o = v as Record<string, unknown>;
-    if (Array.isArray(o[chiave]) && (o[chiave] as unknown[]).length > 0) return o;
-    for (const x of Object.values(o)) {
-      if (x && typeof x === 'object') { const r = scegli(x, profondita + 1); if (r) return r; }
-    }
-    return null;
-  };
-  // Prova dell'08/12 sera: Gemini manda gli angoli come elenco nudo
-  // («[{…},{…}]», 2.744 caratteri, finito con STOP) senza la chiave «angoli».
-  // Prima della revisione v7 JSON.parse li accettava; dopo, ogni lotto partiva
-  // senza angoli e 7 script su 10 davano lo stesso esercizio. Un elenco di
-  // oggetti senza la chiave è l'elenco cercato.
-  const trovato = scegli(j);
-  if (trovato) return trovato;
-  if (Array.isArray(j) && j.length > 0 && j.every((x) => x && typeof x === 'object' && !Array.isArray(x))) return { [chiave]: j };
-  return null;
+  return oggettoConElenco(testo, chiave).oggetto;
 }
