@@ -305,37 +305,37 @@ CTA adatta: ${f.cta}.`;
 
 // Rev8: pezzi per «chili, centimetri o taglie accanto a un tempo».
 const NUMERO_RISULTATO = String.raw`(?:\d+(?:[.,]\d+)?|un|uno|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|dodici|quindici|venti|qualche|poch[ei])`;
-const UNITA_RISULTATO = String.raw`(?:chil[oi]|chilogramm[oi]|kg|centimetr[oi]|cm|tagli[ae])(?![\p{L}])`;
-const TEMPO_RISULTATO = String.raw`\b(?:in|entro|dopo|per)\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|un[oa]?|un'|due|tre|quattro|cinque|sei|sette|otto|dieci|dodici|poch[ei]|qualche)\s*(?:giorn[oi]|settiman[ae]|mes[ei]|sedut[ae]|ann[oi])(?![\p{L}])|\bal\s+mese\b|\ba\s+settimana\b|\bentro\s+(?:l'estate|natale|pasqua|le\s+feste)\b|\bprima\s+(?:dell'estate|della\s+prova\s+costume|di\s+natale|delle\s+feste|delle\s+vacanze|del\s+matrimonio)\b|\bper\s+(?:l'estate|natale|la\s+prova\s+costume)\b`;
+const UNITA_RISULTATO = String.raw`(?:chil[oi]|chilogramm[oi]|kg|centimetr[oi]|cm|tagli[ae])(?![a-zA-ZÀ-ÖØ-öø-ɏ])`;
+const TEMPO_RISULTATO = String.raw`\b(?:in|entro|dopo|per)\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|un[oa]?|un'|due|tre|quattro|cinque|sei|sette|otto|dieci|dodici|poch[ei]|qualche)\s*(?:giorn[oi]|settiman[ae]|mes[ei]|sedut[ae]|ann[oi])(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\bal\s+mese\b|\ba\s+settimana\b|\bentro\s+(?:l'estate|natale|pasqua|le\s+feste)\b|\bprima\s+(?:dell'estate|della\s+prova\s+costume|di\s+natale|delle\s+feste|delle\s+vacanze|del\s+matrimonio)\b|\bper\s+(?:l'estate|natale|la\s+prova\s+costume)\b`;
 const METODO_RISULTATO = String.raw`\bcon\s+(?:il\s+|questo\s+)?(?:nostro\s+|mio\s+)?(?:metodo|percorso|programma|protocollo)\b`;
 
 /** [regola, cosa promette]. Niente lookbehind: questo file gira anche nel browser. */
 const CLAIM_SANITARI: [RegExp, string][] = [
-  [/\bguar(?:ir|isc|igion)[\p{L}]*|\bguarit[oaie]\b|\bmiracol[\p{L}]*/giu, 'promessa di guarigione'],
-  [/\bgarant[\p{L}]+|\bgaranzi[\p{L}]+|\b100\s?%/giu, 'risultato garantito'],
-  [/\bdefinitiv[\p{L}]+|\bper sempre\b|\buna volta per tutte\b|\bduratur[\p{L}]+|\bpermanent[\p{L}]+/giu, 'risultato promesso per sempre'],
-  [/\bsenza\s+(?:più\s+|piu\s+|dover\s+|ricorrere\s+a(?:i|lla|gli)?\s+|bisogno\s+di\s+|prendere\s+|assumere\s+|l'uso\s+di\s+){0,2}(?:i\s+|gli\s+|le\s+)?(?:farmac|medicin|antidolorific|antinfiammator|pastigli|operazion|chirurgi|bisturi|infiltrazion)[\p{L}]*|\bfarmaci\s+inutili\b/giu, '«senza farmaci» o «senza operazione»'],
-  [/\b(?:spar(?:ir|isc)|scompar|svan(?:ir|isc))[\p{L}]*|\b(?:d[iì]'?|dire|dici|dirai|direte)\s+addio\s+(?:a|al|ai|alla|alle|agli|all')\s*(?:(?:tuo|tuoi|tua|tue|quel|quei|quella|quelle|questo|questi|questa|queste)\s+)?(?:dolor|mal\b|male\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem|cervical|emicrani|cefale|rigidit|contrattur|mal\s+di|acciacch|lombalgi|sciatic|chil|kg)[\p{L}]*|\belimin[\p{L}]+\s+(?:definitivamente\s+)?(?:(?:il|i|la|le|lo|gli|ogni|tuo|tuoi|tua|tue|quei|quel|quella|quelle|questi|questo|questa|queste)\s+|l'){1,2}(?:dolor|mal\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem)[\p{L}]*/giu, 'sintomi che spariscono'],
+  [/\bguar(?:ir|isc|igion)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bguarit[oaie]\b|\bmiracol[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu, 'promessa di guarigione'],
+  [/\bgarant[a-zA-ZÀ-ÖØ-öø-ɏ]+|\bgaranzi[a-zA-ZÀ-ÖØ-öø-ɏ]+|\b100\s?%/giu, 'risultato garantito'],
+  [/\bdefinitiv[a-zA-ZÀ-ÖØ-öø-ɏ]+|\bper sempre\b|\buna volta per tutte\b|\bduratur[a-zA-ZÀ-ÖØ-öø-ɏ]+|\bpermanent[a-zA-ZÀ-ÖØ-öø-ɏ]+/giu, 'risultato promesso per sempre'],
+  [/\bsenza\s+(?:più\s+|piu\s+|dover\s+|ricorrere\s+a(?:i|lla|gli)?\s+|bisogno\s+di\s+|prendere\s+|assumere\s+|l'uso\s+di\s+){0,2}(?:i\s+|gli\s+|le\s+)?(?:farmac|medicin|antidolorific|antinfiammator|pastigli|operazion|chirurgi|bisturi|infiltrazion)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bfarmaci\s+inutili\b/giu, '«senza farmaci» o «senza operazione»'],
+  [/\b(?:spar(?:ir|isc)|scompar|svan(?:ir|isc))[a-zA-ZÀ-ÖØ-öø-ɏ]*|\b(?:d[iì]'?|dire|dici|dirai|direte)\s+addio\s+(?:a|al|ai|alla|alle|agli|all')\s*(?:(?:tuo|tuoi|tua|tue|quel|quei|quella|quelle|questo|questi|questa|queste)\s+)?(?:dolor|mal\b|male\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem|cervical|emicrani|cefale|rigidit|contrattur|mal\s+di|acciacch|lombalgi|sciatic|chil|kg)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\belimin[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+(?:definitivamente\s+)?(?:(?:il|i|la|le|lo|gli|ogni|tuo|tuoi|tua|tue|quei|quel|quella|quelle|questi|questo|questa|queste)\s+|l'){1,2}(?:dolor|mal\b|sintom|vertigin|fastidi|sbandament|tension|infiammazion|problem)[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu, 'sintomi che spariscono'],
   // Revisione v6: il risultato al passato, raccontato come fatto («Dopo 3
   // sedute il dolore è sparito», «Vertigini sparite in una settimana»,
   // «Grazie al trattamento non ho più dolore»).
-  [/\bsparit[oaie]\b|\bscompars[oaie]\b|\bsvanit[oaie]\b|\b(?:dolor[ei]|mal\s+di\s+[\p{L}]+|fastidi[oi]?|vertigini|sintom[oi])\s+(?:è|sono|era|erano)\s+(?:completamente\s+|del\s+tutto\s+)?passat[oaie]\b|\bnon\s+(?:ho|hai|avrai|sento|senti|sentirai|avverto|soffro|soffrirai)\s+più\s+(?:(?:nessun|alcun)[\p{L}]*\s+|il\s+|la\s+|i\s+|le\s+|di\s+)?(?:dolor|mal\b|male\b|mal\s+di|fastidi|sintom|vertigin|formicol|rigidit|emicrani|cefale)[\p{L}]*/giu, 'sintomi che spariscono'],
+  [/\bsparit[oaie]\b|\bscompars[oaie]\b|\bsvanit[oaie]\b|\b(?:dolor[ei]|mal\s+di\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+|fastidi[oi]?|vertigini|sintom[oi])\s+(?:è|sono|era|erano)\s+(?:completamente\s+|del\s+tutto\s+)?passat[oaie]\b|\bnon\s+(?:ho|hai|avrai|sento|senti|sentirai|avverto|soffro|soffrirai)\s+più\s+(?:(?:nessun|alcun)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+|il\s+|la\s+|i\s+|le\s+|di\s+)?(?:dolor|mal\b|male\b|mal\s+di|fastidi|sintom|vertigin|formicol|rigidit|emicrani|cefale)[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu, 'sintomi che spariscono'],
   [/\brisolv(?:i|erai)\s+(?:subito\s+|finalmente\s+)?(?:(?:il|i|la|le|lo|gli)\s+)?(?:tuo|tuoi|tua|tue)\b/giu, 'risultato promesso a chi legge'],
   // Revisione v5 (02/12/2026): «Risolvi il dolore al collo o lo nascondi?» in
   // copertina, «torni a muoverti libero», «ritrovare il movimento senza fatica».
-  [/\brisolv(?:i|erai)\s+(?:subito\s+|finalmente\s+|davvero\s+)?(?:il\s+|i\s+|la\s+|le\s+|lo\s+|gli\s+|l'\s*)(?:dolor|mal\b|male\b|sintom|vertigin|cervical|fastidi|tension|problem|rigidit|sbandament|contrattur|infiammazion|mal\s+di)[\p{L}]*|\btorn(?:i|erai)\s+a\s+(?:muoverti|camminare|girare|correre|allenarti|dormire|vivere)\s+(?:liber[\p{L}]*|come\s+prima|senza\s+(?:dolore|fastidi[\p{L}]*|paura|limiti))|\britrov(?:i|erai|are)\s+(?:il\s+movimento|la\s+libert[àa]|la\s+mobilit[àa]|il\s+benessere)\s+senza\s+(?:fatica|dolore|limiti)/giu, 'risultato promesso a chi legge'],
+  [/\brisolv(?:i|erai)\s+(?:subito\s+|finalmente\s+|davvero\s+)?(?:il\s+|i\s+|la\s+|le\s+|lo\s+|gli\s+|l'\s*)(?:dolor|mal\b|male\b|sintom|vertigin|cervical|fastidi|tension|problem|rigidit|sbandament|contrattur|infiammazion|mal\s+di)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\btorn(?:i|erai)\s+a\s+(?:muoverti|camminare|girare|correre|allenarti|dormire|vivere)\s+(?:liber[a-zA-ZÀ-ÖØ-öø-ɏ]*|come\s+prima|senza\s+(?:dolore|fastidi[a-zA-ZÀ-ÖØ-öø-ɏ]*|paura|limiti))|\britrov(?:i|erai|are)\s+(?:il\s+movimento|la\s+libert[àa]|la\s+mobilit[àa]|il\s+benessere)\s+senza\s+(?:fatica|dolore|limiti)/giu, 'risultato promesso a chi legge'],
   // Revisione v6: la promessa al futuro («Starai meglio.», «ti sentirai
   // meglio»): il copione dei virali toglieva «se seguirai questo profilo» e
   // lasciava «Starai meglio.».
   // «subito meglio» ha già la sua regola (tempi promessi): qui non si ripete.
-  [/\bstarai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo)\b|\bti\s+sentirai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo|rinat[\p{L}]*|liber[\p{L}]*|come\s+nuov[\p{L}]*|legger[\p{L}]*)|\bsentirai\s+(?:subito\s+)?(?:meno\s+dolore|la\s+differenza)\b|\btornerai\s+a\s+stare\s+bene\b/giu, 'risultato promesso a chi legge'],
+  [/\bstarai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo)\b|\bti\s+sentirai\s+(?:molto\s+|presto\s+|finalmente\s+|davvero\s+|di\s+nuovo\s+)?(?:meglio|bene|benissimo|rinat[a-zA-ZÀ-ÖØ-öø-ɏ]*|liber[a-zA-ZÀ-ÖØ-öø-ɏ]*|come\s+nuov[a-zA-ZÀ-ÖØ-öø-ɏ]*|legger[a-zA-ZÀ-ÖØ-öø-ɏ]*)|\bsentirai\s+(?:subito\s+)?(?:meno\s+dolore|la\s+differenza)\b|\btornerai\s+a\s+stare\s+bene\b/giu, 'risultato promesso a chi legge'],
   [/\bin\s+(?:sol[ie]\s+|appena\s+|meno\s+di\s+)?(?:\d+|una?|due|tre|quattro|cinque|sei|poch[ei])\s+(?:sedut[ae]|trattament[oi]|incontr[oi])\b|\b(?:già\s+|fin\s+)?dalla\s+prima\s+seduta\b|\bsubito\s+meglio\b|\bsollievo\s+immediato\b|\brisultat[oi]\s+immediat[oi]\b|\b(?:riduzione\s+del\s+numero\s+di|ridurre\s+il\s+numero\s+di|meno)\s+sedute\b/giu, 'tempi o numero di sedute promessi'],
   // Revisione v6, rev8: l'esito dato per certo, anche senza le parole della
   // guarigione («Solo rinforzando la struttura puoi smettere di avere
   // ricadute», «torni a correre», «solo così…»). Una condizione davanti
   // («quando torni a correre», «se smetti di…») lo rende un consiglio: si salta
   // in claimSanitari (CONDIZIONE_PRIMA).
-  [/\b(?:smetti|smetterai|smettete|smetterete|(?:puoi|potrai|potete|potrete|riesci\s+a|riuscirai\s+a)\s+smettere)\s+di\s+(?:avere|soffrire|sentire|provare|convivere|svegliarti|rinunciare|stare\s+male)\b|\b(?:torni|tornerai|ritorni|ritornerai|riprendi|riprenderai|ricominci|ricomincerai|(?:puoi|potrai|potete|potrete|riesci\s+a|riuscirai\s+a)\s+(?:tornare|ritornare|riprendere|ricominciare))\s+a\s+(?:correre|camminare|allenarti|giocare|dormire|lavorare|muoverti|nuotare|sciare|ballare|guidare|vivere|sollevare|piegarti|girarti|fare\s+sport|fare\s+tutto|stare\s+bene)\b|\bsolo\s+(?:così|cosi|in\s+questo\s+modo|con\s+(?:questo|questa|il\s+nostro|il\s+mio)\s+(?:metodo|percorso|esercizio|trattamento|programma))(?![\p{L}])|\bsolo\s+(?!quando\b|secondo\b)\p{L}{3,}(?:ando|endo)\b|\bl'unic[oa]\s+(?:modo|strada|soluzione|cosa\s+che\s+funziona)\s+(?:per|di|che)\b/giu, 'esito dato per certo'],
+  [/\b(?:smetti|smetterai|smettete|smetterete|(?:puoi|potrai|potete|potrete|riesci\s+a|riuscirai\s+a)\s+smettere)\s+di\s+(?:avere|soffrire|sentire|provare|convivere|svegliarti|rinunciare|stare\s+male)\b|\b(?:torni|tornerai|ritorni|ritornerai|riprendi|riprenderai|ricominci|ricomincerai|(?:puoi|potrai|potete|potrete|riesci\s+a|riuscirai\s+a)\s+(?:tornare|ritornare|riprendere|ricominciare))\s+a\s+(?:correre|camminare|allenarti|giocare|dormire|lavorare|muoverti|nuotare|sciare|ballare|guidare|vivere|sollevare|piegarti|girarti|fare\s+sport|fare\s+tutto|stare\s+bene)\b|\bsolo\s+(?:così|cosi|in\s+questo\s+modo|con\s+(?:questo|questa|il\s+nostro|il\s+mio)\s+(?:metodo|percorso|esercizio|trattamento|programma))(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\bsolo\s+(?!quando\b|secondo\b)[a-zA-ZÀ-ÖØ-öø-ɏ]{3,}(?:ando|endo)\b|\bl'unic[oa]\s+(?:modo|strada|soluzione|cosa\s+che\s+funziona)\s+(?:per|di|che)\b/giu, 'esito dato per certo'],
   // Chili, centimetri o taglie accanto a un tempo o al «nostro metodo»
   // («perdere 5 chili in un mese», «Perdere cinque chili con il nostro metodo»):
   // come «guarire in 3 sedute».
@@ -347,9 +347,9 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   // Revisione v7: l'esito dato per certo con altre parole: «i tuoi muscoli
   // smetteranno di irrigidirsi», «il dolore smette di tornare», «non tornerà
   // più», «così il peso scende in modo costante», «torni più forte di prima».
-  [/\b(?:smetterà|smetteranno)\s+di\s+[\p{L}]+|\b(?:dolor[ei]|mal\s+di\s+[\p{L}]+|fastidi[oi]?|sintom[oi]|rigidit[àa]|contrattur[ae]|tension[ei]|blocc(?:o|hi)|crisi|vertigini)\s+(?:smette|smettono)\s+di\s+(?:tornare|ripresentarsi|farsi\s+sentire|esserci)\b|\bnon\s+(?:torner[àa]|torneranno|ritorner[àa]|ritorneranno|si\s+ripresenter(?:à|anno))\s+più(?![\p{L}])|\bse\s+ne\s+andr(?:à|anno)(?![\p{L}])|\b(?:il\s+)?peso\s+(?:scende|cala|diminuisce|si\s+abbassa|scenderà|calerà|diminuirà)(?![\p{L}])|\b(?:torn|ritorn)[\p{L}]*\s+(?:a\s+essere\s+)?più\s+(?:forte|in\s+forma|agile|san[oa]|efficiente|resistente)\s+(?:di|che)\s+prima\b/giu, 'esito dato per certo'],
+  [/\b(?:smetterà|smetteranno)\s+di\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+|\b(?:dolor[ei]|mal\s+di\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+|fastidi[oi]?|sintom[oi]|rigidit[àa]|contrattur[ae]|tension[ei]|blocc(?:o|hi)|crisi|vertigini)\s+(?:smette|smettono)\s+di\s+(?:tornare|ripresentarsi|farsi\s+sentire|esserci)\b|\bnon\s+(?:torner[àa]|torneranno|ritorner[àa]|ritorneranno|si\s+ripresenter(?:à|anno))\s+più(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\bse\s+ne\s+andr(?:à|anno)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\b(?:il\s+)?peso\s+(?:scende|cala|diminuisce|si\s+abbassa|scenderà|calerà|diminuirà)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\b(?:torn|ritorn)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:a\s+essere\s+)?più\s+(?:forte|in\s+forma|agile|san[oa]|efficiente|resistente)\s+(?:di|che)\s+prima\b/giu, 'esito dato per certo'],
   // Revisione v7: «per risultati concreti»: vantare il risultato è già una promessa.
-  [/\brisultat[oi]\s+(?:concret|real|visibil|tangibil|cert|sicur|rapid|veloc|straordinar|incredibil|eccezional|stabil|misurabil)[\p{L}]*/giu, 'risultati promessi'],
+  [/\brisultat[oi]\s+(?:concret|real|visibil|tangibil|cert|sicur|rapid|veloc|straordinar|incredibil|eccezional|stabil|misurabil)[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu, 'risultati promessi'],
   // Prova delle dieci generazioni (08/12 sera): il modello evita le frasi
   // delle note ma ne scrive di vicine. Caroselli usciti tutti verdi con
   // «Il movimento mirato insegna alla schiena a sostenerti senza fatica»,
@@ -359,7 +359,7 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   // «senza fatica / fastidi / contrarti»; «così impari / il collo impara»;
   // il sintomo che «lascia spazio»; un trattamento che scioglie, elimina,
   // toglie o restituisce. Con «può», «aiuta a» o una condizione davanti no.
-  [/(?:^|[^\p{L}])(?:insegn|impar|permett|consent)\p{L}*[^.!?\n]{0,60}?\bsenza\s+(?:più\s+)?(?:fatica|fastidi[oi]?|dolor[ei]|male|contrar\p{L}*|irrigid\p{L}*|bloccar\p{L}*|tension[ei]|rigidit[àa]|limiti)(?![\p{L}])|(?:^|[^\p{L}])(?:così|cosi)\s+(?:(?:il|la|lo|i|le|gli|tuo|tua|tuoi|tue)\s+){0,2}(?:(?!(?:può|puo|possono|potr\p{L}*|aiut\p{L}*)(?![\p{L}]))\p{L}+\s+)?(?:impar[aoi]\p{L}*|ritrov[aio]\p{L}*|recuper[aio]\p{L}*)(?![\p{L}])|\b(?:rigidit[àa]|dolor[ei]|tension[ei]|fastidi[oi]?|contrattur[ae]|blocc(?:o|hi))\s+(?:lascia|lasciano|lascerà|lasceranno)\s+(?:il\s+)?(?:spazio|posto)(?![\p{L}])|\b(?:terapia\s+manuale|riabilitazione|fisioterapia|osteopatia|trattament[oi]|percors[oi]|metodo|eserciz[io]\s+(?:mirat|specific|terapeutic)\p{L}*|moviment[oi]\s+(?:mirat|specific|giust)\p{L}*|lavoro\s+(?:mirato|specifico))\s+(?:(?!(?:non|può|puo|possono|potrebbe|potrebbero|aiut\p{L}*|per)(?![\p{L}]))[\p{L}']+\s+){0,2}?(?:scioglie|sciolgono|scioglierà|elimina|eliminano|eliminerà|toglie|tolgono|toglierà|risolve|risolvono|risolverà|libera|liberano|restituisce|restituiscono|ridà|ridanno|ripristina|ripristinano|cancella|cancellano|azzera|azzerano)(?![\p{L}])/giu, 'esito dato per certo'],
+  [/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:insegn|impar|permett|consent)[a-zA-ZÀ-ÖØ-öø-ɏ]*[^.!?\n]{0,60}?\bsenza\s+(?:più\s+)?(?:fatica|fastidi[oi]?|dolor[ei]|male|contrar[a-zA-ZÀ-ÖØ-öø-ɏ]*|irrigid[a-zA-ZÀ-ÖØ-öø-ɏ]*|bloccar[a-zA-ZÀ-ÖØ-öø-ɏ]*|tension[ei]|rigidit[àa]|limiti)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:così|cosi)\s+(?:(?:il|la|lo|i|le|gli|tuo|tua|tuoi|tue)\s+){0,2}(?:(?!(?:può|puo|possono|potr[a-zA-ZÀ-ÖØ-öø-ɏ]*|aiut[a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+)?(?:impar[aoi][a-zA-ZÀ-ÖØ-öø-ɏ]*|ritrov[aio][a-zA-ZÀ-ÖØ-öø-ɏ]*|recuper[aio][a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\b(?:rigidit[àa]|dolor[ei]|tension[ei]|fastidi[oi]?|contrattur[ae]|blocc(?:o|hi))\s+(?:lascia|lasciano|lascerà|lasceranno)\s+(?:il\s+)?(?:spazio|posto)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\b(?:terapia\s+manuale|riabilitazione|fisioterapia|osteopatia|trattament[oi]|percors[oi]|metodo|eserciz[io]\s+(?:mirat|specific|terapeutic)[a-zA-ZÀ-ÖØ-öø-ɏ]*|moviment[oi]\s+(?:mirat|specific|giust)[a-zA-ZÀ-ÖØ-öø-ɏ]*|lavoro\s+(?:mirato|specifico))\s+(?:(?!(?:non|può|puo|possono|potrebbe|potrebbero|aiut[a-zA-ZÀ-ÖØ-öø-ɏ]*|per)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))[a-zA-ZÀ-ÖØ-öø-ɏ']+\s+){0,2}?(?:scioglie|sciolgono|scioglierà|elimina|eliminano|eliminerà|toglie|tolgono|toglierà|risolve|risolvono|risolverà|libera|liberano|restituisce|restituiscono|ridà|ridanno|ripristina|ripristinano|cancella|cancellano|azzera|azzerano)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'esito dato per certo'],
   // Rev8, dal ramo fix/rev8-avvio: «Il movimento senza dolore come base…» nei
   // titoli dei Trend, «muoverti senza fastidi», «trattamento indolore»:
   // promette che non farà male o che il dolore passa. Solo accanto a un gesto,
@@ -367,18 +367,18 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   // Note revisione v9: anche accanto a un esame o a una visita («L'esame si fa
   // senza alcun fastidio per te»); con «alcun», «nessun», «il minimo» è una
   // promessa in qualunque frase, come «non sentirai dolore».
-  [/(?:\b(?:muov\p{L}*|moviment[oi]|cammin\p{L}*|corr(?:i|ere|erai)|dorm\p{L}*|allen\p{L}*|vivere|vivi|vivrai|vita|giornat[ae]|nott[ei]|alzarti|piegarti|girarti|gioc\p{L}*|lavor\p{L}*|sport|sedut[ae]|trattament[oi]|terapi[ae]|metodo|percors[oi]|eserciz\p{L}*|guid(?:are|i)|esam[ei]|visit[ae]|ecografi\p{L}*|preliev[oi]|controll[oi]|procedur[ae]|manovr[ae]|massaggi\p{L}*|agopuntur\p{L}*|infiltrazion\p{L}*|iniezion\p{L}*|si\s+fa|si\s+fanno|si\s+svolg\p{L}*)\s+(?:[\p{L}']+\s+){0,2}senza\s+(?:più\s+|piu\s+)?(?:(?:il|i|alcun[oa]?|nessun[oa]?|il\s+minimo|troppo|troppi)\s+)?(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bindolor[ei]\b|\bsenza\s+(?:alcun[oa]?|nessun[oa]?|il\s+minimo|il\s+benché\s+minimo)\s+(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bnon\s+(?:sentirai|sentirete|proverai|avvertirai)\s+(?:(?:alcun[oa]?|nessun[oa]?|il\s+minimo)\s+)?(?:dolor[ei]|male|fastidi[oi]?|niente|nulla)(?![\p{L}]))/giu, 'nessun dolore promesso'],
+  [/(?:\b(?:muov[a-zA-ZÀ-ÖØ-öø-ɏ]*|moviment[oi]|cammin[a-zA-ZÀ-ÖØ-öø-ɏ]*|corr(?:i|ere|erai)|dorm[a-zA-ZÀ-ÖØ-öø-ɏ]*|allen[a-zA-ZÀ-ÖØ-öø-ɏ]*|vivere|vivi|vivrai|vita|giornat[ae]|nott[ei]|alzarti|piegarti|girarti|gioc[a-zA-ZÀ-ÖØ-öø-ɏ]*|lavor[a-zA-ZÀ-ÖØ-öø-ɏ]*|sport|sedut[ae]|trattament[oi]|terapi[ae]|metodo|percors[oi]|eserciz[a-zA-ZÀ-ÖØ-öø-ɏ]*|guid(?:are|i)|esam[ei]|visit[ae]|ecografi[a-zA-ZÀ-ÖØ-öø-ɏ]*|preliev[oi]|controll[oi]|procedur[ae]|manovr[ae]|massaggi[a-zA-ZÀ-ÖØ-öø-ɏ]*|agopuntur[a-zA-ZÀ-ÖØ-öø-ɏ]*|infiltrazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|iniezion[a-zA-ZÀ-ÖØ-öø-ɏ]*|si\s+fa|si\s+fanno|si\s+svolg[a-zA-ZÀ-ÖØ-öø-ɏ]*)\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ']+\s+){0,2}senza\s+(?:più\s+|piu\s+)?(?:(?:il|i|alcun[oa]?|nessun[oa]?|il\s+minimo|troppo|troppi)\s+)?(?:dolor[ei]|male|fastidi[oi]?)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\bindolor[ei]\b|\bsenza\s+(?:alcun[oa]?|nessun[oa]?|il\s+minimo|il\s+benché\s+minimo)\s+(?:dolor[ei]|male|fastidi[oi]?)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\bnon\s+(?:sentirai|sentirete|proverai|avvertirai)\s+(?:(?:alcun[oa]?|nessun[oa]?|il\s+minimo)\s+)?(?:dolor[ei]|male|fastidi[oi]?|niente|nulla)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))/giu, 'nessun dolore promesso'],
   // Prova dal vivo del 16/12/2026: «permette al medico di distinguere ogni
   // struttura senza lasciare spazio a dubbi interpretativi». Nessun esame
   // toglie ogni dubbio. «È senza dubbio il momento giusto» è un modo di dire.
-  [/\bsenza\s+(?:lasciar\p{L}*\s+)?(?:alcuno?\s+|nessuno?\s+)?(?:spazio|margin[ei]|possibilità)\s+(?:a|ad|ai|agli|per|di|d['’])\s*(?:(?:alcuno?|nessuno?|ogni|eventuali|i|gli)\s+)?(?:dubb|error|incertezz|equivoc|interpretazion)\p{L}*(?:\s+interpretativ\p{L}*)?|\b(?:togli|elimin|cancell|scart)\p{L}*\s+(?:ogni|qualsiasi|tutti\s+i)\s+dubb\p{L}*|\b(?:certezza|precisione|sicurezza)\s+assoluta\b|\bassoluta\s+(?:certezza|precisione|sicurezza)\b|\bdiagnosi\s+(?:cert|sicur|infallibil)\p{L}*|\binfallibil\p{L}*/giu, 'certezza promessa'],
+  [/\bsenza\s+(?:lasciar[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+)?(?:alcuno?\s+|nessuno?\s+)?(?:spazio|margin[ei]|possibilità)\s+(?:a|ad|ai|agli|per|di|d['’])\s*(?:(?:alcuno?|nessuno?|ogni|eventuali|i|gli)\s+)?(?:dubb|error|incertezz|equivoc|interpretazion)[a-zA-ZÀ-ÖØ-öø-ɏ]*(?:\s+interpretativ[a-zA-ZÀ-ÖØ-öø-ɏ]*)?|\b(?:togli|elimin|cancell|scart)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:ogni|qualsiasi|tutti\s+i)\s+dubb[a-zA-ZÀ-ÖØ-öø-ɏ]*|\b(?:certezza|precisione|sicurezza)\s+assoluta\b|\bassoluta\s+(?:certezza|precisione|sicurezza)\b|\bdiagnosi\s+(?:cert|sicur|infallibil)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\binfallibil[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu, 'certezza promessa'],
 ];
 
 // Rev8: le regole nuove non ripetono un pezzo già preso da un'altra.
 const SENZA_RIPETERE = new Set(['esito dato per certo', 'risultato con numero e tempo', 'nessun dolore promesso', 'chili o taglie promessi', 'risultati promessi']);
 
 /** Una negazione poco prima («non», «nessun», «mai») rende la frase onesta: «il dolore non sparisce da solo». */
-const NEGATO = /(?:^|[^\p{L}])(?:non|nessun[oa]?|mai|né)(?:[^\p{L}.!?\n][^.!?\n]{0,24})?$/iu;
+const NEGATO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:non|nessun[oa]?|mai|né)(?:[^a-zA-ZÀ-ÖØ-öø-ɏ.!?\n][^.!?\n]{0,24})?$/iu;
 
 // Rev8: «Garanzia di professionalità» è un complimento, non un risultato
 // garantito (in una recensione usciva gialla).
@@ -387,13 +387,13 @@ const GARANZIA_DI_QUALITA = /^\s+(?:(?:di|della|del|delle|dei|la|una|il|un|sempr
 // condizione davanti l'esito non è dato per certo.
 // La condizione conta solo nella stessa parte di frase: «Se segui il percorso,
 // torni a correre» resta una promessa (la virgola chiude la condizione).
-const CONDIZIONE_PRIMA = /(?:^|[^\p{L}])(?:quando|se|appena|finché|finche|prima\s+di|dopo\s+che|mentre|aiut\p{L}*\s+a|obiettivo\s+(?:è|e)|vuoi|vorresti|speri|sogni)(?:[^\p{L}.!?\n,;:][^.!?\n,;:]{0,30})?$/iu;
+const CONDIZIONE_PRIMA = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:quando|se|appena|finché|finche|prima\s+di|dopo\s+che|mentre|aiut[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+a|obiettivo\s+(?:è|e)|vuoi|vorresti|speri|sogni)(?:[^a-zA-ZÀ-ÖØ-öø-ɏ.!?\n,;:][^.!?\n,;:]{0,30})?$/iu;
 
 // Prova dell'08/12 sera: «Molti pensano che dimagrire sia l'unica strada per
 // gestire i fastidi» usciva come promessa. È la convinzione che il contenuto
 // smentisce: dentro «molti pensano che…», «pensi che…», «il mito è…» non si
 // promette niente.
-const CREDENZA_PRIMA = /(?:^|[^\p{L}])(?:(?:molti|molte|tanti|tante|in\s+tanti|in\s+molti|la\s+gente|spesso\s+si|si|c'è\s+chi|alcuni|alcune)\s+(?:pensa|pensano|crede|credono|dice|dicono|è\s+convint\p{L}*|sono\s+convint\p{L}*)|(?:pensi|credi|pensavi|credevi|ti\s+hanno\s+detto|ti\s+dicono|senti\s+dire|si\s+sente\s+dire)\s+che|(?:falso\s+)?mito|luogo\s+comune)(?![\p{L}])[^.!?\n]*$/iu;
+const CREDENZA_PRIMA = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:(?:molti|molte|tanti|tante|in\s+tanti|in\s+molti|la\s+gente|spesso\s+si|si|c'è\s+chi|alcuni|alcune)\s+(?:pensa|pensano|crede|credono|dice|dicono|è\s+convint[a-zA-ZÀ-ÖØ-öø-ɏ]*|sono\s+convint[a-zA-ZÀ-ÖØ-öø-ɏ]*)|(?:pensi|credi|pensavi|credevi|ti\s+hanno\s+detto|ti\s+dicono|senti\s+dire|si\s+sente\s+dire)\s+che|(?:falso\s+)?mito|luogo\s+comune)(?![a-zA-ZÀ-ÖØ-öø-ɏ])[^.!?\n]*$/iu;
 
 export type Claim = { cosa: string; frase: string };
 
@@ -440,18 +440,18 @@ function senzaAccenti(s: string): string {
 
 /** Radice di una parola: le parole oltre i 5 caratteri perdono le vocali finali. */
 export function radiceParola(parola: string): string {
-  const w = senzaAccenti(parola).replace(/[^\p{L}\p{N}]/gu, '');
+  const w = senzaAccenti(parola).replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]/gu, '');
   return w.length > 5 ? w.replace(/[aeiou]+$/u, '') : w;
 }
 
 function reVoce(voce: string): RegExp | null {
-  const parti = senzaAccenti(voce).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const parti = senzaAccenti(voce).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u).filter(Boolean);
   if (parti.length === 0) return null;
   const pezzi = parti.map((p) => {
     const r = radiceParola(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return r.length >= 5 && r !== p ? `${r}\\p{L}*` : `${r}(?![\\p{L}\\p{N}])`;
+    return r.length >= 5 && r !== p ? `${r}[a-zA-ZÀ-ÖØ-öø-ɏ]*` : `${r}(?![a-zA-ZÀ-ÖØ-öø-ɏ\\p{N}])`;
   });
-  return new RegExp(`(^|[^\\p{L}\\p{N}])(${pezzi.join('[^\\p{L}\\p{N}]+')})`, 'giu');
+  return new RegExp(`(^|[^a-zA-ZÀ-ÖØ-öø-ɏ\\p{N}])(${pezzi.join('[^a-zA-ZÀ-ÖØ-öø-ɏ\\p{N}]+')})`, 'giu');
 }
 
 /** Le voci del brand trovate nel testo, con le parole esatte («postura» → «posturologia»). */
@@ -686,7 +686,7 @@ export function pulisciHashtag(lista: unknown, massimo = 15): string[] {
   const visti = new Set<string>();
   const out: string[] = [];
   for (const v of Array.isArray(lista) ? lista : []) {
-    const h = String(v ?? '').replace(/^#+/, '').normalize('NFC').replace(/[^\p{L}\p{N}_]/gu, '');
+    const h = String(v ?? '').replace(/^#+/, '').normalize('NFC').replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}_]/gu, '');
     const chiave = h.toLocaleLowerCase('it');
     if (h.length < 2 || h.length > 40 || visti.has(chiave)) continue;
     visti.add(chiave);

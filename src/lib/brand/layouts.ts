@@ -929,11 +929,11 @@ const PAROLE_VUOTE = new Set([
 export function evidenziaAuto(titolo: string): string {
   const t = String(titolo || '');
   if (t.includes('*')) return t;
-  const parole = [...t.matchAll(/[\p{L}][\p{L}'’]*/gu)];
+  const parole = [...t.matchAll(/[a-zA-ZÀ-ÖØ-öø-ɏ][a-zA-ZÀ-ÖØ-öø-ɏ'’]*/gu)];
   let scelta: { da: number; w: string } | null = null;
   for (const p of parole) {
     // «L'agenda» → si evidenzia «agenda».
-    const w = p[0].replace(/^[\p{L}]+['’]/u, '');
+    const w = p[0].replace(/^[a-zA-ZÀ-ÖØ-öø-ɏ]+['’]/u, '');
     if (w.length < 5 || PAROLE_VUOTE.has(w.toLocaleLowerCase('it'))) continue;
     if (!scelta || w.length >= scelta.w.length) scelta = { da: (p.index ?? 0) + p[0].length - w.length, w };
   }

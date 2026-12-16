@@ -107,7 +107,7 @@ function radici(testo: unknown): Set<string> {
   const parole = String(testo ?? '')
     .toLocaleLowerCase('it')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u)
     .filter((w) => w.length >= 3 && !VUOTE.has(w));
   return new Set(parole.map((w) => w.slice(0, 5)));
 }
@@ -123,7 +123,7 @@ export function somiglianza(a: unknown, b: unknown): number {
   return (2 * comuni) / (A.size + B.size);
 }
 
-const compatto = (s: unknown) => String(s ?? '').toLocaleLowerCase('it').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+const compatto = (s: unknown) => String(s ?? '').toLocaleLowerCase('it').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/gu, '');
 
 /** Due voci di un elenco sono la stessa cosa («Tecarterapia» e «Tecar terapia»). */
 function stessaVoce(a: string, b: string): boolean {

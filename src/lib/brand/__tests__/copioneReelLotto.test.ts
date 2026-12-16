@@ -8,10 +8,10 @@ import { FRASE_CAUTELA } from '../semaforo';
 
 // Note revisione v4 del reparto social (27/11/2026), sezione Script reel.
 
-const sez = (gancio: string, azione: string, cta: string, risposta = 'Il problema non nasce dove senti male.') => [
+const sez = (gancio: string, azione: string, cta: string, risposta = 'Il problema non nasce dove senti male.', spiegazione = 'I muscoli alla base del cranio irritano i nervi che salgono verso le tempie.') => [
   { nome: 'GANCIO', testo: gancio },
   { nome: 'RISPOSTA', testo: risposta },
-  { nome: 'SPIEGAZIONE', testo: 'I muscoli alla base del cranio irritano i nervi che salgono verso le tempie.' },
+  { nome: 'SPIEGAZIONE', testo: spiegazione },
   { nome: 'AZIONE', testo: azione },
   { nome: 'CTA', testo: cta },
 ];
@@ -48,7 +48,9 @@ describe('angoli del lotto', () => {
 describe('doppioni nel lotto', () => {
   const uno = pezziDelloScript(sez('Mal di testa che parte dal collo?', 'Domattina, prima di alzarti, gira piano la testa a destra e a sinistra.', 'Se ti riconosci, scrivimi COLLO nei commenti.'));
   const copia = pezziDelloScript(sez('Mal di testa che parte dal collo? Ascolta.', 'Prima di alzarti domattina gira la testa piano a destra e sinistra.', 'Scrivimi COLLO nei commenti e ti rispondo.'));
-  const diverso = pezziDelloScript(sez('Tre segnali che il tuo mal di testa nasce dalla scrivania', 'Stasera alza lo schermo del computer all\'altezza degli occhi.', 'Scrivimi SCHERMO e ti mando come sistemarlo.'));
+  const diverso = pezziDelloScript(sez('Tre segnali che il tuo mal di testa nasce dalla scrivania', 'Stasera alza lo schermo del computer all\'altezza degli occhi.', 'Scrivimi SCHERMO e ti mando come sistemarlo.',
+    // PR #61: la spiegazione era quella degli altri due, e ora anche questo è un doppione.
+    'Conta quanto resti fermo davanti al computer.', 'Con lo sguardo basso le spalle si chiudono e il collo lavora tutto il pomeriggio.'));
 
   it('la parola della CTA si legge in maiuscolo o dopo «scrivi»', () => {
     expect(parolaDellaCta('Se ti riconosci, scrivimi COLLO nei commenti')).toBe('COLLO');

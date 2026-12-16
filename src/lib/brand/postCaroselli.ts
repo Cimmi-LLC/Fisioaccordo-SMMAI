@@ -21,12 +21,12 @@ function senzaAccenti(s: string): string {
 }
 
 function paroleDi(s: string): string[] {
-  return senzaAccenti(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return senzaAccenti(s).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u).filter(Boolean);
 }
 
 // ── Avviso di servizio ──────────────────────────────────────────────
 
-const AVVISO = /\b(?:(?:studio|ambulatorio|centro|siamo|saremo|sarà|resta|restiamo|rimane|rimaniamo|rimarrà|rimarremo)\s+(?:\p{L}+\s+){0,2}chius[oi]|chiusura\s+(?:dello|del|per|natalizia|estiva|invernale|straordinaria)|ferie|festivit\p{L}*|vacanz\p{L}*\s+(?:dello|di)\s+studio|riapr\p{L}*|riapertura|nuov[oi]\s+orari?|orari\s+(?:di|delle|del|per)|cambi[oa]\s+(?:di\s+)?orari|ci\s+trasferiamo|mi\s+trasferisco|trasferiment\p{L}*|nuova\s+sede|cambio\s+(?:di\s+)?sede|trasloc\p{L}*|avviso|comunicazione\s+(?:importante|ai\s+pazienti)|come\s+prenotare|prenotazioni\s+(?:per|di|da)|agenda\s+(?:di|per)\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)|siamo\s+aperti|resta(?:no)?\s+apert)/iu;
+const AVVISO = /\b(?:(?:studio|ambulatorio|centro|siamo|saremo|sarà|resta|restiamo|rimane|rimaniamo|rimarrà|rimarremo)\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+){0,2}chius[oi]|chiusura\s+(?:dello|del|per|natalizia|estiva|invernale|straordinaria)|ferie|festivit[a-zA-ZÀ-ÖØ-öø-ɏ]*|vacanz[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:dello|di)\s+studio|riapr[a-zA-ZÀ-ÖØ-öø-ɏ]*|riapertura|nuov[oi]\s+orari?|orari\s+(?:di|delle|del|per)|cambi[oa]\s+(?:di\s+)?orari|ci\s+trasferiamo|mi\s+trasferisco|trasferiment[a-zA-ZÀ-ÖØ-öø-ɏ]*|nuova\s+sede|cambio\s+(?:di\s+)?sede|trasloc[a-zA-ZÀ-ÖØ-öø-ɏ]*|avviso|comunicazione\s+(?:importante|ai\s+pazienti)|come\s+prenotare|prenotazioni\s+(?:per|di|da)|agenda\s+(?:di|per)\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)|siamo\s+aperti|resta(?:no)?\s+apert)/iu;
 const DATE = /\b(?:dal|al|fino\s+al)\s+\d{1,2}\b|\b\d{1,2}\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/iu;
 
 /**
@@ -38,7 +38,7 @@ export function eAvvisoDiServizio(tema: string): boolean {
   const t = String(tema || '');
   if (AVVISO.test(t)) return true;
   // Due date in una richiesta breve («dal 10 al 20 agosto»): quasi sempre un avviso.
-  return DATE.test(t) && /\b(?:studio|ambulatorio|centro|prenot\p{L}*|apert\p{L}*)\b/iu.test(t);
+  return DATE.test(t) && /\b(?:studio|ambulatorio|centro|prenot[a-zA-ZÀ-ÖØ-öø-ɏ]*|apert[a-zA-ZÀ-ÖØ-öø-ɏ]*)\b/iu.test(t);
 }
 
 /**
@@ -69,27 +69,27 @@ Calendario (giorno della settimana giusto): ${calendarioPerPrompt(oggi, 75)}` : 
 
 /** Parti del corpo e temi frequenti, con le varianti che portano alla stessa parola. */
 const TEMI: Array<[RegExp, string]> = [
-  [/^(?:collo|colli|cervical\p{L}*|cervicalgi\p{L}*)$/u, 'COLLO'],
-  [/^(?:vertigin\p{L}*|capogir\p{L}*|sbandament\p{L}*)$/u, 'VERTIGINI'],
-  [/^(?:schiena|lombar\p{L}*|lombalgi\p{L}*|dorsal\p{L}*|dorso)$/u, 'SCHIENA'],
-  [/^(?:sciatic\p{L}*|sciatalgi\p{L}*)$/u, 'SCIATICA'],
-  [/^(?:spall\p{L}*|cuffia)$/u, 'SPALLA'],
-  [/^(?:ginocch\p{L}*|menisc\p{L}*|rotule\p{L}*|crociat\p{L}*)$/u, 'GINOCCHIO'],
-  [/^(?:anca|bacino|coxartros\p{L}*)$/u, 'ANCA'],
-  [/^(?:cavigli\p{L}*|distorsion\p{L}*)$/u, 'CAVIGLIA'],
-  [/^(?:piede|piedi|plantar\p{L}*|tallon\p{L}*|alluce)$/u, 'PIEDE'],
+  [/^(?:collo|colli|cervical[a-zA-ZÀ-ÖØ-öø-ɏ]*|cervicalgi[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'COLLO'],
+  [/^(?:vertigin[a-zA-ZÀ-ÖØ-öø-ɏ]*|capogir[a-zA-ZÀ-ÖØ-öø-ɏ]*|sbandament[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'VERTIGINI'],
+  [/^(?:schiena|lombar[a-zA-ZÀ-ÖØ-öø-ɏ]*|lombalgi[a-zA-ZÀ-ÖØ-öø-ɏ]*|dorsal[a-zA-ZÀ-ÖØ-öø-ɏ]*|dorso)$/u, 'SCHIENA'],
+  [/^(?:sciatic[a-zA-ZÀ-ÖØ-öø-ɏ]*|sciatalgi[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'SCIATICA'],
+  [/^(?:spall[a-zA-ZÀ-ÖØ-öø-ɏ]*|cuffia)$/u, 'SPALLA'],
+  [/^(?:ginocch[a-zA-ZÀ-ÖØ-öø-ɏ]*|menisc[a-zA-ZÀ-ÖØ-öø-ɏ]*|rotule[a-zA-ZÀ-ÖØ-öø-ɏ]*|crociat[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'GINOCCHIO'],
+  [/^(?:anca|bacino|coxartros[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'ANCA'],
+  [/^(?:cavigli[a-zA-ZÀ-ÖØ-öø-ɏ]*|distorsion[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'CAVIGLIA'],
+  [/^(?:piede|piedi|plantar[a-zA-ZÀ-ÖØ-öø-ɏ]*|tallon[a-zA-ZÀ-ÖØ-öø-ɏ]*|alluce)$/u, 'PIEDE'],
   [/^(?:polso|polsi|tunnel)$/u, 'POLSO'],
-  [/^(?:gomit\p{L}*|epicondil\p{L}*)$/u, 'GOMITO'],
+  [/^(?:gomit[a-zA-ZÀ-ÖØ-öø-ɏ]*|epicondil[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'GOMITO'],
   [/^(?:mano|mani|dita)$/u, 'MANO'],
-  [/^(?:testa|emicrani\p{L}*|cefale\p{L}*)$/u, 'TESTA'],
-  [/^(?:mandibol\p{L}*|bruxism\p{L}*|atm)$/u, 'MANDIBOLA'],
-  [/^(?:tendin\p{L}*|tendinit\p{L}*|tendinopat\p{L}*)$/u, 'TENDINE'],
-  [/^(?:postur\p{L}*)$/u, 'POSTURA'],
-  [/^(?:gravidanz\p{L}*)$/u, 'GRAVIDANZA'],
+  [/^(?:testa|emicrani[a-zA-ZÀ-ÖØ-öø-ɏ]*|cefale[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'TESTA'],
+  [/^(?:mandibol[a-zA-ZÀ-ÖØ-öø-ɏ]*|bruxism[a-zA-ZÀ-ÖØ-öø-ɏ]*|atm)$/u, 'MANDIBOLA'],
+  [/^(?:tendin[a-zA-ZÀ-ÖØ-öø-ɏ]*|tendinit[a-zA-ZÀ-ÖØ-öø-ɏ]*|tendinopat[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'TENDINE'],
+  [/^(?:postur[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'POSTURA'],
+  [/^(?:gravidanz[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'GRAVIDANZA'],
   [/^(?:pavimento)$/u, 'PAVIMENTO'],
-  [/^(?:dieta|alimentazion\p{L}*)$/u, 'DIETA'],
-  [/^(?:sonno|insonni\p{L}*)$/u, 'SONNO'],
-  [/^(?:intestin\p{L}*|gonfiore|digestion\p{L}*)$/u, 'INTESTINO'],
+  [/^(?:dieta|alimentazion[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'DIETA'],
+  [/^(?:sonno|insonni[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'SONNO'],
+  [/^(?:intestin[a-zA-ZÀ-ÖØ-öø-ɏ]*|gonfiore|digestion[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'INTESTINO'],
 ];
 
 const PAROLE_VUOTE = new Set([
@@ -109,44 +109,44 @@ const PAROLE_VUOTE = new Set([
 // per chi non è fisioterapista (`altriTemi`): per lui la parola resta quella di
 // sempre («Lo stress da lavoro e i muscoli tesi» dà MUSCOLI, non STRESS).
 const TEMI_ALTRI: Array<[RegExp, string]> = [
-  [/^(?:dent[ei]|dental\p{L}*|carie)$/u, 'DENTI'],
-  [/^(?:gengiv\p{L}*)$/u, 'GENGIVE'],
-  [/^(?:apparecchi\p{L}*|ortodon\p{L}*)$/u, 'APPARECCHIO'],
-  [/^(?:impiant\p{L}*)$/u, 'IMPIANTO'],
-  [/^(?:ansi[ae]|ansios\p{L}*)$/u, 'ANSIA'],
+  [/^(?:dent[ei]|dental[a-zA-ZÀ-ÖØ-öø-ɏ]*|carie)$/u, 'DENTI'],
+  [/^(?:gengiv[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'GENGIVE'],
+  [/^(?:apparecchi[a-zA-ZÀ-ÖØ-öø-ɏ]*|ortodon[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'APPARECCHIO'],
+  [/^(?:impiant[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'IMPIANTO'],
+  [/^(?:ansi[ae]|ansios[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'ANSIA'],
   [/^(?:panico)$/u, 'PANICO'],
   [/^(?:stress)$/u, 'STRESS'],
   [/^(?:autostima)$/u, 'AUTOSTIMA'],
   [/^(?:umore)$/u, 'UMORE'],
   [/^(?:coppia)$/u, 'COPPIA'],
-  [/^(?:parto|preparto|travagli\p{L}*)$/u, 'PARTO'],
-  [/^(?:allattament\p{L}*)$/u, 'ALLATTAMENTO'],
-  [/^(?:menopaus\p{L}*)$/u, 'MENOPAUSA'],
+  [/^(?:parto|preparto|travagli[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'PARTO'],
+  [/^(?:allattament[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'ALLATTAMENTO'],
+  [/^(?:menopaus[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'MENOPAUSA'],
   [/^(?:linguaggio)$/u, 'LINGUAGGIO'],
-  [/^(?:voce|disfoni\p{L}*)$/u, 'VOCE'],
-  [/^(?:balbuz\p{L}*)$/u, 'BALBUZIE'],
-  [/^(?:deglutizion\p{L}*)$/u, 'DEGLUTIZIONE'],
+  [/^(?:voce|disfoni[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'VOCE'],
+  [/^(?:balbuz[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'BALBUZIE'],
+  [/^(?:deglutizion[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'DEGLUTIZIONE'],
   [/^(?:unghi[ae])$/u, 'UNGHIA'],
-  [/^(?:scarp[ae]|calzatur\p{L}*)$/u, 'SCARPE'],
-  [/^(?:pelle|cutane\p{L}*)$/u, 'PELLE'],
+  [/^(?:scarp[ae]|calzatur[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'SCARPE'],
+  [/^(?:pelle|cutane[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'PELLE'],
   [/^(?:macchi[ae])$/u, 'MACCHIE'],
   [/^(?:rugh[ae])$/u, 'RUGHE'],
   [/^(?:acne)$/u, 'ACNE'],
-  [/^(?:pression\p{L}*|ipertension\p{L}*)$/u, 'PRESSIONE'],
-  [/^(?:colesterol\p{L}*)$/u, 'COLESTEROLO'],
-  [/^(?:cuore|cardiac\p{L}*)$/u, 'CUORE'],
-  [/^(?:tiroid\p{L}*)$/u, 'TIROIDE'],
-  [/^(?:glicemi\p{L}*|diabet\p{L}*)$/u, 'GLICEMIA'],
-  [/^(?:vista|occhi\p{L}*)$/u, 'VISTA'],
-  [/^(?:udito|orecchi\p{L}*)$/u, 'UDITO'],
-  [/^(?:allergi\p{L}*)$/u, 'ALLERGIA'],
-  [/^(?:prevenzion\p{L}*)$/u, 'PREVENZIONE'],
-  [/^(?:colazion\p{L}*)$/u, 'COLAZIONE'],
+  [/^(?:pression[a-zA-ZÀ-ÖØ-öø-ɏ]*|ipertension[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'PRESSIONE'],
+  [/^(?:colesterol[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'COLESTEROLO'],
+  [/^(?:cuore|cardiac[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'CUORE'],
+  [/^(?:tiroid[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'TIROIDE'],
+  [/^(?:glicemi[a-zA-ZÀ-ÖØ-öø-ɏ]*|diabet[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'GLICEMIA'],
+  [/^(?:vista|occhi[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'VISTA'],
+  [/^(?:udito|orecchi[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'UDITO'],
+  [/^(?:allergi[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'ALLERGIA'],
+  [/^(?:prevenzion[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'PREVENZIONE'],
+  [/^(?:colazion[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'COLAZIONE'],
   [/^(?:spesa)$/u, 'SPESA'],
   [/^(?:fame)$/u, 'FAME'],
-  [/^(?:metabolism\p{L}*)$/u, 'METABOLISMO'],
-  [/^(?:peso|dimagr\p{L}*)$/u, 'PESO'],
-  [/^(?:allenament\p{L}*)$/u, 'ALLENAMENTO'],
+  [/^(?:metabolism[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'METABOLISMO'],
+  [/^(?:peso|dimagr[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'PESO'],
+  [/^(?:allenament[a-zA-ZÀ-ÖØ-öø-ɏ]*)$/u, 'ALLENAMENTO'],
   [/^(?:forza)$/u, 'FORZA'],
 ];
 
@@ -196,7 +196,7 @@ export function parolaChiaveDi(altriTemi: boolean, ...testi: Array<string | null
 // «Commenta PACCHETTO», che il semaforo poi segnava come promozione.
 // Fuori anche giorni, mesi e parole della scadenza: senza «pacchetto» la
 // parola più lunga di quel tema era «domenica».
-const PAROLE_PROMOZIONE = /^(?:offert\p{L}*|scont\p{L}*|gratis|gratuit\p{L}*|omaggi\p{L}*|regal\p{L}*|promo\p{L}*|pacchett\p{L}*|prezz\p{L}*|black|friday|cyber|monday|saldi|coupon|codice|imperdibil\p{L}*|scadenz\p{L}*|esclusiv\p{L}*|sedut[ae]|valid[oaie]|ultim\p{L}*|posti|limitat\p{L}*|stasera|domani|oggi|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)$/u;
+const PAROLE_PROMOZIONE = /^(?:offert[a-zA-ZÀ-ÖØ-öø-ɏ]*|scont[a-zA-ZÀ-ÖØ-öø-ɏ]*|gratis|gratuit[a-zA-ZÀ-ÖØ-öø-ɏ]*|omaggi[a-zA-ZÀ-ÖØ-öø-ɏ]*|regal[a-zA-ZÀ-ÖØ-öø-ɏ]*|promo[a-zA-ZÀ-ÖØ-öø-ɏ]*|pacchett[a-zA-ZÀ-ÖØ-öø-ɏ]*|prezz[a-zA-ZÀ-ÖØ-öø-ɏ]*|black|friday|cyber|monday|saldi|coupon|codice|imperdibil[a-zA-ZÀ-ÖØ-öø-ɏ]*|scadenz[a-zA-ZÀ-ÖØ-öø-ɏ]*|esclusiv[a-zA-ZÀ-ÖØ-öø-ɏ]*|sedut[ae]|valid[oaie]|ultim[a-zA-ZÀ-ÖØ-öø-ɏ]*|posti|limitat[a-zA-ZÀ-ÖØ-öø-ɏ]*|stasera|domani|oggi|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)$/u;
 
 /**
  * Come parolaChiave, senza le parole delle promozioni e quelle che il brand
@@ -310,7 +310,7 @@ const PLURALE_IO = /\b(?:noi|nostr[oaie]|chiamaci|contattaci|scrivici|seguici|la
 // una domanda a chi legge) è italiano normale anche per chi lavora da solo; si
 // segna il «noi» dello studio («Nel mio studio valutiamo…», «Poi inseriamo
 // movimenti…», «il nostro studio»).
-const SOLO_VERBO_IAMO = /^\p{L}+iamo$/iu;
+const SOLO_VERBO_IAMO = /^[a-zA-ZÀ-ÖØ-öø-ɏ]+iamo$/iu;
 
 /** Frasi scritte al plurale in un testo che deve parlare in prima persona singolare. */
 export function pluraleConIo(testo: string): string[] {
@@ -319,7 +319,7 @@ export function pluraleConIo(testo: string): string[] {
   for (const f of frasiDi(t)) {
     const trovati = [...f.matchAll(PLURALE_IO)].map((m) => m[0]);
     if (trovati.length === 0) continue;
-    const ioETe = /(?:^|[^\p{L}])insieme(?![\p{L}])/iu.test(f) || /\?\s*$/u.test(f);
+    const ioETe = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])insieme(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu.test(f) || /\?\s*$/u.test(f);
     if (ioETe && trovati.every((w) => SOLO_VERBO_IAMO.test(w) && !/^(?:abbiamo|siamo)$/iu.test(w))) continue;
     out.add(f.replace(/\s+/g, ' ').trim());
   }
@@ -606,7 +606,7 @@ const GIORNO = String.raw`(?:${GIORNI_AVVISO}\s+)?\d{1,2}`;
  */
 export function dateDellAvviso(richiesta: string): string {
   const t = String(richiesta || '').replace(/\s+/g, ' ');
-  const intervallo = new RegExp(String.raw`(?:^|[^\p{L}])(${DAL}${GIORNO}(?:\s+${MESI_AVVISO})?(?:\s+\d{4})?\s+${AL}${GIORNO}\s+${MESI_AVVISO}(?:\s+\d{4})?)`, 'iu');
+  const intervallo = new RegExp(String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(${DAL}${GIORNO}(?:\s+${MESI_AVVISO})?(?:\s+\d{4})?\s+${AL}${GIORNO}\s+${MESI_AVVISO}(?:\s+\d{4})?)`, 'iu');
   const m = intervallo.exec(t);
   if (m) return m[1].trim();
   const singole = t.match(new RegExp(String.raw`(?:(?:il|dal(?:l['’]|\s+)?|fino\s+al(?:l['’]|\s+)?|a\s+partire\s+dal(?:l['’]|\s+)?)\s*)?${GIORNO}(?:\s*(?:,|e)\s*\d{1,2})*\s+${MESI_AVVISO}(?:\s+\d{4})?`, 'giu')) || [];
@@ -694,12 +694,12 @@ export function formuleSciolteIn(testo: string): Array<{ da: string; a: string }
 // rimane lì»). Regola del modulo Post: il nucleo del semaforo non la conosce,
 // la aggiungono qui server e pagina. ──
 
-const PRESTAZIONI_MINACCIA = String.raw`(?:valutazion\p{L}*|visit[ae]|trattament\p{L}*|percors\p{L}*|terapi[ae]|sedut[ae]|controll[oi]|intervent\p{L}*)`;
-const ESITO_NEGATIVO = String.raw`(?:rimane|rimangono|rimarr\p{L}*|resta|restano|rester\p{L}*|torna|tornano|torner\p{L}*|ritorna|peggior\p{L}*|si\s+cronicizz\p{L}*|cronicizz\p{L}*|si\s+aggrav\p{L}*|non\s+(?:passa|passer\p{L}*|se\s+ne\s+va|se\s+ne\s+andr\p{L}*|guarisc\p{L}*|migliora|si\s+risolve))`;
+const PRESTAZIONI_MINACCIA = String.raw`(?:valutazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|visit[ae]|trattament[a-zA-ZÀ-ÖØ-öø-ɏ]*|percors[a-zA-ZÀ-ÖØ-öø-ɏ]*|terapi[ae]|sedut[ae]|controll[oi]|intervent[a-zA-ZÀ-ÖØ-öø-ɏ]*)`;
+const ESITO_NEGATIVO = String.raw`(?:rimane|rimangono|rimarr[a-zA-ZÀ-ÖØ-öø-ɏ]*|resta|restano|rester[a-zA-ZÀ-ÖØ-öø-ɏ]*|torna|tornano|torner[a-zA-ZÀ-ÖØ-öø-ɏ]*|ritorna|peggior[a-zA-ZÀ-ÖØ-öø-ɏ]*|si\s+cronicizz[a-zA-ZÀ-ÖØ-öø-ɏ]*|cronicizz[a-zA-ZÀ-ÖØ-öø-ɏ]*|si\s+aggrav[a-zA-ZÀ-ÖØ-öø-ɏ]*|non\s+(?:passa|passer[a-zA-ZÀ-ÖØ-öø-ɏ]*|se\s+ne\s+va|se\s+ne\s+andr[a-zA-ZÀ-ÖØ-öø-ɏ]*|guarisc[a-zA-ZÀ-ÖØ-öø-ɏ]*|migliora|si\s+risolve))`;
 const MINACCE = new RegExp(
-  String.raw`\bsenza\s+(?:(?:una|un|la|il|lo|le|i|gli)\s+)?(?:\p{L}+\s+)?${PRESTAZIONI_MINACCIA}(?![\p{L}])[^.!?\n]{0,80}?\b${ESITO_NEGATIVO}` +
-  String.raw`|\bse\s+non\s+(?:vieni|prenoti|ti\s+fai\s+(?:vedere|visitare|valutare|seguire)|intervieni|fai\s+(?:una|la|il|un)\s+${PRESTAZIONI_MINACCIA})(?![\p{L}])[^.!?\n]{0,80}?\b(?:${ESITO_NEGATIVO}|rischi\p{L}*)` +
-  String.raw`|\bprima\s+che\s+(?:sia\s+troppo\s+tardi|(?:il\s+(?:dolore|problema)\s+)?(?:peggiori|diventi\s+cronic\p{L}*|si\s+cronicizzi))`,
+  String.raw`\bsenza\s+(?:(?:una|un|la|il|lo|le|i|gli)\s+)?(?:[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+)?${PRESTAZIONI_MINACCIA}(?![a-zA-ZÀ-ÖØ-öø-ɏ])[^.!?\n]{0,80}?\b${ESITO_NEGATIVO}` +
+  String.raw`|\bse\s+non\s+(?:vieni|prenoti|ti\s+fai\s+(?:vedere|visitare|valutare|seguire)|intervieni|fai\s+(?:una|la|il|un)\s+${PRESTAZIONI_MINACCIA})(?![a-zA-ZÀ-ÖØ-öø-ɏ])[^.!?\n]{0,80}?\b(?:${ESITO_NEGATIVO}|rischi[a-zA-ZÀ-ÖØ-öø-ɏ]*)` +
+  String.raw`|\bprima\s+che\s+(?:sia\s+troppo\s+tardi|(?:il\s+(?:dolore|problema)\s+)?(?:peggiori|diventi\s+cronic[a-zA-ZÀ-ÖØ-öø-ɏ]*|si\s+cronicizzi))`,
   'iu',
 );
 
@@ -776,7 +776,7 @@ export function copertinaDaCambiare(titolo: unknown, sanitario: boolean): boolea
 }
 
 const SEGUITO_COPERTINA = "cosa c'è da sapere";
-const DOMANDA = /^(?:perch[eé]|come|quando|cosa|che\s+cosa|quale|quali|quanto|quanti|quante|dove|chi|che|davvero)(?![\p{L}])/iu;
+const DOMANDA = /^(?:perch[eé]|come|quando|cosa|che\s+cosa|quale|quali|quanto|quanti|quante|dove|chi|che|davvero)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 /** La prima parte di un titolo, fino ai due punti o alla domanda: «Dolore acuto al collo: farmaci o…» → «Dolore acuto al collo». */
 function testaDi(t: unknown): string {
@@ -1016,7 +1016,7 @@ export function testoDaArchiviare(c: CopiaDaSalvare): string {
   });
   const corpo = String(typeof c.caption_instagram === 'string' ? c.caption_instagram : '').split('\n');
   let fine = corpo.length;
-  while (fine > 0 && (!corpo[fine - 1].trim() || corpo[fine - 1].trim().split(/\s+/).every((p) => /^#[\p{L}0-9_]+$/u.test(p)))) fine--;
+  while (fine > 0 && (!corpo[fine - 1].trim() || corpo[fine - 1].trim().split(/\s+/).every((p) => /^#[a-zA-ZÀ-ÖØ-öø-ɏ0-9_]+$/u.test(p)))) fine--;
   const captionPulita = corpo.slice(0, fine).join('\n').trimEnd();
   const hashtag = [...new Set((Array.isArray(c.hashtag_suggeriti) ? c.hashtag_suggeriti : []).map((h) => String(h ?? '').trim().replace(/^#/, '')).filter(Boolean).map((h) => '#' + h))];
   const caption = hashtag.length ? [captionPulita, hashtag.join(' ')].filter(Boolean).join('\n\n') : captionPulita;
@@ -1085,7 +1085,7 @@ export function parteCambiata(prima: string, dopo: string): { da: string; a: str
   while (j < p.length - i && j < d.length - i && p[p.length - 1 - j] === d[d.length - 1 - j]) j++;
   // Numeri e mesi subito dopo la parte cambiata ne fanno parte (la data).
   for (let k = 0; k < 3 && j >= 2; k++) {
-    const parola = p[p.length - j + 1]?.replace(/[^\p{L}\p{N}]+$/u, '') ?? '';
+    const parola = p[p.length - j + 1]?.replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+$/u, '') ?? '';
     if (!/^\s+$/.test(p[p.length - j] ?? '') || !MESE_O_NUMERO.test(senzaAccenti(parola))) break;
     j -= 2;
   }
@@ -1145,7 +1145,7 @@ const ZONA_NEL_TAG: Array<[string, RegExp]> = [
  * dell'hashtag; un post che non nomina zone non perde niente.
  */
 export function hashtagDellaZonaGiusta(lista: unknown, testoDelPost: unknown): { tenuti: string[]; tolti: string[] } {
-  const zone = distrettiIn(String(testoDelPost ?? '').replace(/#[\p{L}\p{N}_]+/gu, ' '));
+  const zone = distrettiIn(String(testoDelPost ?? '').replace(/#[a-zA-ZÀ-ÖØ-öø-ɏ\p{N}_]+/gu, ' '));
   const tenuti: string[] = [];
   const tolti: string[] = [];
   for (const v of Array.isArray(lista) ? lista : []) {

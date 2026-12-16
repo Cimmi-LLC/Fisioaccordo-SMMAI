@@ -16,19 +16,19 @@ import { TAG_VOLTO, haTestoSopra, nonSiUsa, tagVisibili, type FotoPool } from '.
 
 /** Parti del corpo: una foto di una parte non va su una storia che parla di un'altra. */
 export const DISTRETTI: Array<[string, RegExp]> = [
-  ['collo', /\bcoll[oi]\b|\bcervical\p{L}*|\bneck\b/iu],
-  ['schiena', /\bschien\p{L}*|\blombar\p{L}*|\blombalgi\p{L}*|\bdorsal\p{L}*|\bsciatic\p{L}*|\bcolonna\b|\bspine\b|\bback\b|\blower back\b/iu],
-  ['spalla', /\bspall\p{L}*|\bshoulders?\b|\bcuffia dei rotatori\b/iu],
-  ['ginocchio', /\bginocch\p{L}*|\bknees?\b|\bmenisc\p{L}*|\brotul\p{L}*/iu],
-  ['anca', /\banca\b|\bhips?\b|\bcoxartros\p{L}*/iu],
-  ['gamba', /\bgamb[ae]\b|\blegs?\b|\bpolpacc\p{L}*|\bcoscia\b|\bthigh\b|\bcalf\b/iu],
-  ['piede', /\bpied[ei]\b|\bcavigli\p{L}*|\bfascite\b|\btallon\p{L}*|\bfeet\b|\bfoot\b|\bankles?\b/iu],
-  ['braccio', /\bbracci[oa]\b|\bgomit\p{L}*|\bpols[oi]\b|\bepicondil\p{L}*|\btunnel carpale\b|\barms?\b|\belbows?\b|\bwrists?\b/iu],
-  ['testa', /\bmal di testa\b|\bcefale\p{L}*|\bemicrani\p{L}*|\bmandibol\p{L}*|\bmascell\p{L}*|\bheadache\b|\bjaw\b/iu],
+  ['collo', /\bcoll[oi]\b|\bcervical[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bneck\b/iu],
+  ['schiena', /\bschien[a-zA-ZÀ-ÖØ-öø-ɏ]*|\blombar[a-zA-ZÀ-ÖØ-öø-ɏ]*|\blombalgi[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bdorsal[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bsciatic[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcolonna\b|\bspine\b|\bback\b|\blower back\b/iu],
+  ['spalla', /\bspall[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bshoulders?\b|\bcuffia dei rotatori\b/iu],
+  ['ginocchio', /\bginocch[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bknees?\b|\bmenisc[a-zA-ZÀ-ÖØ-öø-ɏ]*|\brotul[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu],
+  ['anca', /\banca\b|\bhips?\b|\bcoxartros[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu],
+  ['gamba', /\bgamb[ae]\b|\blegs?\b|\bpolpacc[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcoscia\b|\bthigh\b|\bcalf\b/iu],
+  ['piede', /\bpied[ei]\b|\bcavigli[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bfascite\b|\btallon[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bfeet\b|\bfoot\b|\bankles?\b/iu],
+  ['braccio', /\bbracci[oa]\b|\bgomit[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bpols[oi]\b|\bepicondil[a-zA-ZÀ-ÖØ-öø-ɏ]*|\btunnel carpale\b|\barms?\b|\belbows?\b|\bwrists?\b/iu],
+  ['testa', /\bmal di testa\b|\bcefale[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bemicrani[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bmandibol[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bmascell[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bheadache\b|\bjaw\b/iu],
 ];
 
 /** Foto «generica» dello studio: ritratto, team, ambiente. Va bene su qualunque storia. */
-const GENERICA = /\britratt\p{L}*|\bportrait\b|\bprimo piano\b|\bstudio\b|\bambulatori\p{L}*|\bclinic\p{L}*|\breception\b|\bsala d'attesa\b|\bwaiting room\b|\bteam\b|\bstaff\b|\bsorrid\p{L}*|\bsmil\p{L}*|\bdottor\p{L}*|\bdoctor\b|\bfisioterapist\p{L}*|\bphysiotherapist\b|\bosteopat\p{L}*|\bnutrizionist\p{L}*|\bcamice\b|\bscrivania\b|\bdesk\b|\boffice\b/iu;
+const GENERICA = /\britratt[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bportrait\b|\bprimo piano\b|\bstudio\b|\bambulatori[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bclinic[a-zA-ZÀ-ÖØ-öø-ɏ]*|\breception\b|\bsala d'attesa\b|\bwaiting room\b|\bteam\b|\bstaff\b|\bsorrid[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bsmil[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bdottor[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bdoctor\b|\bfisioterapist[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bphysiotherapist\b|\bosteopat[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bnutrizionist[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcamice\b|\bscrivania\b|\bdesk\b|\boffice\b/iu;
 
 const VUOTE = new Set(['della', 'delle', 'dello', 'degli', 'nella', 'nelle', 'questo', 'questa', 'quando', 'come', 'cosa', 'sono', 'anche', 'molto', 'tutto', 'tutti', 'perché', 'perche', 'dopo', 'prima', 'sempre', 'ogni', 'your', 'with', 'from', 'that', 'this', 'what', 'tuoi', 'tuo', 'tua', 'tue']);
 
@@ -46,7 +46,7 @@ const GENERICHE_DI_MESTIERE = new Set([
 function parole(testo: string): string[] {
   return String(testo || '')
     .toLocaleLowerCase('it')
-    .split(/[^\p{L}]+/u)
+    .split(/[^a-zA-ZÀ-ÖØ-öø-ɏ]+/u)
     .filter((w) => w.length >= 4 && !VUOTE.has(w) && !GENERICHE_DI_MESTIERE.has(w));
 }
 

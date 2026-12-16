@@ -27,7 +27,7 @@ function fuoriDaVirgolette(testo: string, fn: (t: string) => string): string {
 /** La parola sostituta con la maiuscola dell'originale. */
 function comeOriginale(originale: string, nuova: string): string {
   if (!nuova) return nuova;
-  if (originale.length > 1 && originale === originale.toLocaleUpperCase('it') && /\p{L}{2}/u.test(originale)) return nuova.toLocaleUpperCase('it');
+  if (originale.length > 1 && originale === originale.toLocaleUpperCase('it') && /[a-zA-ZÀ-ÖØ-öø-ɏ]{2}/u.test(originale)) return nuova.toLocaleUpperCase('it');
   return /^\p{Lu}/u.test(originale) ? nuova.charAt(0).toLocaleUpperCase('it') + nuova.slice(1) : nuova;
 }
 
@@ -93,7 +93,7 @@ const PRIMA_DI_UN_NOME = new Set([
 
 // Davanti al verbo, nella stessa parte di frase: è un presente («se volete»,
 // «quando girate», «ci trovate», «vi svegliate»), non un invito.
-const DA_PRESENTE = /(?:^|[^\p{L}])(?:se|quando|mentre|che|perché|perche|finché|appena|come|dove|così|cosi|chi|voi|vi|ci|lo|la|li|ne|ve|anche|già|spesso|sempre|mai|magari|forse|solo|ancora|non)(?![\p{L}])/iu;
+const DA_PRESENTE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:se|quando|mentre|che|perché|perche|finché|appena|come|dove|così|cosi|chi|voi|vi|ci|lo|la|li|ne|ve|anche|già|spesso|sempre|mai|magari|forse|solo|ancora|non)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 // Parole che possono stare fra l'inizio della frase e l'invito («E poi girate…»).
 const RACCORDI = /^(?:(?:e|poi|ora|adesso|quindi|allora|infine|subito|piano|dopo|prima|ma|però|pero|ecco|oppure|o|intanto|stavolta|domattina|stasera|stamattina|oggi|domani)\s*,?\s*)*$/iu;
 const PREPOSIZIONI = new Set(['a', 'ad', 'per', 'con', 'da', 'di', 'tra', 'fra', 'su', 'verso', 'senza', 'come', 'contro', 'dopo', 'prima', 'oltre', 'sopra', 'sotto', 'dietro', 'presso']);
@@ -116,7 +116,7 @@ function verboPlurale(w: string, dopoVoi: boolean): Verbo | null {
 
 // Imperativo plurale con un pronome attaccato: «fermatevi», «scriveteci»,
 // «provatelo», «fatevi vedere», «diteci».
-const ENCLITICO = /^(\p{L}+?)(ate|ete|ite)(vi|ci|lo|la|li|le|ne|mi|gli|glielo|gliela|gliene|velo|vela|cene)$/iu;
+const ENCLITICO = /^([a-zA-ZÀ-ÖØ-öø-ɏ]+?)(ate|ete|ite)(vi|ci|lo|la|li|le|ne|mi|gli|glielo|gliela|gliene|velo|vela|cene)$/iu;
 const ENCLITICI_IRREGOLARI: Record<string, string> = { sedetevi: 'siediti', fatevi: 'fatti', fateci: 'facci', fatelo: 'fallo', fatela: 'falla', fatemi: 'fammi', diteci: 'dicci', ditemi: 'dimmi', ditelo: 'dillo', andateci: 'vacci', tenetevi: 'tieniti', mettetevi: 'mettiti', statevi: 'statti', datemi: 'dammi', dateci: 'dacci', datelo: 'dallo' };
 const PAROLE_NON_IMPERATIVE = new Set(['vite', 'parete', 'pareti', 'abete', 'diete', 'monete', 'mete', 'rete', 'sete', 'prete', 'mite', 'lite', 'site', 'elite', 'ite']);
 
@@ -140,20 +140,20 @@ const AL_SINGOLARE_DOPO: Record<string, string> = {
   costretti: 'costretto', convinti: 'convinto', sicuri: 'sicuro', attenti: 'attento', indolenziti: 'indolenzito',
 };
 // Davanti all'aggettivo, dopo la conversione: «da», «sei», «ti senti», «svegliarti».
-const PRIMA_DELL_AGGETTIVO = /(?:^|[^\p{L}])(?:da|stando|restando|rimanendo|stai|resti|rimani|sei|ben|bene|ti\s+\p{L}+|\p{L}+(?:arti|erti|irti|andoti|endoti))\s+$/iu;
+const PRIMA_DELL_AGGETTIVO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:da|stando|restando|rimanendo|stai|resti|rimani|sei|ben|bene|ti\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+|[a-zA-ZÀ-ÖØ-öø-ɏ]+(?:arti|erti|irti|andoti|endoti))\s+$/iu;
 
 function convertiAlTu(t: string): string {
   let s = t;
   // Pronomi attaccati: «girarvi» → «girarti», «muovervi» → «muoverti»,
   // «muovendovi» → «muovendoti». Non «osservi», «nervi», «cervi».
-  s = s.replace(/(?<![\p{L}])(\p{L}+?(?:ar|ir|ando|endo))vi(?![\p{L}])/giu, (m, a: string) => (a.length < 3 ? m : comeOriginale(m, `${a.toLocaleLowerCase('it')}ti`)));
-  s = s.replace(/(?<![\p{L}])(\p{L}{2,}?)(?<!s)ervi(?![\p{L}])/giu, (m, a: string) => comeOriginale(m, `${a.toLocaleLowerCase('it')}erti`));
+  s = s.replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])([a-zA-ZÀ-ÖØ-öø-ɏ]+?(?:ar|ir|ando|endo))vi(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, (m, a: string) => (a.length < 3 ? m : comeOriginale(m, `${a.toLocaleLowerCase('it')}ti`)));
+  s = s.replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])([a-zA-ZÀ-ÖØ-öø-ɏ]{2,}?)(?<!s)ervi(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, (m, a: string) => comeOriginale(m, `${a.toLocaleLowerCase('it')}erti`));
   // «ve lo», «ve ne» → «te lo», «te ne».
-  s = s.replace(/(?<![\p{L}])([Vv])e(\s+(?:lo|la|li|le|ne)(?![\p{L}]))/gu, (_m, v: string, resto: string) => `${v === 'V' ? 'T' : 't'}e${resto}`);
+  s = s.replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])([Vv])e(\s+(?:lo|la|li|le|ne)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))/gu, (_m, v: string, resto: string) => `${v === 'V' ? 'T' : 't'}e${resto}`);
 
   // Parola per parola: «vi», «voi», «vostro», imperativi con il pronome
   // attaccato, verbi alla seconda plurale.
-  const parole = [...s.matchAll(/\p{L}+(?:['’]\p{L}+)?/gu)];
+  const parole = [...s.matchAll(/[a-zA-ZÀ-ÖØ-öø-ɏ]+(?:['’][a-zA-ZÀ-ÖØ-öø-ɏ]+)?/gu)];
   let out = '';
   let fatto = 0;
   let precedente = '';
@@ -216,7 +216,7 @@ export function alTu(testo: string): string {
     const nuovo = convertiAlTu(t);
     if (nuovo === t) return t;
     // «Da seduti» → «Da seduto», solo dove il testo parlava a più persone.
-    return nuovo.replace(new RegExp(String.raw`(?<![\p{L}])(${Object.keys(AL_SINGOLARE_DOPO).join('|')})(?![\p{L}])`, 'giu'), (m, w: string, off: number, tutto: string) => (
+    return nuovo.replace(new RegExp(String.raw`(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(${Object.keys(AL_SINGOLARE_DOPO).join('|')})(?![a-zA-ZÀ-ÖØ-öø-ɏ])`, 'giu'), (m, w: string, off: number, tutto: string) => (
       PRIMA_DELL_AGGETTIVO.test(tutto.slice(0, off)) ? comeOriginale(m, AL_SINGOLARE_DOPO[w.toLocaleLowerCase('it')]) : m
     ));
   });
@@ -232,12 +232,12 @@ export function vociAlVoi(testo: string): string[] {
   if (dopo === prima) return [];
   const a = prima.split(/\s+/u);
   const b = dopo.split(/\s+/u);
-  const pulita = (w: string) => w.replace(/^[^\p{L}]+|[^\p{L}'’]+$/gu, '');
+  const pulita = (w: string) => w.replace(/^[^a-zA-ZÀ-ÖØ-öø-ɏ]+|[^a-zA-ZÀ-ÖØ-öø-ɏ'’]+$/gu, '');
   const trovate = new Set<string>();
   if (a.length === b.length) {
     a.forEach((w, i) => { if (w !== b[i] && pulita(w)) trovate.add(pulita(w)); });
   } else {
-    for (const m of prima.matchAll(/(?<![\p{L}])(?:voi|vi|vostr[oaie])(?![\p{L}])/giu)) trovate.add(m[0]);
+    for (const m of prima.matchAll(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(?:voi|vi|vostr[oaie])(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu)) trovate.add(m[0]);
     if (trovate.size === 0) trovate.add('voi');
   }
   return [...trovate];
@@ -246,23 +246,23 @@ export function vociAlVoi(testo: string): string[] {
 // ── Forme sbagliate (controllo di grammatica sul testo finito) ──────────
 
 const FORME_SBAGLIATE: Array<[RegExp, string]> = [
-  [/(?<![\p{L}])scrivite(?![\p{L}])/giu, 'scrivete'],
-  [/(?<![\p{L}])qual['’]\s?(è|era)(?![\p{L}])/giu, 'qual $1'],
-  [/(?<![\p{L}])un['’]altr([oi])(?![\p{L}])/giu, 'un altr$1'],
-  [/(?<![\p{L}])qualcun['’]altro(?![\p{L}])/giu, 'qualcun altro'],
-  [/(?<![\p{L}])un\s+p[oò](?![\p{L}'’])/giu, "un po'"],
-  [/(?<![\p{L}])(perch|poich|affinch|bench|finch|purch|cosicch|nonch)è(?![\p{L}])/giu, '$1é'],
-  [/(?<![\p{L}])nè(?![\p{L}])/gu, 'né'],
-  [/(?<![\p{L}])Nè(?![\p{L}])/gu, 'Né'],
-  [/(?<![\p{L}])sopratutto(?![\p{L}])/giu, 'soprattutto'],
-  [/(?<![\p{L}])propio(?![\p{L}])/giu, 'proprio'],
-  [/(?<![\p{L}])pultroppo(?![\p{L}])/giu, 'purtroppo'],
-  [/(?<![\p{L}])daccordo(?![\p{L}])/giu, "d'accordo"],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])scrivite(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'scrivete'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])qual['’]\s?(è|era)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'qual $1'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])un['’]altr([oi])(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'un altr$1'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])qualcun['’]altro(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'qualcun altro'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])un\s+p[oò](?![a-zA-ZÀ-ÖØ-öø-ɏ'’])/giu, "un po'"],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(perch|poich|affinch|bench|finch|purch|cosicch|nonch)è(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, '$1é'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])nè(?![a-zA-ZÀ-ÖØ-öø-ɏ])/gu, 'né'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])Nè(?![a-zA-ZÀ-ÖØ-öø-ɏ])/gu, 'Né'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])sopratutto(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'soprattutto'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])propio(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'proprio'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])pultroppo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'purtroppo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])daccordo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, "d'accordo"],
   // Prova delle 10 generazioni (08/12/2026): a schermo «Prenota telefoni o su
   // WhatsApp» in 3 reel su 10.
-  [/(^|[^\p{L}])(prenota|prenotate|prenoti|chiama|chiamaci|chiamami)\s+telefon[io](?![\p{L}])/giu, '$1$2 al telefono'],
-  [/(?<![\p{L}])E['’](?=\s)/gu, 'È'],
-  [/(?<![\p{L}])e['’](?=\s)/gu, 'è'],
+  [/(^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(prenota|prenotate|prenoti|chiama|chiamaci|chiamami)\s+telefon[io](?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, '$1$2 al telefono'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])E['’](?=\s)/gu, 'È'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])e['’](?=\s)/gu, 'è'],
 ];
 
 /** Le forme sbagliate trovate nel testo («scrivite», «qual'è», «un pò»…), con la forma giusta. */
@@ -294,30 +294,30 @@ export function correggiForme(testo: string): string {
 // fermo…» non si cambia da qui: lo segnala primaPersonaSingolare e lo
 // corregge il modello.
 const AL_PLURALE: Array<[RegExp, string]> = [
-  [/(?<![\p{L}])voglio(?![\p{L}])/giu, 'vogliamo'],
-  [/(?<![\p{L}])posso(?![\p{L}])/giu, 'possiamo'],
-  [/(?<![\p{L}])devo(?![\p{L}])/giu, 'dobbiamo'],
-  [/(?<![\p{L}])ho(?![\p{L}])/giu, 'abbiamo'],
-  [/(?<![\p{L}])dico(?![\p{L}])/giu, 'diciamo'],
-  [/(?<![\p{L}])spiego(?![\p{L}])/giu, 'spieghiamo'],
-  [/(?<![\p{L}])faccio(?![\p{L}])/giu, 'facciamo'],
-  [/(?<![\p{L}])vedo(?![\p{L}])/giu, 'vediamo'],
-  [/(?<![\p{L}])valuto(?![\p{L}])/giu, 'valutiamo'],
-  [/(?<![\p{L}])propongo(?![\p{L}])/giu, 'proponiamo'],
-  [/(?<![\p{L}])rispondo(?![\p{L}])/giu, 'rispondiamo'],
-  [/(?<![\p{L}])chiedo(?![\p{L}])/giu, 'chiediamo'],
-  [/(?<![\p{L}])so(?![\p{L}'’])/giu, 'sappiamo'],
-  [/(?<![\p{L}])(ti|te\s+lo|te\s+la)\s+(mostr|consigl|aspett|aiut|segu|guid|scriv|insegn|mand|lasc|raccont|prepar)i?o(?![\p{L}])/giu, '$1 $2iamo'],
-  [/(?<![\p{L}])mi\s+occupo(?![\p{L}])/giu, 'ci occupiamo'],
-  [/(?<![\p{L}])(scriv|chiam|contatt|segu|raccont|lasc|mand)(i|a|ia)mi(?![\p{L}])/giu, '$1$2ci'],
-  [/(?<![\p{L}])dimmi(?![\p{L}])/giu, 'dicci'],
-  [/(?<![\p{L}])fammi(?![\p{L}])/giu, 'facci'],
-  [/(?<![\p{L}])(scriver|chiamar|contattar|mandar|trovar|raggiunger)mi(?![\p{L}])/giu, '$1ci'],
-  [/(?<![\p{L}])mio(?![\p{L}])/giu, 'nostro'],
-  [/(?<![\p{L}])mia(?![\p{L}])/giu, 'nostra'],
-  [/(?<![\p{L}])miei(?![\p{L}])/giu, 'nostri'],
-  [/(?<![\p{L}])mie(?![\p{L}])/giu, 'nostre'],
-  [/(?<![\p{L}])(da|con|per)\s+me(?![\p{L}])/giu, '$1 noi'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])voglio(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'vogliamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])posso(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'possiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])devo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'dobbiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])ho(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'abbiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])dico(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'diciamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])spiego(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'spieghiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])faccio(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'facciamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])vedo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'vediamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])valuto(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'valutiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])propongo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'proponiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])rispondo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'rispondiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])chiedo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'chiediamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])so(?![a-zA-ZÀ-ÖØ-öø-ɏ'’])/giu, 'sappiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(ti|te\s+lo|te\s+la)\s+(mostr|consigl|aspett|aiut|segu|guid|scriv|insegn|mand|lasc|raccont|prepar)i?o(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, '$1 $2iamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])mi\s+occupo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'ci occupiamo'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(scriv|chiam|contatt|segu|raccont|lasc|mand)(i|a|ia)mi(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, '$1$2ci'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])dimmi(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'dicci'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])fammi(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'facci'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(scriver|chiamar|contattar|mandar|trovar|raggiunger)mi(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, '$1ci'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])mio(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'nostro'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])mia(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'nostra'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])miei(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'nostri'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])mie(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, 'nostre'],
+  [/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(da|con|per)\s+me(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, '$1 noi'],
 ];
 const VERBI_DEL_NOI = 'vogliamo|possiamo|dobbiamo|abbiamo|diciamo|spieghiamo|facciamo|vediamo|valutiamo|proponiamo|rispondiamo|chiediamo|sappiamo|ci\\s+occupiamo';
 
@@ -337,7 +337,7 @@ export function alPluraleDelloStudio(testo: string): string {
       });
     }
     // «io» davanti a un verbo appena portato al plurale.
-    return s.replace(new RegExp(String.raw`(?<![\p{L}])io(\s+(?:non\s+)?(?:${VERBI_DEL_NOI})(?![\p{L}]))`, 'giu'), (m, resto: string) => comeOriginale(m, `noi${resto}`));
+    return s.replace(new RegExp(String.raw`(?<![a-zA-ZÀ-ÖØ-öø-ɏ])io(\s+(?:non\s+)?(?:${VERBI_DEL_NOI})(?![a-zA-ZÀ-ÖØ-öø-ɏ]))`, 'giu'), (m, resto: string) => comeOriginale(m, `noi${resto}`));
   });
 }
 
@@ -345,7 +345,7 @@ export function alPluraleDelloStudio(testo: string): string {
 export function primaPersonaSingolare(testo: string): string[] {
   const t = String(testo ?? '').replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/gu, ' ');
   const trovate = new Set<string>();
-  for (const m of t.matchAll(/(?<![\p{L}])(?:io|mi\s+occupo|voglio|posso|devo|ho|faccio|dico|spiego|vedo|valuto|propongo|rispondo|scrivimi|chiamami|contattami|seguimi|dimmi|fammi|il\s+mio|la\s+mia|i\s+miei|le\s+mie|da\s+me|con\s+me|mio|mia|miei|mie)(?![\p{L}])/giu)) trovate.add(m[0]);
+  for (const m of t.matchAll(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(?:io|mi\s+occupo|voglio|posso|devo|ho|faccio|dico|spiego|vedo|valuto|propongo|rispondo|scrivimi|chiamami|contattami|seguimi|dimmi|fammi|il\s+mio|la\s+mia|i\s+miei|le\s+mie|da\s+me|con\s+me|mio|mia|miei|mie)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu)) trovate.add(m[0]);
   return [...trovate];
 }
 
@@ -358,13 +358,13 @@ export function primaPersonaSingolare(testo: string): string[] {
 // o il maschile.
 
 /** Il target (o il tema) parla solo di donne: gravidanza, menopausa, mamme… */
-const PAROLE_DA_DONNE = /(?:^|[^\p{L}])(?:donn[ae]|ragazze|signore|mamm[ae]|neomamm[ae]|gravidanza|incinta|gestant\p{L}*|puerper\p{L}*|post[\s-]?parto|dopo\s+il\s+parto|allattamento|menopausa|ciclo\s+mestruale|mestruazion\p{L}*|endometriosi|femminil\p{L}*)(?![\p{L}])/iu;
+const PAROLE_DA_DONNE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:donn[ae]|ragazze|signore|mamm[ae]|neomamm[ae]|gravidanza|incinta|gestant[a-zA-ZÀ-ÖØ-öø-ɏ]*|puerper[a-zA-ZÀ-ÖØ-öø-ɏ]*|post[\s-]?parto|dopo\s+il\s+parto|allattamento|menopausa|ciclo\s+mestruale|mestruazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|endometriosi|femminil[a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 export function parlaDiDonne(testo: unknown): boolean {
   return PAROLE_DA_DONNE.test(String(testo ?? ''));
 }
 
 // Un verbo al «tu» che può avere vicino un aggettivo riferito a chi ascolta.
-const VERBO_AL_TU = /(?:^|[^\p{L}])((?:ti\s+sei(?:\s+mai)?|ti\s+(?:senti|svegli|alzi|ritrovi|trovi|siedi|sdrai|metti|corichi)|sei|stai|resti|rimani|passi|arrivi|torni|lavori|dormi|vivi|esci|sembri))(?=[^\p{L}]|$)/giu;
+const VERBO_AL_TU = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])((?:ti\s+sei(?:\s+mai)?|ti\s+(?:senti|svegli|alzi|ritrovi|trovi|siedi|sdrai|metti|corichi)|sei|stai|resti|rimani|passi|arrivi|torni|lavori|dormi|vivi|esci|sembri))(?=[^a-zA-ZÀ-ÖØ-öø-ɏ]|$)/giu;
 // Parole che stanno davanti a un nome: la parola dopo è una cosa, non chi ascolta.
 const DAVANTI_A_UN_NOME = new Set(['la', 'le', 'il', 'lo', 'i', 'gli', 'una', 'un', 'uno', "l'", 'l’', 'della', 'delle', 'dello', 'del', 'dei', 'degli', 'alla', 'alle', 'allo', 'al', 'ai', 'agli', 'nella', 'nelle', 'nello', 'nel', 'nei', 'negli', 'sulla', 'sulle', 'sul', 'sui', 'dalla', 'dalle', 'dal', 'dai', 'col', 'coi', 'di', 'a', 'da', 'in', 'con', 'su', 'per', 'tra', 'fra', 'senza', 'ogni', 'questa', 'quella', 'questo', 'quello', 'tua', 'tue', 'tuo', 'tuoi', 'mia', 'mio', 'sua', 'suo', 'nostra', 'nostro', 'qualche', 'nessuna', 'nessun', 'altra', 'altro', 'stessa', 'stesso']);
 // Dopo una di queste parole un aggettivo femminile può stare con una cosa
@@ -387,7 +387,7 @@ export function regolaGenereDiChiAscolta(target: unknown, senzaGenere?: [string,
 function eFemminileATu(parola: string): boolean {
   const w = parola.toLocaleLowerCase('it');
   if (AGGETTIVI_FEMMINILI.has(w)) return true;
-  return /^\p{L}{2,}(?:at|ut|it)a$/u.test(w) && !NOMI_COME_PARTICIPI.has(w);
+  return /^[a-zA-ZÀ-ÖØ-öø-ɏ]{2,}(?:at|ut|it)a$/u.test(w) && !NOMI_COME_PARTICIPI.has(w);
 }
 
 /**
@@ -401,7 +401,7 @@ export function femminileATu(testo: unknown): string[] {
   const trovate = new Set<string>();
   for (const m of t.matchAll(VERBO_AL_TU)) {
     const dopo = t.slice((m.index ?? 0) + m[0].length).split(/[.,;:!?\n()]/u)[0];
-    const parole = dopo.split(/\s+/u).filter(Boolean).map((p) => p.replace(/^[^\p{L}]+|[^\p{L}'’]+$/gu, '')).filter(Boolean).slice(0, 4);
+    const parole = dopo.split(/\s+/u).filter(Boolean).map((p) => p.replace(/^[^a-zA-ZÀ-ÖØ-öø-ɏ]+|[^a-zA-ZÀ-ÖØ-öø-ɏ'’]+$/gu, '')).filter(Boolean).slice(0, 4);
     let femminileInMezzo = false;
     for (let k = 0; k < parole.length; k++) {
       const w = parole[k].toLocaleLowerCase('it');
@@ -422,7 +422,7 @@ export function femminileATu(testo: unknown): string[] {
 // Prova dal vivo del 16/12/2026: «segui le indicazioni per arrivare preparata
 // nel modo migliore», con un target di uomini e donne. Solo «arrivare» e
 // «presentarti»: «la pelle può essere preparata» parla di una cosa.
-const ARRIVARE_AL_FEMMINILE = /(^|[^\p{L}])(arrivare|arrivi|arriva|presentarti|presentati|sentirti)\s+((?:già\s+|più\s+|ben\s+)?(?:preparat|pront|rilassat|riposat|informat|tranquill|sicur))a(?![\p{L}])/giu;
+const ARRIVARE_AL_FEMMINILE = /(^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(arrivare|arrivi|arriva|presentarti|presentati|sentirti)\s+((?:già\s+|più\s+|ben\s+)?(?:preparat|pront|rilassat|riposat|informat|tranquill|sicur))a(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu;
 
 /** «Arrivare preparata» → «arrivare preparato»: per un target che non è solo di donne. */
 export function arrivareSenzaFemminile(testo: unknown): string {
@@ -465,8 +465,8 @@ export function cifreDaParola(parola: string): string | null {
   return r === null ? null : String(centinaia + r);
 }
 
-const CIFRE_TELEFONO = /(?<![\p{L}\p{N}+])(?:\+\s?39[\s.-]*)?[03]\d(?:[\s.-]?\d){6,10}(?![\p{N}])/gu;
-const CONTESTO_TELEFONO = /(?:numero|telefono|cellulare|chiam\p{L}*|whatsapp|wa|contatt\p{L}*)[^.!?\n]{0,30}$/iu;
+const CIFRE_TELEFONO = /(?<![a-zA-ZÀ-ÖØ-öø-ɏ\p{N}+])(?:\+\s?39[\s.-]*)?[03]\d(?:[\s.-]?\d){6,10}(?![\p{N}])/gu;
+const CONTESTO_TELEFONO = /(?:numero|telefono|cellulare|chiam[a-zA-ZÀ-ÖØ-öø-ɏ]*|whatsapp|wa|contatt[a-zA-ZÀ-ÖØ-öø-ɏ]*)[^.!?\n]{0,30}$/iu;
 
 interface TelefonoTrovato { inizio: number; fine: number; cifre: string; detto: string }
 
@@ -477,7 +477,7 @@ function telefoniNelTesto(t: string): TelefonoTrovato[] {
     if (cifre.length >= 8 && cifre.length <= 13) out.push({ inizio: m.index ?? 0, fine: (m.index ?? 0) + m[0].length, cifre: m[0].trim(), detto: m[0] });
   }
   // In lettere: tre o più numeri di fila («zero uno due tre quattrocentocinquantasei…»).
-  const parole = [...t.matchAll(/\p{L}+/gu)];
+  const parole = [...t.matchAll(/[a-zA-ZÀ-ÖØ-öø-ɏ]+/gu)];
   let k = 0;
   while (k < parole.length) {
     let j = k;
@@ -551,7 +551,7 @@ export function senzaTelefonoDetto(testo: string, opz: { kit?: string } = {}): {
     const prima = t.slice(fatto, x.inizio);
     // Quello che sta davanti al numero decide la frase: «al numero …», «il
     // nostro numero è …», «chiama lo …», «Prenota: …».
-    const m = prima.match(/(?:(?<![\p{L}])(al|allo|il|lo|del|dal|un|nostro|mio)\s+)?(?:(?<![\p{L}])(numero|cellulare|telefono)((?:\s+(?:di\s+telefono|del\s+centro|dello\s+studio|di\s+cellulare|whatsapp|fisso))?)\s*)?(?:(?<![\p{L}])(è|e')\s*|(:)\s*)?$/iu);
+    const m = prima.match(/(?:(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(al|allo|il|lo|del|dal|un|nostro|mio)\s+)?(?:(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(numero|cellulare|telefono)((?:\s+(?:di\s+telefono|del\s+centro|dello\s+studio|di\s+cellulare|whatsapp|fisso))?)\s*)?(?:(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(è|e')\s*|(:)\s*)?$/iu);
     const tutto = m?.[0] || '';
     const [, art = '', nome = '', spec = '', verbo = '', duePunti = ''] = m || [];
     let davanti = prima.slice(0, prima.length - tutto.length);
@@ -620,7 +620,7 @@ export function numeroInLettere(n: number): string {
   return (c === 1 ? 'cento' : `${UNITA_IT[c]}cento`) + (r ? numeroInLettere(r) : '');
 }
 
-const VIA_DEL_KIT = /(?:^|[^\p{L}])((?:via|viale|vicolo|piazza|piazzale|piazzetta|corso|largo|strada|lungomare|contrada|borgo|salita)\s+[\p{L}'.]+(?:\s+[\p{L}'.]+){0,5}?)[,\s]+(?:n\.?\s*|numero\s+|civico\s+)?(\d{1,3})(?![\p{L}\d])/giu;
+const VIA_DEL_KIT = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])((?:via|viale|vicolo|piazza|piazzale|piazzetta|corso|largo|strada|lungomare|contrada|borgo|salita)\s+[a-zA-ZÀ-ÖØ-öø-ɏ'.]+(?:\s+[a-zA-ZÀ-ÖØ-öø-ɏ'.]+){0,5}?)[,\s]+(?:n\.?\s*|numero\s+|civico\s+)?(\d{1,3})(?![a-zA-ZÀ-ÖØ-öø-ɏ\d])/giu;
 const perRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Nei testi scritti il civico torna in cifre: «Via Roma venti» → «Via Roma 20», se il Kit ha «Via Roma 20». */
@@ -633,7 +633,7 @@ export function civiciInCifre(testo: unknown, kit: unknown): string {
     const parola = numeroInLettere(Number(m[2]));
     if (!parola) continue;
     const detta = perRegex(parola).replace(/é/g, '[eé]');
-    const re = new RegExp(`(${perRegex(via).replace(/ /g, '\\s+')})[,\\s]+(?:al\\s+)?(?:numero\\s+|civico\\s+|n\\.?\\s*)?${detta}(?![\\p{L}])`, 'giu');
+    const re = new RegExp(`(${perRegex(via).replace(/ /g, '\\s+')})[,\\s]+(?:al\\s+)?(?:numero\\s+|civico\\s+|n\\.?\\s*)?${detta}(?![a-zA-ZÀ-ÖØ-öø-ɏ])`, 'giu');
     t = t.replace(re, `$1 ${m[2]}`);
   }
   return t;

@@ -105,7 +105,7 @@ const CODA_DEBOLE = new Set([
   'già', 'gia', 'ancora', 'è',
 ]);
 
-const parolaNuda = (p: string) => p.toLocaleLowerCase('it').replace(/[^\p{L}]/gu, '');
+const parolaNuda = (p: string) => p.toLocaleLowerCase('it').replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ]/gu, '');
 
 function chiudiBene(parole: string[]): string {
   const p = [...parole];
@@ -214,7 +214,7 @@ function radici(s: unknown): string[] {
     String(s ?? '')
       .normalize('NFD').replace(/\p{M}/gu, '')
       .toLocaleLowerCase('it')
-      .split(/[^\p{L}]+/u)
+      .split(/[^a-zA-ZÀ-ÖØ-öø-ɏ]+/u)
       .filter((w) => w.length >= 4 && !VUOTE.has(w))
       .map((w) => w.slice(0, 5)),
   )];
@@ -314,9 +314,9 @@ export function fraseTolte(n: number, genere: 'm' | 'f' = 'm'): string {
 // ── Idee che un sanitario non può pubblicare ──
 
 const PROMESSE_IN_PIU = /\bsollievo\s+(?:rapido|veloce|immediato|garantito|duraturo)\b|\brisultat[oi]\s+(?:rapid[oi]|velo(?:ce|ci)|garantit[oi]|immediat[oi]|sicur[oi])\b|\brapido\s+ed\s+efficace\b/iu;
-const TESTIMONIANZE = /\bstori[ae]\s+di\s+successo\b|\bcas[oi]\s+di\s+successo\b|\btestimonianz\p{L}*|\bho\s+ritrovat\p{L}*|\bgrazie\s+a(?:lla|l|i|gli|lle|llo)?\s+(?:fisioterap\p{L}*|osteopat\p{L}*|trattament\p{L}*|sedut\p{L}*|nostr\p{L}*|percors\p{L}*)|\bprima\s+e\s+dopo\b|\bbefore\s*(?:and|&)\s*after\b|\bviaggio\s+di\s+un\s+paziente\b|\bdalla\s+difficolt\p{L}*\s+al\s+recupero\b|\brecensioni?\s+(?:dei|di)\s+pazienti\b|\bpazient\p{L}*\s+soddisfatt\p{L}*|\bcas[oi]\s+(?:studio|clinic[oi]|real[ei])\b|\bcase\s+stud(?:y|ies)\b/iu;
-const REGALI = /\bvoucher\b|\bbuon[oi]\s+regalo\b|\bgift\s*card\b|\bcard\s+regalo\b|\bregala\p{L}*\b|\bidea\s+regalo\b|\bpacchett\p{L}*\b/iu;
-const MARCHI = /\bcollaborazion\p{L}*\s+con\s+(?:marchi|brand|aziende|negozi|produttori)\b|\bsponsorizzazion\p{L}*|\bpartnership\s+con\b|\bcodice\s+sconto\b|\baffiliazion\p{L}*|\bmarch[io]\s+di\s+(?:cuscini|materassi|integratori|plantari|scarpe)\b|\bprodott[oi]\s+consigliat[oi]\b/iu;
+const TESTIMONIANZE = /\bstori[ae]\s+di\s+successo\b|\bcas[oi]\s+di\s+successo\b|\btestimonianz[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bho\s+ritrovat[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bgrazie\s+a(?:lla|l|i|gli|lle|llo)?\s+(?:fisioterap[a-zA-ZÀ-ÖØ-öø-ɏ]*|osteopat[a-zA-ZÀ-ÖØ-öø-ɏ]*|trattament[a-zA-ZÀ-ÖØ-öø-ɏ]*|sedut[a-zA-ZÀ-ÖØ-öø-ɏ]*|nostr[a-zA-ZÀ-ÖØ-öø-ɏ]*|percors[a-zA-ZÀ-ÖØ-öø-ɏ]*)|\bprima\s+e\s+dopo\b|\bbefore\s*(?:and|&)\s*after\b|\bviaggio\s+di\s+un\s+paziente\b|\bdalla\s+difficolt[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+al\s+recupero\b|\brecensioni?\s+(?:dei|di)\s+pazienti\b|\bpazient[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+soddisfatt[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcas[oi]\s+(?:studio|clinic[oi]|real[ei])\b|\bcase\s+stud(?:y|ies)\b/iu;
+const REGALI = /\bvoucher\b|\bbuon[oi]\s+regalo\b|\bgift\s*card\b|\bcard\s+regalo\b|\bregala[a-zA-ZÀ-ÖØ-öø-ɏ]*\b|\bidea\s+regalo\b|\bpacchett[a-zA-ZÀ-ÖØ-öø-ɏ]*\b/iu;
+const MARCHI = /\bcollaborazion[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+con\s+(?:marchi|brand|aziende|negozi|produttori)\b|\bsponsorizzazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bpartnership\s+con\b|\bcodice\s+sconto\b|\baffiliazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bmarch[io]\s+di\s+(?:cuscini|materassi|integratori|plantari|scarpe)\b|\bprodott[oi]\s+consigliat[oi]\b/iu;
 const METODO = /\bmetodo\s+(?:proprietario|esclusivo|brevettato|unico\s+al\s+mondo|miracoloso)\b/iu;
 
 /** Regola per i prompt di Trend e Competitor (si aggiunge a REGOLA_CLAIM e REGOLA_SEMAFORO). */
@@ -330,8 +330,8 @@ export const REGOLA_IDEE = `=== IDEE CHE UN SANITARIO PUÒ PUBBLICARE ===
 // autore o come parte dello studio; il campo per chiedere al semaforo se lo
 // studio ce l'ha (campoDiAltraProfessione, coi servizi del Kit).
 const PROFESSIONISTI_DELLO_STUDIO: Array<[RegExp, string]> = [
-  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)\p{L}*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:biolog\p{L}*\s+)?(?:nutrizionist|dietist|dietolog)\p{L}*|\b(?:nutrizionist|dietist|dietolog)\p{L}*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:nutrizionist|dietist|dietolog)\p{L}*/iu, 'dieta'],
-  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)\p{L}*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:psicolog|psicoterapeut)\p{L}*|\b(?:psicolog|psicoterapeut)\p{L}*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:psicolog|psicoterapeut)\p{L}*/iu, 'psicologo'],
+  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:biolog[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+)?(?:nutrizionist|dietist|dietolog)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\b(?:nutrizionist|dietist|dietolog)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:nutrizionist|dietist|dietolog)[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu, 'dieta'],
+  [/\b(?:curat|seguit|scritt|condott|fatt|presentat|spiegat|guidat|tenut)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:da(?:l|lla|llo)?|insieme\s+a(?:l|lla|llo)?|con\s+(?:il|la|lo))\s+(?:nostr[oa]\s+)?(?:psicolog|psicoterapeut)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\b(?:psicolog|psicoterapeut)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:dello|del\s+nostro|della\s+nostra|del|nel\s+nostro)\s+(?:studio|centro|team|équipe|equipe)\b|\b(?:il|la|i|le)\s+nostr[oaie]\s+(?:psicolog|psicoterapeut)[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu, 'psicologo'],
 ];
 
 /**
@@ -417,7 +417,7 @@ export type EsempioTema = {
 /** Dove un video dice di cosa parla: analisi, inizio della didascalia e hashtag. */
 function testaDelVideo(v: VideoPerEsempio): string {
   const didascalia = String(v.didascalia || '');
-  const hashtag = didascalia.match(/#[\p{L}\p{N}_]+/gu) || [];
+  const hashtag = didascalia.match(/#[a-zA-ZÀ-ÖØ-öø-ɏ\p{N}_]+/gu) || [];
   return [v.analisi?.topic, v.analisi?.seed, didascalia.slice(0, 150), hashtag.join(' ')].join(' ');
 }
 

@@ -35,9 +35,9 @@ const MATERIE: Array<[string, string]> = [
 ];
 // Davanti a «essere» o «fare» la figura è un mestiere in generale («non sono
 // un nutrizionista»): non si tocca.
-const PRIMA_NO = String.raw`(?<!(?:^|[^\p{L}])(?:sono|sei|siamo|siete|è|e'|essere|faccio|fai|fa|fare|diventare|diventa)\s+)`;
+const PRIMA_NO = String.raw`(?<!(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:sono|sei|siamo|siete|è|e'|essere|faccio|fai|fa|fare|diventare|diventa)\s+)`;
 // Già detto dentro lo studio.
-const GIA_DENTRO = String.raw`(?!\s*,?\s*(?:del(?:lo|la)?\s+(?:nostr[oa]\s+|mi[oa]\s+)?(?:studio|centro|palestra|poliambulatorio|ambulatorio|team|équipe|equipe)(?![\p{L}])|dell'(?:ambulatorio|équipe|equipe)(?![\p{L}])|che\s+lavora\s+(?:con\s+(?:noi|me)|qui|nello|nel)(?![\p{L}])|in\s+studio(?![\p{L}])|qui(?![\p{L}])|da\s+noi(?![\p{L}])))`;
+const GIA_DENTRO = String.raw`(?!\s*,?\s*(?:del(?:lo|la)?\s+(?:nostr[oa]\s+|mi[oa]\s+)?(?:studio|centro|palestra|poliambulatorio|ambulatorio|team|équipe|equipe)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|dell'(?:ambulatorio|équipe|equipe)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|che\s+lavora\s+(?:con\s+(?:noi|me)|qui|nello|nel)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|in\s+studio(?![a-zA-ZÀ-ÖØ-öø-ɏ])|qui(?![a-zA-ZÀ-ÖØ-öø-ɏ])|da\s+noi(?![a-zA-ZÀ-ÖØ-öø-ɏ])))`;
 
 // Le forme: davanti a consonante (il), a «ps, gn, z, s + consonante» (lo), al
 // femminile (la) e davanti a vocale (l'). Revisione 15: con l'osteopata,
@@ -77,19 +77,19 @@ type Passo = [RegExp, (m: string, g: string[]) => string];
 
 function passi(suffisso: string, figure: string = FIGURE): Passo[] {
   const fuori: Passo[] = MATERIE.map(([materia, figura]) => [
-    new RegExp(String.raw`${PRIMA_NO}(?<![\p{L}])(?:(a|ad|da|di|con|per|su)\s+)?(?:un|uno|una)\s+(?:specialista|esperto|esperta|professionista)\s+(?:della\s+|dell'|di\s+|in\s+)${materia}(?![\p{L}])`, 'giu'),
+    new RegExp(String.raw`${PRIMA_NO}(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(?:(a|ad|da|di|con|per|su)\s+)?(?:un|uno|una)\s+(?:specialista|esperto|esperta|professionista)\s+(?:della\s+|dell'|di\s+|in\s+)${materia}(?![a-zA-ZÀ-ÖØ-öø-ɏ])`, 'giu'),
     (m, g) => comeIlPrimo(m, `${conArticolo(g[0] || '', figura, false)} ${suffisso}`),
   ]);
   return [
     ...fuori,
     // «a un nutrizionista», «da una dietista»
-    [new RegExp(String.raw`${PRIMA_NO}(?<![\p{L}])(a|ad|da|di|con|per|su)\s+${UN}(${figure})(?![\p{L}])${GIA_DENTRO}`, 'giu'),
+    [new RegExp(String.raw`${PRIMA_NO}(?<![a-zA-ZÀ-ÖØ-öø-ɏ])(a|ad|da|di|con|per|su)\s+${UN}(${figure})(?![a-zA-ZÀ-ÖØ-öø-ɏ])${GIA_DENTRO}`, 'giu'),
       (m, g) => comeIlPrimo(m, `${conArticolo(g[0], g[2].toLowerCase(), soloLettere(g[1]) === 'una')} ${suffisso}`)],
     // «un nutrizionista», «una psicologa»
-    [new RegExp(String.raw`${PRIMA_NO}(?<![\p{L}])${UN}(${figure})(?![\p{L}])${GIA_DENTRO}`, 'giu'),
+    [new RegExp(String.raw`${PRIMA_NO}(?<![a-zA-ZÀ-ÖØ-öø-ɏ])${UN}(${figure})(?![a-zA-ZÀ-ÖØ-öø-ɏ])${GIA_DENTRO}`, 'giu'),
       (m, g) => comeIlPrimo(m, `${conArticolo('', g[1].toLowerCase(), soloLettere(g[0]) === 'una')} ${suffisso}`)],
     // «il nutrizionista», «dal dietologo», «col nutrizionista»
-    [new RegExp(String.raw`${PRIMA_NO}(?<![\p{L}])${IL}(${figure})(?![\p{L}])${GIA_DENTRO}`, 'giu'),
+    [new RegExp(String.raw`${PRIMA_NO}(?<![a-zA-ZÀ-ÖØ-öø-ɏ])${IL}(${figure})(?![a-zA-ZÀ-ÖØ-öø-ɏ])${GIA_DENTRO}`, 'giu'),
       (m, g) => comeIlPrimo(m, `${conArticolo(ARTICOLATE[soloLettere(g[0])] ?? '', g[1].toLowerCase(), /a$/.test(soloLettere(g[0])))} ${suffisso}`)],
   ];
 }
