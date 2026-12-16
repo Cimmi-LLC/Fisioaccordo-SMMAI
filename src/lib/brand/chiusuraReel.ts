@@ -33,12 +33,12 @@ const piana = (s: unknown): string => String(s ?? '').normalize('NFD').replace(/
 
 // Le parole che hanno tutte le chiusure («scrivi X nei commenti e ti…») non
 // dicono se due frasi sono la stessa.
-const DI_OGNI_CHIUSURA = /^(?:scriv\p{L}*|comment\p{L}*|lasci\p{L}*|nei|qui|sotto|e|ti|parola|la|con|a)$/u;
+const DI_OGNI_CHIUSURA = /^(?:scriv[a-zA-ZÀ-ÖØ-öø-ɏ]*|comment[a-zA-ZÀ-ÖØ-öø-ɏ]*|lasci[a-zA-ZÀ-ÖØ-öø-ɏ]*|nei|qui|sotto|e|ti|parola|la|con|a)$/u;
 
 /** La frase senza la parola da commentare: radici delle parole che la distinguono. */
 function impronta(cta: unknown): Set<string> {
   const parola = piana(parolaDellaCta(cta));
-  return new Set(piana(cta).split(/[^\p{L}]+/u).filter((w) => w && w !== parola && !DI_OGNI_CHIUSURA.test(w)).map((w) => w.slice(0, 4)));
+  return new Set(piana(cta).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ]+/u).filter((w) => w && w !== parola && !DI_OGNI_CHIUSURA.test(w)).map((w) => w.slice(0, 4)));
 }
 
 /** Due chiusure sono la stessa frase con una parola diversa? */
@@ -85,14 +85,14 @@ const frasi = (t: string): string[] => (t.match(/[^.!?\n]+[.!?…]*/gu) || []).m
 
 /** Il testo con l'invito nuovo al posto di quello vecchio; quello che c'era prima (un consiglio, una cautela) resta. */
 function conInvito(testo: string, parola: string, nuova: string): string {
-  const ha = (f: string) => [...f.matchAll(/(?:^|[^\p{L}])([A-ZÀÈÉÌÒÙ]{3,})(?![\p{L}])/gu)].some((m) => piana(m[1]) === piana(parola));
+  const ha = (f: string) => [...f.matchAll(/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])([A-ZÀÈÉÌÒÙ]{3,})(?![a-zA-ZÀ-ÖØ-öø-ɏ])/gu)].some((m) => piana(m[1]) === piana(parola));
   const lista = frasi(testo);
   const i = lista.findIndex(ha);
   if (i < 0) return testo;
   let da = i;
   let a = i + 1;
   if (da > 0 && lista[da - 1].endsWith('?')) da--;
-  while (a < lista.length && /^(?:ti|te\s+l[oae]|così|e\s+ti|ci\s+vediamo|risponder\p{L}*|rispondiamo|rispondo)(?![\p{L}])/iu.test(lista[a])) a++;
+  while (a < lista.length && /^(?:ti|te\s+l[oae]|così|e\s+ti|ci\s+vediamo|risponder[a-zA-ZÀ-ÖØ-öø-ɏ]*|rispondiamo|rispondo)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu.test(lista[a])) a++;
   return [...lista.slice(0, da), nuova, ...lista.slice(a)].join(' ');
 }
 
@@ -107,7 +107,7 @@ export function scriptConChiusuraNuova<T extends { nome: string; testo: string; 
 ): { sezioni: T[]; caption: string; cambiata: boolean } {
   const i = script.sezioni.findIndex((x) => eSezione(x.nome, 'CTA'));
   const cta = i < 0 ? '' : String(script.sezioni[i].testo || '');
-  const parola = cta.match(/(?:^|[^\p{L}])([A-ZÀÈÉÌÒÙ]{3,})(?![\p{L}])/u) ? parolaDellaCta(cta) : '';
+  const parola = cta.match(/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])([A-ZÀÈÉÌÒÙ]{3,})(?![a-zA-ZÀ-ÖØ-öø-ɏ])/u) ? parolaDellaCta(cta) : '';
   const uguale = { ...script, cambiata: false };
   if (!parola) return uguale;
   const altre = testi(opz.altre);
@@ -120,7 +120,7 @@ export function scriptConChiusuraNuova<T extends { nome: string; testo: string; 
   return {
     sezioni: script.sezioni.map((x, k) => (k === i ? { ...x, testo } : x)),
     caption: String(script.caption || '').split('\n').map((riga) => {
-      const davanti = riga.match(/^[^\p{L}\p{N}«"“]*/u)?.[0] || '';
+      const davanti = riga.match(/^[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}«"“]*/u)?.[0] || '';
       return `${davanti}${conInvito(riga.slice(davanti.length), parola, nuova)}`;
     }).join('\n'),
     cambiata: true,

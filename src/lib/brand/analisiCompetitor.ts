@@ -180,7 +180,7 @@ export function esitoProfiloLetto(items: unknown, ms: number, limite = MS_PROFIL
  * community (ipotetico)», «Storie di successo e testimonianze (ipotetiche)»
  * (analisi salvata del 18/07/2026, riletta nella prova dal vivo del 01/12/2026).
  */
-const IPOTETICO = /\bipotetic\p{L}*/iu;
+const IPOTETICO = /\bipotetic[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu;
 
 /**
  * Cose che dai post letti non si vedono: storie, highlight, bio, link,
@@ -195,8 +195,8 @@ const NON_LETTO = [
   /\bsticker|\bsondagg|\bquiz\b|\bbox\s+(?:delle\s+)?domande\b/iu,
   /\bdirett[ae]\b|\blive\b/iu,
   /\bmessaggi\s+(?:privati|diretti)\b|\bdm\b|\bdirect\b/iu,
-  /\brispost\p{L}*\s+(?:ai|nei)\s+commenti\b|\brispond\p{L}*\s+(?:ai|nei)\s+commenti\b|\bnei\s+commenti\s+rispond/iu,
-  /\bgrafich\p{L}*|\bestetic\p{L}*|\bpalette\b|\bcolori\b|\bfeed\b|\bmontaggio\b|\billuminazion\p{L}*|\bqualità\s+(?:video|visiva|delle\s+(?:foto|immagini|riprese))\b|\bimmagini\s+(?:curate|professionali|di\s+bassa)\b/iu,
+  /\brispost[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:ai|nei)\s+commenti\b|\brispond[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:ai|nei)\s+commenti\b|\bnei\s+commenti\s+rispond/iu,
+  /\bgrafich[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bestetic[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bpalette\b|\bcolori\b|\bfeed\b|\bmontaggio\b|\billuminazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bqualità\s+(?:video|visiva|delle\s+(?:foto|immagini|riprese))\b|\bimmagini\s+(?:curate|professionali|di\s+bassa)\b/iu,
   /\bdietro\s+le\s+quinte\b(?!.*\bdidascal)/iu,
 ];
 
@@ -313,7 +313,7 @@ export function competitorFuoriNicchia(
 }
 
 // Gli argomenti di chi lavora sul movimento, anche detti con altre parole dei servizi del Kit.
-const LAVORO_SUL_MOVIMENTO = /(?:^|[^\p{L}])(?:manual\p{L}*|manipolaz\p{L}*|mobilit\p{L}*|postur\p{L}*|stretching|allungament\p{L}*|eserciz\p{L}*|massagg\p{L}*|riabilit\p{L}*|miofascial\p{L}*|articolar\p{L}*|muscol\p{L}*)/iu;
+const LAVORO_SUL_MOVIMENTO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:manual[a-zA-ZÀ-ÖØ-öø-ɏ]*|manipolaz[a-zA-ZÀ-ÖØ-öø-ɏ]*|mobilit[a-zA-ZÀ-ÖØ-öø-ɏ]*|postur[a-zA-ZÀ-ÖØ-öø-ɏ]*|stretching|allungament[a-zA-ZÀ-ÖØ-öø-ɏ]*|eserciz[a-zA-ZÀ-ÖØ-öø-ɏ]*|massagg[a-zA-ZÀ-ÖØ-öø-ɏ]*|riabilit[a-zA-ZÀ-ÖØ-öø-ɏ]*|miofascial[a-zA-ZÀ-ÖØ-öø-ɏ]*|articolar[a-zA-ZÀ-ÖØ-öø-ɏ]*|muscol[a-zA-ZÀ-ÖØ-öø-ɏ]*)/iu;
 
 // ── Hashtag suggeriti: la città è quella del Kit (revisione 16, note v9) ──
 //

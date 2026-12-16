@@ -160,6 +160,27 @@ export const useReelScript = () => {
       const lotto = results
         .map((r, i) => (r.status === 'fulfilled' ? { i, s: r.value as ReelScript } : null))
         .filter((x): x is { i: number; s: ReelScript } => !!x && Array.isArray(x.s?.sezioni));
+      // Prova dal vivo del 16/12/2026, PR #60: 29 script su 30. Quello che non è
+      // arrivato nemmeno al terzo tentativo si chiede ancora una volta da solo,
+      // quando gli altri hanno finito.
+      for (const [i, r] of results.entries()) {
+        if (count === 1 || lotto.length === 0 || r.status !== 'rejected' || !scriptDaRiprovare(r.reason) || chiamate >= CHIAMATE_PER_LOTTO) continue;
+        setRiprove((n) => n + 1);
+        setFase('riprova');
+        try {
+          const s = await chiama({
+            variante: i, totale: count, angolo: angoli[i], confermaTema: true,
+            altri: lotto.map((x) => ({ ...pezziDelloScript(x.s.sezioni, x.s.titolo_reel), perche: angoli[x.i]?.perche || '' })),
+          });
+          if (Array.isArray(s?.sezioni)) {
+            lotto.push({ i, s });
+            setProgress((p) => ({ ...p, done: p.done + 1 }));
+          }
+        } catch (e) {
+          console.warn('[reel] script non arrivato nemmeno da solo:', e);
+        }
+      }
+      lotto.sort((a, b) => a.i - b.i);
       if (lotto.length === 0) {
         const primo = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
         throw primo?.reason ?? new Error('Non è uscito nessuno script: riprova tra poco.');
@@ -177,7 +198,7 @@ export const useReelScript = () => {
       const riscritti = await lottoRiscritto(lotto.map((x) => x.s), {
         restano: () => CHIAMATE_PER_LOTTO - chiamate,
         suInizio: () => setFase('doppioni'),
-        riscrivi: (indice, altri) => chiama({
+        riscrivi: (indice, altri, perche) => chiama({
           variante: lotto[indice].i,
           totale: count,
           angolo: angoli[lotto[indice].i],
@@ -185,6 +206,8 @@ export const useReelScript = () => {
           altri: altri.map((x) => ({ ...pezziDelloScript(x.script.sezioni, x.script.titolo_reel), perche: angoli[lotto[x.indice].i]?.perche || '' })),
           confermaTema: true,
           rifai: true,
+          // PR #61: «racconta la stessa cosa di «…»» chiede un altro argomento, non altre parole.
+          motivi: perche,
         }) as Promise<ReelScript>,
       });
 

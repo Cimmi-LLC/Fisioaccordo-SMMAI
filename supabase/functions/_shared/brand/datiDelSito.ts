@@ -148,9 +148,9 @@ function datiJsonLd(jsonLd: unknown): DaJsonLd {
 // ── Testo del sito ──
 
 const VIA = String.raw`(?:Via|Viale|V\.le|Corso|C\.so|Piazza|P\.zza|Piazzale|Largo|Strada|Vicolo|Contrada|Borgo|Lungomare)`;
-const PAROLA_MAIUSCOLA = String.raw`[A-ZÀ-Ý][\p{L}'’]+`;
+const PAROLA_MAIUSCOLA = String.raw`[A-ZÀ-Ý][a-zA-ZÀ-ÖØ-öø-ɏ'’]+`;
 const INDIRIZZO = new RegExp(
-  String.raw`\b${VIA}\s+(?:[\p{L}'’.]+\s+){0,6}?\d{1,4}(?:\s?\/\s?[A-Za-z]|[A-Za-z](?![\p{L}]))?(?:\s*[,\-–]?\s*\d{5}\s+${PAROLA_MAIUSCOLA}(?:\s+(?:(?:di|del|della|sul|in|d['’])\s+)?${PAROLA_MAIUSCOLA}){0,2}(?:\s*\(?[A-Z]{2}\)?)?)?`,
+  String.raw`\b${VIA}\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ'’.]+\s+){0,6}?\d{1,4}(?:\s?\/\s?[A-Za-z]|[A-Za-z](?![a-zA-ZÀ-ÖØ-öø-ɏ]))?(?:\s*[,\-–]?\s*\d{5}\s+${PAROLA_MAIUSCOLA}(?:\s+(?:(?:di|del|della|sul|in|d['’])\s+)?${PAROLA_MAIUSCOLA}){0,2}(?:\s*\(?[A-Z]{2}\)?)?)?`,
   'u',
 );
 const CAP_CITTA = new RegExp(String.raw`\b\d{5}\s+(${PAROLA_MAIUSCOLA}(?:\s+(?:(?:di|del|della|sul|in|d['’])\s+)?${PAROLA_MAIUSCOLA}){0,2})`, 'u');
@@ -197,7 +197,7 @@ function telefonoDalTesto(testo: string): string {
   for (const m of testo.matchAll(TELEFONO_NEL_TESTO)) {
     const prima = testo.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0);
     // Partita IVA, codice fiscale, CAP e numeri di iscrizione all'albo non sono telefoni.
-    if (/(?:iva|p\.?\s?i\.?|c\.?\s?f\.?|fiscale|rea|albo|iscrizion\p{L}*|n\.|cap)\s*[:.]?\s*$/iu.test(prima)) continue;
+    if (/(?:iva|p\.?\s?i\.?|c\.?\s?f\.?|fiscale|rea|albo|iscrizion[a-zA-ZÀ-ÖØ-öø-ɏ]*|n\.|cap)\s*[:.]?\s*$/iu.test(prima)) continue;
     const t = telefonoPulito(m[0]);
     if (t) return t;
   }
@@ -209,7 +209,7 @@ function whatsappDalTesto(testo: string): string {
   return m ? telefonoPulito(m[1]) : '';
 }
 
-const GIORNO = String.raw`(?:luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|lun|mar|mer|gio|ven|sab|dom)\.?(?![\p{L}])`;
+const GIORNO = String.raw`(?:luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|lun|mar|mer|gio|ven|sab|dom)\.?(?![a-zA-ZÀ-ÖØ-öø-ɏ])`;
 const ORA = String.raw`(?:[01]?\d|2[0-4])(?:[:.][0-5]\d)?`;
 const FASCIA = String.raw`(?:dalle\s+(?:ore\s+)?)?${ORA}\s*(?:-|–|—|alle(?:\s+ore)?|a)\s*${ORA}`;
 const ORARIO = new RegExp(
@@ -231,7 +231,7 @@ function orariDalTesto(testo: string): string {
   return out.join('; ');
 }
 
-const PRENOTA_ONLINE = /\bprenot\p{L}*\s+(?:online|on-line|on line)\b|\bprenotazion\p{L}*\s+(?:online|on-line)\b|\bmiodottore\b|\bdoctolib\b|\bbook\s+(?:now|online)\b/iu;
+const PRENOTA_ONLINE = /\bprenot[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:online|on-line|on line)\b|\bprenotazion[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:online|on-line)\b|\bmiodottore\b|\bdoctolib\b|\bbook\s+(?:now|online)\b/iu;
 
 /**
  * Città, indirizzo, telefono, WhatsApp, orari e prenotazione online letti dal
@@ -306,12 +306,12 @@ export function unisciFatti(attuali: unknown, nuovi: unknown): string {
 
 // ── Persona di scrittura: come parla il sito ──
 
-const SEGNI_NOI = /\b(?:siamo|abbiamo|offriamo|proponiamo|lavoriamo|accogliamo|seguiamo|crediamo|aiutiamo|trattiamo|utilizziamo|usiamo|riceviamo|ci\s+occupiamo|ci\s+prendiamo|contattaci|chiamaci|scrivici|prenota\s+con\s+noi|vieni\s+a\s+trovarci|il\s+nostro|la\s+nostra|i\s+nostri|le\s+nostre|nostro\s+team|il\s+team|l['’]\s?[ée]quipe|la\s+squadra)(?![\p{L}])/giu;
-const SEGNI_IO = /\b(?:mi\s+chiamo|mi\s+occupo|mi\s+sono\s+(?:laureat|format|specializzat)\p{L}*|ho\s+conseguito|sono\s+(?:il|la|un|una)\s+(?:dott|dr|fisioterapist|osteopat|nutrizionist|psicolog|logoped|biolog|chinesiolog|dietist|podolog|personal\s+trainer)\p{L}*|lavoro\s+(?:come|da)|accolgo|contattami|chiamami|scrivimi|prenota\s+con\s+me|vieni\s+a\s+trovarmi|il\s+mio\s+(?:studio|lavoro|metodo|approccio|percorso)|la\s+mia\s+(?:esperienza|formazione|passione)|i\s+miei\s+pazienti)(?![\p{L}])/giu;
-const PROFESSIONISTA = /\b(?:Dott\.?(?:ssa)?|Dr\.?(?:ssa)?|D\.O\.)\s+([A-ZÀ-Ý][\p{L}'’]+(?:\s+[A-ZÀ-Ý][\p{L}'’]+)?)/gu;
+const SEGNI_NOI = /\b(?:siamo|abbiamo|offriamo|proponiamo|lavoriamo|accogliamo|seguiamo|crediamo|aiutiamo|trattiamo|utilizziamo|usiamo|riceviamo|ci\s+occupiamo|ci\s+prendiamo|contattaci|chiamaci|scrivici|prenota\s+con\s+noi|vieni\s+a\s+trovarci|il\s+nostro|la\s+nostra|i\s+nostri|le\s+nostre|nostro\s+team|il\s+team|l['’]\s?[ée]quipe|la\s+squadra)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu;
+const SEGNI_IO = /\b(?:mi\s+chiamo|mi\s+occupo|mi\s+sono\s+(?:laureat|format|specializzat)[a-zA-ZÀ-ÖØ-öø-ɏ]*|ho\s+conseguito|sono\s+(?:il|la|un|una)\s+(?:dott|dr|fisioterapist|osteopat|nutrizionist|psicolog|logoped|biolog|chinesiolog|dietist|podolog|personal\s+trainer)[a-zA-ZÀ-ÖØ-öø-ɏ]*|lavoro\s+(?:come|da)|accolgo|contattami|chiamami|scrivimi|prenota\s+con\s+me|vieni\s+a\s+trovarmi|il\s+mio\s+(?:studio|lavoro|metodo|approccio|percorso)|la\s+mia\s+(?:esperienza|formazione|passione)|i\s+miei\s+pazienti)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu;
+const PROFESSIONISTA = /\b(?:Dott\.?(?:ssa)?|Dr\.?(?:ssa)?|D\.O\.)\s+([A-ZÀ-Ý][a-zA-ZÀ-ÖØ-öø-ɏ'’]+(?:\s+[A-ZÀ-Ý][a-zA-ZÀ-ÖØ-öø-ɏ'’]+)?)/gu;
 
 // Parole con cui un sito si presenta come centro con più persone (revisione 16).
-const SEGNI_CENTRO = /(?:poliambulatori\p{L}*|centr[oi]\s+medic\p{L}*|centr[oi]\s+polispecialistic\p{L}*|polispecialistic\p{L}*|multidisciplinar\p{L}*|[ée]quipe|il\s+nostro\s+(?:team|staff)|i\s+nostri\s+(?:specialisti|medici|professionisti))(?![\p{L}])/giu;
+const SEGNI_CENTRO = /(?:poliambulatori[a-zA-ZÀ-ÖØ-öø-ɏ]*|centr[oi]\s+medic[a-zA-ZÀ-ÖØ-öø-ɏ]*|centr[oi]\s+polispecialistic[a-zA-ZÀ-ÖØ-öø-ɏ]*|polispecialistic[a-zA-ZÀ-ÖØ-öø-ɏ]*|multidisciplinar[a-zA-ZÀ-ÖØ-öø-ɏ]*|[ée]quipe|il\s+nostro\s+(?:team|staff)|i\s+nostri\s+(?:specialisti|medici|professionisti))(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu;
 
 export interface PersonaDalSito {
   /** Null quando il sito non lo dice chiaro: si lascia la scelta all'analisi. */

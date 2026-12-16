@@ -24,11 +24,11 @@ import {
   istruzioneRichiesta, numeroNonMantenuto, parlatoDelloScript, parolaDellaCta, parolePerDurata, paroleSezioni, pezziDelloScript, rimandoMedicoNelloScript, sistemaAngoli,
   tempiDaParole, temaChiedeFattiStudio, tipiGancio, vociPersona, type AngoloReel, type PezziScript,
   scriptConChiValuta, scriptSenzaDatiInventati,
-  azioneDiceCosaFare, schermiCoerenti, schermiPieni, scriptConCosaFare, scriptSenzaNumeroPromesso, senzaDigiunoDiGiorni,
+  azioneDiceCosaFare, frasiGiaDette, RACCONTA_LA_STESSA_COSA, schermiCoerenti, schermiPieni, scriptConCosaFare, scriptSenzaNumeroPromesso, senzaDigiunoDiGiorni, soloAncheNelTitolo,
 } from "../_shared/brand/copioneReel.ts";
 import { angoliSenzaRipetizioni } from "../_shared/brand/lottoReel.ts";
 import { chiusuraPer, scriptConChiusuraNuova } from "../_shared/brand/chiusuraReel.ts";
-import { AVVISO_TELEFONO, arrivareSenzaFemminile, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
+import { AVVISO_TELEFONO, arrivareSenzaFemminile, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, telefonoDalKit, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
 
 // Frase mostrata in testa ai risultati quando il Kit non ha nessun fatto dello
@@ -96,7 +96,7 @@ function pezziDalBody(v: unknown): PezziScript[] {
     azione: str(x?.azione),
     cta: str(x?.cta, 200),
     // Revisione v7: la tesi degli altri script, per non contraddirla.
-    tesi: str(x?.tesi, 400),
+    tesi: str(x?.tesi, 700),
     // Prova dal vivo dell'08/12: il loro «perché succede», da non usare.
     perche: str(x?.perche),
     // Prova delle dieci generazioni (10/12): il loro titolo, da non ripetere.
@@ -383,7 +383,7 @@ Rispondi SOLO con JSON valido.`;
 Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "tipo_gancio": quello indicato sotto, nell'ordine;
 - "titolo": l'angolo in una riga, che diventa il titolo del reel: DIVERSO per ogni angolo (mai due titoli che dicono la stessa cosa, come «Come si svolge l'esame» due volte);
-- "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA);
+- "idea": la cosa che la persona non sa, in una frase (una causa, un errore, un segnale, un falso mito, un momento della giornata, un'abitudine: ogni angolo una cosa DIVERSA). Prima di rispondere rileggi le idee: se due angoli parlano della stessa cosa con parole diverse${visitaEsame ? " (due volte il gel, due volte lo stare fermi, due volte le regolazioni dell'apparecchio, due volte i passaggi dell'esame)" : ""}, cambia il secondo;
 - "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con ${E.perche}, nessun altro usa questa spiegazione);
 - "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre passaggi»): il reel ne spiega una sola. Solo per «lista» il gancio può dire quante cose sono (due o tre), e «elenco» le scrive tutte;
 - "elenco": solo per «lista», le cose promesse dal gancio, una per una, in poche parole concrete (tante quante ne dice il gancio); altrimenti [];
@@ -424,6 +424,12 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche
     }
 
     const B = paroleSezioni(P.obiettivo);
+    // Prova dal vivo del 16/12/2026, PR #60: «Trovi il numero sullo schermo» in
+    // 2 script di un centro che nel Brand Kit il telefono non l'ha scritto.
+    const haTelefono = !!telefonoDalKit(testoKit);
+    // Il lotto chiede di rifare lo script perché racconta la stessa cosa di un
+    // altro: con lo stesso angolo tornerebbe uguale, quindi l'angolo si lascia.
+    const stessaCosa = (Array.isArray(body?.motivi) ? body.motivi : []).filter((m: unknown): m is string => typeof m === "string" && m.startsWith(RACCONTA_LA_STESSA_COSA)).map((m: string) => m.slice(0, 200));
     const systemPrompt = `Scrivi script per video brevi (Reels/TikTok) col metodo Short Form Academy: ogni frase deve tenere lo spettatore fino alla successiva, e il copione deve poter essere DETTO AD ALTA VOCE da un professionista sanitario davanti al telefono.
 
 PARLATO NATURALE:
@@ -433,7 +439,7 @@ PARLATO NATURALE:
 - Livello prima media, zero gergo non spiegato, mai linguaggio aziendale.
 - Chi parla è sicuro di quello che dice: VIETATE le frasi di permesso o di comprensione come «Forse ci dici», «Magari senti», «Magari ti capita», «Noi capiamo bene», «Sappiamo quanto sia», «Non preoccuparti». Si dice la cosa e basta.
 - Niente frasi tra virgolette nel parlato: le parole dei pazienti, riformulate, stanno solo nel GANCIO.
-- Mai un numero di telefono nel parlato, né in cifre né in lettere: si dice «trovi il numero sullo schermo» e il numero va nel TESTO A SCHERMO di quella sezione.
+- Mai un numero di telefono nel parlato, né in cifre né in lettere: ${haTelefono ? "si dice «trovi il numero sullo schermo» e il numero va nel TESTO A SCHERMO di quella sezione" : "nel Brand Kit il telefono non c'è, quindi niente «trovi il numero sullo schermo»: si dice «chiedi quando prenoti»"}.
 - Scrivi con parole tue: non copiare frasi dal sito o dal Brand Kit.
 
 LUNGHEZZA (si misura, non si stima):
@@ -470,7 +476,8 @@ DURATA: ${durata} secondi = ${P.obiettivo} parole in tutto (tra ${P.min} e ${P.m
 TIPO DI GANCIO: ${gancio.nome}, cioè ${gancio.istruzione}.${angolo ? `
 ANGOLO DI QUESTO SCRIPT (già scelto perché sia diverso dagli altri del lotto: seguilo):${angolo.titolo ? `
 - Titolo del reel: parti da «${angolo.titolo}» (diverso dai titoli degli altri script)` : ""}
-- Idea: ${angolo.idea || angolo.titolo}
+${stessaCosa.length ? `- La versione di prima ${stessaCosa.join(" e ")}: cambia ARGOMENTO, non parole. Scegli un'altra cosa vera sul tema che nessuno degli altri script dice, e cambia titolo, gancio e spiegazione di conseguenza
+` : ""}- Idea${stessaCosa.length ? " di partenza, da cambiare" : ""}: ${angolo.idea || angolo.titolo}
 - Perché succede (la SPIEGAZIONE racconta questo meccanismo, con parole tue, e non quello degli altri script): ${angolo.perche || "scegline uno diverso da quelli degli altri script del lotto"}
 - Gancio da cui partire: «${angolo.gancio}» (puoi limarlo, non cambiarne l'idea)${angolo.errore ? `
 - L'errore da DIRE entro la frase dopo il gancio, con parole concrete: ${angolo.errore}` : ""}
@@ -675,7 +682,9 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (visitaEsame && sezioniDi(p).some((x: any) => eSezione(x?.nome, "AZIONE") && !azioneDiceCosaFare(x?.testo))) correggi.push(`la sezione AZIONE racconta cosa fa il medico ma non dice a chi ascolta cosa fare: aggiungi una cosa concreta da fare prima della visita${angolo?.azione ? ` («${angolo.azione}»)` : ""}`);
       if (angolo?.errore && !erroreDettoSubito(sezioniDi(p), angolo.errore)) correggi.push(`il gancio annuncia un errore ma non lo dice: scrivi l'errore («${angolo.errore}») entro la frase dopo il gancio`);
       for (const c of citazioniNelParlato(sezioniDi(p))) correggi.push(`togli la frase tra virgolette «${c.frase}» dalla sezione ${c.sezione}: le parole dei pazienti stanno solo nel GANCIO, riformulate, senza virgolette`);
-      for (const d of doppioneDi(pezziDelloScript(sezioniDi(p), p?.titolo_reel), altri)) correggi.push(`${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      for (const d of doppioneDi(pezziDelloScript(sezioniDi(p), p?.titolo_reel), altri)) correggi.push(d.startsWith(RACCONTA_LA_STESSA_COSA) ? `${d}: cambia argomento, non parole` : `${d}, già usato da un altro script del lotto: cambialo seguendo l'angolo di questo script`);
+      // Prova dal vivo del 16/12/2026, PR #60: la stessa spiegazione in 4 visite su 5.
+      for (const x of frasiGiaDette(sezioniDi(p), ultimi).slice(0, 3)) correggi.push(`la frase «${x.frase}» c'è già quasi uguale nel reel «${x.titolo}»: di' un'altra cosa vera sul tema, non la stessa con altre parole`);
       // Prova del 10/12/2026: sul melanoma, 5 script su 10 senza il dermatologo.
       if (diagnosiChiesta && !nominaChiValuta(parlato(p), chiValuta)) correggi.push(`lo script non dice chi fa la diagnosi: aggiungi una frase col soggetto, per esempio «Solo ${chiValuta} può dirti cos'è: se noti uno di questi segnali, prenota una visita»`);
       // Revisione 16 (note v9): frasi dette due volte e lo stesso verbo ripetuto.
@@ -693,7 +702,7 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       const fem = targetPazienti !== undefined && !parlaDiDonne(targetPazienti) && !parlaDiDonne(topic) ? femminileATu(parlato(p)) : [];
       if (fem.length) correggi.push(`a chi ascolta parli al femminile (${fem.slice(0, 4).map((v) => `«${v}»`).join(", ")}), ma il target non è solo di donne: scrivi frasi senza genere («${E.senzaGenere[0]}») o al maschile`);
       if (io.length) correggi.push(`${ilLuogo} parla al plurale nel Brand Kit, ma qui dice ${io.slice(0, 4).map((v) => `«${v}»`).join(", ")}: usa «noi» (valutiamo, ${nelMioLuogo(prof.profile, true)}, scrivici), a chi ascolta sempre «tu»`);
-      if (telefoniDetti(parlato(p)).length) correggi.push("togli il numero di telefono dal parlato: di' «trovi il numero sullo schermo» e metti il numero nel testo a schermo");
+      if (telefoniDetti(parlato(p)).length) correggi.push(`togli il numero di telefono dal parlato: ${haTelefono ? "di' «trovi il numero sullo schermo» e metti il numero nel testo a schermo" : "di' «chiedi quando prenoti»"}`);
       const w = ctaAltrui(p);
       if (w) correggi.push(`la CTA usa «${w}», che è il lavoro di un'altra professione: chiudi con una parola chiave sul tuo lavoro (${campoMio}), senza invito ${inLuogo} per quella parte`);
       return { fuori, correggi, durataFuori: lungo || corto };
@@ -763,7 +772,10 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
       parsed.sezioni = conChiusura.sezioni;
       parsed.caption_instagram = conChiusura.caption;
     }
-    parsed.sezioni = schermiPieni(schermiCoerenti(sezioniDi(parsed)), parsed.titolo_reel);
+    // PR #60: «Il gel non serve a…» nel titolo, «non serve solo a…» detto.
+    const conSolo = soloAncheNelTitolo(schermiCoerenti(sezioniDi(parsed)), String(parsed.titolo_reel || ""));
+    parsed.titolo_reel = conSolo.titolo;
+    parsed.sezioni = schermiPieni(conSolo.sezioni, parsed.titolo_reel);
 
     // Revisione v7 (come nei post): quello che dopo la correzione manda
     // ancora fuori il professionista dello studio si porta dentro qui
@@ -803,6 +815,7 @@ ${[...esito.correggi, ...esito.fuori.map((a) => `sistema: ${a}`)].map((a) => `- 
         ...semaforoDi(parsed, true),
         ...frasiInsicure(parlato(parsed)).map((f) => `frase che fa sembrare insicuro chi parla: «${f}»`),
       ]),
+      ...frasiGiaDette(sezioni, ultimi).slice(0, 2).map((x) => `«${x.frase}» c'è già, quasi uguale, nel reel «${x.titolo}»: dilla in un altro modo, oppure spiega un'altra cosa`),
       ...(secondi > durata * 1.1 ? [`dura circa ${secondi} secondi detti, più dei ${durata} scelti: taglia qualche frase`] : []),
       ...(secondi < durata * 0.9 ? [`dura circa ${secondi} secondi detti, meno dei ${durata} scelti: aggiungi una frase alla spiegazione`] : []),
       ...(parolaAltrui ? [`la CTA invita su «${parolaAltrui}», che è il lavoro di un'altra professione: cambiala con una parola sul tuo lavoro`] : []),

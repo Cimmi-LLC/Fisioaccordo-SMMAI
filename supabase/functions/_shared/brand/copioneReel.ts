@@ -25,12 +25,12 @@ import {
   FRASE_CAUTELA, FRASE_MEDICO_CON_SOGGETTO, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, refusiDelTesto, rimandoConSoggetto, senzaRefusi, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
   promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, farmaciDaRimandare, fraseDelRimando, senzaRimandoFuoriPosto, type ContenutoPrecedente, type Voce,
   avvisoDiagnosiDaSoli, chiFaLaDiagnosi, diagnosiDaSoli, fraseChiValuta, fraseChiediDato, fraseCheRimanda, istruzioneDiagnosiDaSoli, nominaChiValuta,
-  senzaDatiChiestiInventati, senzaDiagnosiDaSoli,
+  senzaDatiChiestiInventati, senzaDiagnosiDaSoli, senzaGestiDiChiVisita,
 } from './semaforo.ts';
 import { claimSanitari } from './metodoCopy.ts';
 import type { ChiPubblica, ProfessionEsempi } from './profession.ts';
 import { senzaModiDiDire, specialistaPerTema, specialistiDelKit } from './specialisti.ts';
-import { alPluraleDelloStudio, alTu, civiciInCifre, correggiForme, femminileATu, parlaDiDonne, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, vociAlVoi } from './parlato.ts';
+import { alPluraleDelloStudio, alTu, civiciInCifre, correggiForme, femminileATu, parlaDiDonne, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, telefonoDalKit, vociAlVoi } from './parlato.ts';
 import { pluraleConIo } from './postCaroselli.ts';
 
 /** Ritmo del parlato in camera, misurato dal reparto social. */
@@ -63,7 +63,7 @@ export function paroleSezioni(obiettivo: number): { gancio: number; risposta: nu
 export function contaParole(testo: unknown): number {
   const t = String(testo ?? '').trim();
   if (!t) return 0;
-  return t.split(/\s+/).filter((p) => /[\p{L}\p{N}]/u.test(p)).length;
+  return t.split(/\s+/).filter((p) => /[a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]/u.test(p)).length;
 }
 
 /**
@@ -201,7 +201,7 @@ export function hashtagControllati(lista: unknown, testi: unknown[], opz: { tema
   const parole = testi
     .map((t) => piano(String(t ?? '')))
     .join(' \n ')
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u)
     .filter(Boolean);
   const ammessi = new Set<string>();
   for (let i = 0; i < parole.length; i++) {
@@ -214,7 +214,7 @@ export function hashtagControllati(lista: unknown, testi: unknown[], opz: { tema
   const visti = new Set<string>();
   const out: string[] = [];
   const prova = (v: unknown) => {
-    const h = piano(String(v ?? '').replace(/^#+/, '')).replace(/[^\p{L}\p{N}_]/gu, '');
+    const h = piano(String(v ?? '').replace(/^#+/, '')).replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}_]/gu, '');
     if (h.length < 3 || h.length > 30 || visti.has(h)) return;
     if (!ammessi.has(h) && !HASHTAG_DEL_SETTORE.has(h)) return;
     visti.add(h);
@@ -228,7 +228,7 @@ export function hashtagControllati(lista: unknown, testi: unknown[], opz: { tema
     // Le due parole più lunghe del tema (di solito i nomi: «antidolorifici»,
     // «cervicale»), saltando i verbi più comuni.
     const verbi = /^(?:bastano|basta|passa|passano|parte|partono|funziona|funzionano|serve|servono|capire|sapere|fare|fanno|succede|davvero|sempre)$/;
-    const candidate = piano(opz.tema).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 6 && !verbi.test(w));
+    const candidate = piano(opz.tema).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u).filter((w) => w.length >= 6 && !verbi.test(w));
     candidate.sort((a, b) => b.length - a.length);
     for (const w of candidate.slice(0, 2)) prova(w);
   }
@@ -247,7 +247,7 @@ const PAROLE_VUOTE = new Set([
 /** Le parole che contano, ridotte alle prime 5 lettere: «girare» e «giri» non si somigliano, «rigidità» e «rigido» sì. */
 function radici(s: unknown): string[] {
   return piano(String(s ?? ''))
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u)
     .filter((w) => w.length > 2 && !PAROLE_VUOTE.has(w))
     .map((w) => w.slice(0, 5));
 }
@@ -266,7 +266,7 @@ export function somiglianzaParole(a: unknown, b: unknown): number {
 // frase di cautela, uguale in ogni AZIONE, faceva sembrare «quasi uguali»
 // «Da seduto, inclina l'orecchio verso la spalla» e «Osserva il tuo respiro
 // da seduto». Nei confronti conta solo il gesto.
-const RIMANDO_AL_MEDICO = /(?:^|[^\p{L}])(?:medic[oi]|professionist\p{L}*|specialist\p{L}*|pronto\s+soccorso)(?![\p{L}])/iu;
+const RIMANDO_AL_MEDICO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:medic[oi]|professionist[a-zA-ZÀ-ÖØ-öø-ɏ]*|specialist[a-zA-ZÀ-ÖØ-öø-ɏ]*|pronto\s+soccorso)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 /** Il gesto dell'azione, senza le frasi di cautela (quella fissa e quelle scritte dal modello che rimandano al medico). */
 export function gestoDellAzione(azione: unknown): string {
@@ -318,7 +318,7 @@ function testo(v: unknown, max = 300): string {
 }
 
 function parolaMaiuscola(v: unknown): string {
-  const w = piano(String(v ?? '')).split(/[^\p{L}]+/u).find((x) => x.length >= 3) || '';
+  const w = piano(String(v ?? '')).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ]+/u).find((x) => x.length >= 3) || '';
   return w.toLocaleUpperCase('it');
 }
 
@@ -430,7 +430,7 @@ export function pezziDelloScript(sezioni: SezioneTesto[], titolo?: unknown): Pez
     gancio: sezioneDi(lista, 'GANCIO') || String(lista[0]?.testo ?? '').trim(),
     azione: sezioneDi(lista, 'AZIONE'),
     cta: sezioneDi(lista, 'CTA') || String(lista[lista.length - 1]?.testo ?? '').trim(),
-    tesi: [sezioneDi(lista, 'RISPOSTA'), sezioneDi(lista, 'SPIEGAZIONE')].filter(Boolean).join(' ').slice(0, 400),
+    tesi: [sezioneDi(lista, 'RISPOSTA'), sezioneDi(lista, 'SPIEGAZIONE')].filter(Boolean).join(' ').slice(0, 700),
     ...(t ? { titolo: t } : {}),
   };
 }
@@ -444,17 +444,17 @@ export function pezziDelloScript(sezioni: SezioneTesto[], titolo?: unknown): Pez
 
 const NEGA_COSA = [
   // «il tuo cuscino (forse) non c'entra», «il cuscino non è il problema»
-  String.raw`(?:^|[^\p{L}])(?:il\s+|lo\s+|la\s+|l['’]\s*|i\s+|gli\s+|le\s+|tuo\s+|tua\s+|tuoi\s+|tue\s+)(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?(\p{L}{4,})\s+(?:forse\s+|spesso\s+|quasi\s+mai\s+|di\s+solito\s+|davvero\s+)?non\s+(?:c['’]entra(?:no)?|è\s+(?:il\s+problema|la\s+causa|il\s+colpevole|colpa\s+sua)|sono\s+(?:il\s+problema|la\s+causa|i\s+colpevoli)|conta|contano|dipende)`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:il\s+|lo\s+|la\s+|l['’]\s*|i\s+|gli\s+|le\s+|tuo\s+|tua\s+|tuoi\s+|tue\s+)(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?([a-zA-ZÀ-ÖØ-öø-ɏ]{4,})\s+(?:forse\s+|spesso\s+|quasi\s+mai\s+|di\s+solito\s+|davvero\s+)?non\s+(?:c['’]entra(?:no)?|è\s+(?:il\s+problema|la\s+causa|il\s+colpevole|colpa\s+sua)|sono\s+(?:il\s+problema|la\s+causa|i\s+colpevoli)|conta|contano|dipende)`,
   // «non è colpa del cuscino», «non dipende dal cuscino»
-  String.raw`(?:^|[^\p{L}])non\s+(?:è|sono)\s+(?:colpa|causa|merito)\s+(?:del|della|dello|dei|delle|degli|di)\s+(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?(\p{L}{4,})`,
-  String.raw`(?:^|[^\p{L}])non\s+dipende\s+(?:dal|dalla|dallo|dai|dalle|dagli|da)\s+(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?(\p{L}{4,})`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])non\s+(?:è|sono)\s+(?:colpa|causa|merito)\s+(?:del|della|dello|dei|delle|degli|di)\s+(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?([a-zA-ZÀ-ÖØ-öø-ɏ]{4,})`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])non\s+dipende\s+(?:dal|dalla|dallo|dai|dalle|dagli|da)\s+(?:tuo\s+|tua\s+|tuoi\s+|tue\s+)?([a-zA-ZÀ-ÖØ-öø-ɏ]{4,})`,
   // «non è il cuscino», «non è il materasso il problema»
-  String.raw`(?:^|[^\p{L}])non\s+è\s+(?:il\s+|lo\s+|la\s+|l['’]\s*)(?:tuo\s+|tua\s+)?(\p{L}{4,})(?:\s+(?:il\s+problema|la\s+causa|il\s+colpevole))?(?=[\s,.!?:;]|$)`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])non\s+è\s+(?:il\s+|lo\s+|la\s+|l['’]\s*)(?:tuo\s+|tua\s+)?([a-zA-ZÀ-ÖØ-öø-ɏ]{4,})(?:\s+(?:il\s+problema|la\s+causa|il\s+colpevole))?(?=[\s,.!?:;]|$)`,
   // «dimentica il cuscino», «lascia perdere il cuscino»
-  String.raw`(?:^|[^\p{L}])(?:dimentica|lascia\s+perdere|scorda(?:ti)?)\s+(?:il\s+|lo\s+|la\s+|l['’]\s*|i\s+|gli\s+|le\s+)(?:tuo\s+|tua\s+)?(\p{L}{4,})`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:dimentica|lascia\s+perdere|scorda(?:ti)?)\s+(?:il\s+|lo\s+|la\s+|l['’]\s*|i\s+|gli\s+|le\s+)(?:tuo\s+|tua\s+)?([a-zA-ZÀ-ÖØ-öø-ɏ]{4,})`,
   // Note revisione v9: «Spesso il motivo non è una cattiva posizione, ma…»
   // contro «non è colpa del cuscino, ma della posizione che mantieni per ore».
-  String.raw`(?:^|[^\p{L}])(?:il\s+motivo|la\s+causa|il\s+problema|la\s+colpa|il\s+colpevole|l['’]\s*origine)\s+(?:spesso\s+|forse\s+|quasi\s+mai\s+|di\s+solito\s+|vero\s+|vera\s+)?non\s+è\s+(?:un\s+|una\s+|un['’]\s*|il\s+|lo\s+|la\s+|l['’]\s*)(?:tuo\s+|tua\s+)?(?:(?:cattiv|brutt|sbagliat|scorrett|pessim)[aoie]\s+)?(\p{L}{4,})`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:il\s+motivo|la\s+causa|il\s+problema|la\s+colpa|il\s+colpevole|l['’]\s*origine)\s+(?:spesso\s+|forse\s+|quasi\s+mai\s+|di\s+solito\s+|vero\s+|vera\s+)?non\s+è\s+(?:un\s+|una\s+|un['’]\s*|il\s+|lo\s+|la\s+|l['’]\s*)(?:tuo\s+|tua\s+)?(?:(?:cattiv|brutt|sbagliat|scorrett|pessim)[aoie]\s+)?([a-zA-ZÀ-ÖØ-öø-ɏ]{4,})`,
 ].map((r) => new RegExp(r, 'giu'));
 
 // Parole che dopo «non è il / la …» non sono una cosa del discorso.
@@ -490,11 +490,12 @@ export function coseNegate(testo: unknown): string[] {
   return [...coseNegateConParola(testo).keys()];
 }
 
+const IN_PAROLE: Record<number, string> = { 2: 'due', 3: 'tre', 4: 'quattro', 5: 'cinque' };
 /** Perché `testo` contraddice uno degli `altri` (vuoto se non lo fa): cose negate da una parte e dette dall'altra. */
 export function contraddizioniCon(testo: unknown, altri: Array<{ testo: unknown; nome?: string }>): string[] {
   const t = String(testo ?? '');
   const mieNegate = coseNegateConParola(t);
-  const parole = (x: string) => new Set(piano(x).split(/[^\p{L}]+/u).filter((w) => w.length >= 4).map(radice));
+  const parole = (x: string) => new Set(piano(x).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ]+/u).filter((w) => w.length >= 4).map(radice));
   const mie = parole(t);
   const perche: string[] = [];
   for (const a of Array.isArray(altri) ? altri : []) {
@@ -508,6 +509,8 @@ export function contraddizioniCon(testo: unknown, altri: Array<{ testo: unknown;
     for (const [r, w] of loroNegate) {
       if (mie.has(r) && !mieNegate.has(r)) perche.push(`parla di «${w}», ma ${a.nome || 'un altro script del lotto'} dice che non c'entra`);
     }
+    const [f, fa] = [fasiContate(t), fasiContate(at)];
+    if (f && fa && f !== fa) perche.push(`conta ${IN_PAROLE[f]} fasi, ma ${a.nome || 'un altro script del lotto'} ne conta ${IN_PAROLE[fa]}`);
   }
   return [...new Set(perche)];
 }
@@ -529,9 +532,9 @@ export function contraddizioniNelLotto(testi: unknown[]): { indice: number; perc
 /** La parola da scrivere nei commenti: quella in MAIUSCOLO o quella dopo «scrivi». */
 export function parolaDellaCta(cta: unknown): string {
   const t = String(cta ?? '');
-  const maiuscola = t.match(/(?<![\p{L}])[A-ZÀÈÉÌÒÙ]{3,}(?![\p{L}])/u)?.[0];
+  const maiuscola = t.match(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ])[A-ZÀÈÉÌÒÙ]{3,}(?![a-zA-ZÀ-ÖØ-öø-ɏ])/u)?.[0];
   if (maiuscola && maiuscola !== 'CTA') return parolaMaiuscola(maiuscola);
-  const dopo = t.match(/\bscriv\p{L}*\s+(?:la\s+parola\s+)?[«"“']?(\p{L}{3,})/iu)?.[1];
+  const dopo = t.match(/\bscriv[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:la\s+parola\s+)?[«"“']?([a-zA-ZÀ-ÖØ-öø-ɏ]{3,})/iu)?.[1];
   return dopo ? parolaMaiuscola(dopo) : '';
 }
 
@@ -543,7 +546,7 @@ export function parolaDellaCta(cta: unknown): string {
 
 /** Due titoli quasi uguali: le stesse parole, o quattro su cinque di quelle che contano. */
 export function titoliQuasiUguali(a: unknown, b: unknown): boolean {
-  const pulito = (s: unknown) => piano(String(s ?? '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const pulito = (s: unknown) => piano(String(s ?? '')).replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/gu, ' ').trim();
   const pa = pulito(a);
   const pb = pulito(b);
   if (!pa || !pb) return false;
@@ -551,13 +554,13 @@ export function titoliQuasiUguali(a: unknown, b: unknown): boolean {
 }
 
 const COSE_DA_PORTARE: [RegExp, string][] = [
-  [/(?:^|[^\p{L}])refert\p{L}*/iu, 'i referti'],
-  [/(?:^|[^\p{L}])(?:esami\s+(?:precedent|già|fatt|recent|del\s+sangue)\p{L}*|analisi)(?![\p{L}])/iu, 'gli esami già fatti'],
-  [/(?:^|[^\p{L}])(?:farmac|medicin)\p{L}*/iu, "l'elenco dei farmaci"],
-  [/(?:^|[^\p{L}])(?:impegnativ|ricett|prescrizion)\p{L}*/iu, "l'impegnativa"],
-  [/(?:^|[^\p{L}])(?:tessera\s+sanitaria|document\p{L}*)(?![\p{L}])/iu, 'i documenti'],
+  [/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])refert[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu, 'i referti'],
+  [/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:esami\s+(?:precedent|già|fatt|recent|del\s+sangue)[a-zA-ZÀ-ÖØ-öø-ɏ]*|analisi)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu, 'gli esami già fatti'],
+  [/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:farmac|medicin)[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu, "l'elenco dei farmaci"],
+  [/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:impegnativ|ricett|prescrizion)[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu, "l'impegnativa"],
+  [/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:tessera\s+sanitaria|document[a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu, 'i documenti'],
 ];
-const VERBO_PORTARE = /(?:^|[^\p{L}])(?:port[aio]\p{L}*|tieni\s+pront\p{L}*|prepar\p{L}*|ricordat\p{L}*|abbi\s+con\s+te|metti\s+in\s+borsa)(?![\p{L}])/iu;
+const VERBO_PORTARE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:port[aio][a-zA-ZÀ-ÖØ-öø-ɏ]*|tieni\s+pront[a-zA-ZÀ-ÖØ-öø-ɏ]*|prepar[a-zA-ZÀ-ÖØ-öø-ɏ]*|ricordat[a-zA-ZÀ-ÖØ-öø-ɏ]*|abbi\s+con\s+te|metti\s+in\s+borsa)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 /** Le cose da portare alla visita che una casella AZIONE nomina («porta i referti e l'elenco dei farmaci»). */
 export function coseDaPortare(azione: unknown): string[] {
@@ -569,10 +572,64 @@ export function coseDaPortare(azione: unknown): string[] {
   return out;
 }
 
+// Prova dal vivo del 16/12/2026, PR #60: in 3 lotti su 5 due script dicevano
+// quasi la stessa cosa con un altro titolo («Due momenti chiave» e «Cosa
+// controlliamo prima di iniziare»: tutti e due i parametri dell'ecografo). Si
+// confrontano le parole che gli altri script del lotto non usano: «schermo»,
+// «tessuti» e «immagini» in un lotto sull'ecografia le dicono tutti.
+const STESSA_COSA = 0.27;
+/** Così comincia il motivo: chi riscrive deve cambiare argomento, non parole. */
+export const RACCONTA_LA_STESSA_COSA = 'racconta la stessa cosa';
+const PAROLE_DI_TUTTI = new Set(['ogni', 'singo', 'nostr', 'essen', 'tutto', 'tutti', 'tutte', 'durante', 'duran', 'davve', 'detta', 'cosa', 'cose', 'centr', 'studi', 'medic', 'speci', 'sempr', 'subit', 'serve', 'fonda', 'impor', 'senza', 'dell', 'della', 'nella', 'sulla', 'dalla']);
+// Quando il tema è un esame, due script possono parlare dello stesso punto con
+// parole tutte diverse («mantenere una postura stabile» e «fermare un attimo il
+// respiro»): per i punti che tornano sempre si contano le parole di quel punto.
+const E_UN_ESAME = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:ecograf|scansion|sonda|immagin[ei]|esame|risonanza|radiograf)/iu;
+const PUNTI_DI_UN_ESAME: { parole: RegExp; volte: number }[] = [
+  { parole: /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:stabil|immobil|trattien|trattener|respir|postur|ferm(?:o|a|i|are|arsi|arti)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))/giu, volte: 3 },
+  { parole: /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])gel(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, volte: 2 },
+  { parole: /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:parametr|calibr|configur|frequenz|impostazion|regolazion)/giu, volte: 3 },
+];
+// «Tre momenti compongono la tua ecografia» e «Ecco due fasi dell'ecografia»
+// nello stesso lotto: lo stesso elenco, e con due numeri diversi.
+const FASI_CONTATE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(due|tre|quattro|cinque|[2-5])\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+)?(?:fasi|momenti|passaggi|tappe|step)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+/** Quante fasi dice che ha l'esame o la visita (0 se non lo dice). */
+function fasiContate(t: unknown): number {
+  const n = FASI_CONTATE.exec(String(t ?? ''))?.[1]?.toLocaleLowerCase('it') || '';
+  return n ? QUANTE[n] || Number(n) || 0 : 0;
+}
+function stessoPuntoDellEsame(a: PezziScript, b: PezziScript): boolean {
+  const [ta, tb] = [a, b].map((p) => [p.titolo, p.gancio, p.tesi].filter(Boolean).join(' '));
+  if (!E_UN_ESAME.test(ta) || !E_UN_ESAME.test(tb)) return false;
+  const quante = (t: string, r: RegExp) => (t.match(r) || []).length;
+  return PUNTI_DI_UN_ESAME.some((x) => quante(ta, x.parole) >= x.volte && quante(tb, x.parole) >= x.volte)
+    || (fasiContate(ta) > 0 && fasiContate(tb) > 0);
+}
+function paroleDelRacconto(p: PezziScript): Set<string> {
+  return new Set(radici([p.titolo, p.gancio, p.tesi].filter(Boolean).join(' ')).filter((w) => w.length > 3 && !PAROLE_DI_TUTTI.has(w)));
+}
+
+/** Gli `altri` script del lotto che raccontano la stessa cosa di `nuovo`, anche con un titolo diverso. Serve il testo vero: un angolo, che è una frase, non si confronta. */
+export function raccontaLaStessaCosa(nuovo: PezziScript, altri: PezziScript[]): PezziScript[] {
+  const mie = paroleDelRacconto(nuovo);
+  const lista = (Array.isArray(altri) ? altri : []).filter(Boolean).map((a) => ({ a, parole: paroleDelRacconto(a) })).filter((x) => x.parole.size >= 14);
+  if (mie.size < 14 || lista.length === 0) return [];
+  const quanti = (w: string) => (mie.has(w) ? 1 : 0) + lista.filter((x) => x.parole.has(w)).length;
+  const diTutti = (w: string) => lista.length >= 2 && quanti(w) >= Math.max(3, Math.ceil((lista.length + 1) * 0.6));
+  const proprie = (s: Set<string>) => [...s].filter((w) => !diTutti(w));
+  const m = proprie(mie);
+  return lista.filter(({ a, parole }) => {
+    const loro = proprie(parole);
+    const comuni = m.filter((w) => parole.has(w)).length;
+    return stessoPuntoDellEsame(nuovo, a) || comuni >= 5 && comuni / Math.max(1, Math.min(m.length, loro.length)) >= (lista.length >= 2 ? STESSA_COSA : 0.5);
+  }).map((x) => x.a);
+}
+
 /** Perché `nuovo` è un doppione di uno degli `altri` (vuoto se non lo è). */
 export function doppioneDi(nuovo: PezziScript, altri: PezziScript[]): string[] {
   const perche: string[] = [];
   const mieDaPortare = coseDaPortare(nuovo.azione);
+  for (const a of raccontaLaStessaCosa(nuovo, altri)) perche.push(`${RACCONTA_LA_STESSA_COSA} di «${a.titolo || a.gancio}»`);
   for (const a of Array.isArray(altri) ? altri : []) {
     if (!a) continue;
     if (nuovo.titolo && a.titolo && titoliQuasiUguali(nuovo.titolo, a.titolo)) {
@@ -603,6 +660,30 @@ export function doppioneDi(nuovo: PezziScript, altri: PezziScript[]): string[] {
     }
   }
   return [...new Set(perche)];
+}
+
+// Prova dal vivo del 16/12/2026, PR #60: cinque visite cardiologiche chieste
+// una dopo l'altra, e in quattro la stessa spiegazione, parola per parola. Gli
+// altri contenuti arrivavano al modello, ma nessuno guardava le frasi.
+// Fuori le frasi che devono esserci in ogni script: «chiedi quando prenoti» e
+// «solo il dermatologo può dirti cos'è».
+const FRASE_DI_SERVIZIO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:(?:chied|prenot|contatt|segreteri)[a-zA-ZÀ-ÖØ-öø-ɏ]*|(?:solo|soltanto)\s+(?:il|lo|la|un|uno|una|l['’]|un['’])\s*[^.!?]{3,60}?(?:può|possono|sa)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))/iu;
+
+/** Le frasi di RISPOSTA e SPIEGAZIONE che un reel recente ha già detto quasi uguali, col titolo di quel reel. */
+export function frasiGiaDette(sezioni: SezioneTesto[], ultimi: ContenutoPrecedente[]): { frase: string; titolo: string }[] {
+  const lista = Array.isArray(sezioni) ? sezioni : [];
+  const reel = (Array.isArray(ultimi) ? ultimi : []).filter((u) => u?.formato === 'reel' && u.tesi);
+  if (!reel.length) return [];
+  const spezza = (t: unknown) => (String(t ?? '').match(/[^.!?\n]+[.!?]*/gu) || []).map((f) => f.trim());
+  const dette = reel.flatMap((u) => spezza(u.tesi).map((f) => ({ titolo: String(u.titolo || 'un reel recente'), parole: new Set(radici(f)) }))).filter((x) => x.parole.size >= 5);
+  const out: { frase: string; titolo: string }[] = [];
+  for (const frase of [sezioneDi(lista, 'RISPOSTA'), sezioneDi(lista, 'SPIEGAZIONE')].flatMap(spezza)) {
+    const mie = new Set(radici(frase));
+    if (mie.size < 5 || FRASE_DI_SERVIZIO.test(frase)) continue;
+    const uguale = dette.find((d) => [...mie].filter((w) => d.parole.has(w)).length / Math.max(mie.size, d.parole.size) >= 0.75);
+    if (uguale) out.push({ frase, titolo: uguale.titolo });
+  }
+  return out;
 }
 
 /**
@@ -704,13 +785,13 @@ const COSE_CONTATE: [string, 'i' | 'gli' | 'le'][] = [
   ['verità', 'le'], ['segreti', 'i'], ['falsi\\s+miti', 'i'], ['miti', 'i'], ['curiosità', 'le'], ['controlli', 'i'], ['attenzioni', 'le'],
 ];
 const NOMI_CONTATI = COSE_CONTATE.map(([n]) => n).join('|');
-const NUMERO_DI_COSE = new RegExp(String.raw`(^|[^\p{L}\p{N}])(due|tre|quattro|cinque|[2-5])\s+(?:\p{L}+\s+)?(${NOMI_CONTATI})(?![\p{L}])`, 'iu');
+const NUMERO_DI_COSE = new RegExp(String.raw`(^|[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}])(due|tre|quattro|cinque|[2-5])\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+)?(${NOMI_CONTATI})(?![a-zA-ZÀ-ÖØ-öø-ɏ])`, 'iu');
 const QUANTE: Record<string, number> = { due: 2, tre: 3, quattro: 4, cinque: 5 };
-const SECONDA_COSA = /(^|[^\p{L}])(?:second[oaie]|terz[oaie]|quart[oaie]|l['’]altr[oaie]|gli\s+altri|le\s+altre|poi\s+c['’]è|e\s+poi|in\s+più|inoltre|infine|per\s+ultim[oa]|anche\s+(?:la|il|lo|l['’])|numero\s+(?:due|2)|ultim[oaie]|seguit[oaie]\s+da\p{L}*|(?:continua|prosegue|si\s+conclude|si\s+chiude|termina|finisce)\s+con)(?![\p{L}])/iu;
+const SECONDA_COSA = /(^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:second[oaie]|terz[oaie]|quart[oaie]|l['’]altr[oaie]|gli\s+altri|le\s+altre|poi\s+c['’]è|e\s+poi|in\s+più|inoltre|infine|per\s+ultim[oa]|anche\s+(?:la|il|lo|l['’])|numero\s+(?:due|2)|ultim[oaie]|seguit[oaie]\s+da[a-zA-ZÀ-ÖØ-öø-ɏ]*|(?:continua|prosegue|si\s+conclude|si\s+chiude|termina|finisce)\s+con)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 // «L'esame unisce l'accoglienza iniziale, l'applicazione del gel e la lettura
 // delle immagini»: le tre cose sono dette, anche senza numerarle.
 const ARTICOLO = String.raw`(?:(?:il|lo|la|i|gli|le|un|uno|una|del|dello|della|dei|degli|delle)\s+|(?:l|un|dell)['’]\s*)`;
-const IN_FILA = new RegExp(String.raw`(?:^|[^\p{L}])${ARTICOLO}\p{L}[^.!?,;:]*,\s+(?:poi\s+)?${ARTICOLO}\p{L}[^.!?]*?(?:,|\s+e)\s+(?:infine\s+)?${ARTICOLO}\p{L}`, 'iu');
+const IN_FILA = new RegExp(String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])${ARTICOLO}[a-zA-ZÀ-ÖØ-öø-ɏ][^.!?,;:]*,\s+(?:poi\s+)?${ARTICOLO}[a-zA-ZÀ-ÖØ-öø-ɏ][^.!?]*?(?:,|\s+e)\s+(?:infine\s+)?${ARTICOLO}[a-zA-ZÀ-ÖØ-öø-ɏ]`, 'iu');
 
 /** Quante cose promette una frase («tre passaggi» → 3), altrimenti 0. */
 export function quanteCose(frase: unknown): number {
@@ -726,7 +807,7 @@ export function numeroNonMantenuto(sezioni: SezioneTesto[], titolo?: unknown): s
   const m = NUMERO_DI_COSE.exec(sezioneDi(sezioni, 'GANCIO')) || NUMERO_DI_COSE.exec(String(titolo ?? ''));
   if (!m) return '';
   const resto = (Array.isArray(sezioni) ? sezioni : []).filter((x) => !eSezione(x.nome, 'GANCIO') && !eSezione(x.nome, 'CTA')).map((x) => String(x.testo ?? '')).join(' ');
-  return SECONDA_COSA.test(resto) || IN_FILA.test(resto) ? '' : m[0].replace(/^[^\p{L}\p{N}]+/u, '').trim();
+  return SECONDA_COSA.test(resto) || IN_FILA.test(resto) ? '' : m[0].replace(/^[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u, '').trim();
 }
 
 /**
@@ -741,8 +822,8 @@ export function senzaNumeroDiCose(testo: unknown): string {
     const davanti = t.slice(0, inizio);
     const resto = intero.slice(prima.length + numero.length).trimStart();
     const art = COSE_CONTATE.find(([n]) => new RegExp(`^(?:${n})$`, 'iu').test(nome))?.[1] || 'i';
-    if (/(?:^|[^\p{L}])(?:i|gli|le|dei|degli|delle|nei|negli|nelle|ai|agli|alle|sui|sugli|sulle|dai|dagli|dalle|quest[ei]|quell[ei]|quei|in|di|a|con|per|su|da|tuoi|tue|nostri|nostre)\s*$/iu.test(davanti)) return `${prima}${resto}`;
-    if (!/[\p{L}\p{N}]/u.test(davanti) || /[.!?:«"“]\s*$/u.test(davanti)) return `${prima}${art.charAt(0).toLocaleUpperCase('it')}${art.slice(1)} ${resto}`;
+    if (/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:i|gli|le|dei|degli|delle|nei|negli|nelle|ai|agli|alle|sui|sugli|sulle|dai|dagli|dalle|quest[ei]|quell[ei]|quei|in|di|a|con|per|su|da|tuoi|tue|nostri|nostre)\s*$/iu.test(davanti)) return `${prima}${resto}`;
+    if (!/[a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]/u.test(davanti) || /[.!?:«"“]\s*$/u.test(davanti)) return `${prima}${art.charAt(0).toLocaleUpperCase('it')}${art.slice(1)} ${resto}`;
     return `${prima}${art === 'i' ? 'dei' : art === 'gli' ? 'degli' : 'delle'} ${resto}`;
   });
 }
@@ -806,15 +887,38 @@ export function schermiCoerenti<T extends { testo: string; testo_a_schermo?: str
   return sezioni.map((x) => {
     const detto = String(x.testo || '');
     const schermo = String(x.testo_a_schermo ?? '');
-    if (!/(?:^|[^\p{L}])non\s+(?:\p{L}+\s+){1,2}(?:affatto|per\s+niente)(?![\p{L}])/iu.test(detto) || /(?:^|[^\p{L}])(?:solo|soltanto|solamente)(?![\p{L}])/iu.test(detto)) return x;
-    const nuovo = schermo.replace(/((?:^|[^\p{L}])non\s+\p{L}+)\s+(?:solo|soltanto|solamente)(?![\p{L}])/iu, '$1');
+    if (!/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])non\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+){1,2}(?:affatto|per\s+niente)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu.test(detto) || /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:solo|soltanto|solamente)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu.test(detto)) return x;
+    const nuovo = schermo.replace(/((?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])non\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+)\s+(?:solo|soltanto|solamente)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu, '$1');
     return nuovo === schermo ? x : { ...x, testo_a_schermo: nuovo };
   });
 }
 
+// Prova dal vivo del 16/12/2026, PR #60: «Il gel trasparente non serve a far
+// scorrere lo strumento» nel titolo, «non serve solo a fare scorrere lo
+// strumento» detto: il titolo diceva il contrario.
+const NON_SOLO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])non\s+([a-zA-ZÀ-ÖØ-öø-ɏ]+)\s+(?:solo|soltanto|solamente)\s+([^.!?,;:\n]{3,80})/giu;
+function conSolo(testo: string, negazioni: { verbo: string; parole: Set<string> }[]): string {
+  return testo.replace(/((?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])non\s+)([a-zA-ZÀ-ÖØ-öø-ɏ]+)(\s+)(?!(?:solo|soltanto|solamente|affatto|per\s+niente)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))([^.!?,;:\n]{3,80})/giu, (m, non: string, verbo: string, spazio: string, resto: string) =>
+    (negazioni.some((n) => n.verbo === piano(verbo) && radici(resto).some((w) => n.parole.has(w))) ? `${non}${verbo}${spazio}solo ${resto}` : m));
+}
+
+/** Il «non … solo …» detto a voce vale anche nel titolo e nel testo a schermo. */
+export function soloAncheNelTitolo<T extends { testo: string; testo_a_schermo?: string }>(sezioni: T[], titolo: string): { sezioni: T[]; titolo: string } {
+  const negazioni = [...sezioni.map((x) => String(x.testo || '')).join('\n').matchAll(NON_SOLO)].map((m) => ({ verbo: piano(m[1]), parole: new Set(radici(m[2])) }));
+  if (!negazioni.length) return { sezioni, titolo };
+  return {
+    titolo: conSolo(titolo, negazioni),
+    sezioni: sezioni.map((x) => {
+      if (!x.testo_a_schermo) return x;
+      const nuovo = conSolo(x.testo_a_schermo, negazioni);
+      return nuovo === x.testo_a_schermo ? x : { ...x, testo_a_schermo: nuovo };
+    }),
+  };
+}
+
 // Prova dal vivo del 16/12/2026: «verifica le indicazioni sul digiuno da
 // seguire nei giorni precedenti». Per un esame si sta a digiuno ore, non giorni.
-const DIGIUNO_DI_GIORNI = /((?:^|[^\p{L}])digiun\p{L}*(?:\s+\p{L}+){0,4}?)\s+(?:nei|per\s+i|durante\s+i)\s+(?:\p{L}+\s+)?giorni\s+(?:precedenti|prima|che\s+precedono)(?:\s+(?:a|al|alla|all['’]|d(?:i|el|ella|ell['’])|il|la|l['’])\s*(?:esame|visita|controllo|ecografia))?(?![\p{L}])/giu;
+const DIGIUNO_DI_GIORNI = /((?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])digiun[a-zA-ZÀ-ÖØ-öø-ɏ]*(?:\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+){0,4}?)\s+(?:nei|per\s+i|durante\s+i)\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+)?giorni\s+(?:precedenti|prima|che\s+precedono)(?:\s+(?:a|al|alla|all['’]|d(?:i|el|ella|ell['’])|il|la|l['’])\s*(?:esame|visita|controllo|ecografia))?(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu;
 
 /** Il digiuno «nei giorni precedenti» diventa «prima dell'esame» (o della visita). */
 export function senzaDigiunoDiGiorni(testo: unknown, tema: unknown = ''): string {
@@ -827,8 +931,8 @@ export function senzaDigiunoDiGiorni(testo: unknown, tema: unknown = ''): string
 
 // «Il cardiologo esamina la tua storia clinica e guarda con attenzione ogni
 // esame precedente»: racconta cosa fa il medico, chi ascolta non sa cosa fare.
-const CHIEDE_A_CHI_ASCOLTA = /(?:^|[^\p{L}])(?:puoi|potrai|devi|dovrai|ti\s+(?:consigli|invit|ricord|sugger|raccomand|chied|bast|convien|serv)\p{L}*|ricord(?:a|ati|are)|è\s+(?:bene|meglio|utile|importante)|non\s+(?:dimenticare|serve|aver\p{L}*|sottovalutare)|cerca\s+di|prova\s+a)(?![\p{L}])/iu;
-const SUBITO_UN_INVITO = /^(?:(?:e|ed|poi|quindi|così|allora|intanto|sempre|non|prima|subito|oggi|stasera|domani|domattina)\s+)*(?:prova|fai|resta|rimani|conta|nota|annota|osserva|guarda|ascolta|senti|metti|porta|portati|tieni|mantieni|gira|ruota|piega|inclina|abbassa|solleva|alza|appoggia|spingi|premi|allunga|stendi|stringi|apri|chiudi|respira|inspira|espira|cammina|cambia|scegli|bevi|mangia|sposta|segna|controlla|misura|ripeti|alterna|rilassa|muovi|accompagna|tocca|massaggia|usa|evita|comincia|inizia|lascia|scendi|sali|scrivi|scrivici|scrivimi|chiedi|chiedici|chiedimi|domanda|indossa|metti|togli|arriva|presentati|verifica|segnala|indica|comunica|racconta|raccontaci|raccontami|spiega|spiegaci|raccogli|prepara|segui|leggi|chiama|chiamaci|chiamami|contatta|contattaci|contattami|telefona|prenota|avvisa|avvisaci|informa|informati|informaci|di['’]|dicci|dimmi|elenca|fotografa|salva|conserva|consegna|mostra|mostraci|mostrami|confronta|organizza|programma|pianifica|dedica|prenditi|concediti|mettiti|sdraiati|siediti|alzati|fermati|muoviti|rilassati|girati|piegati|appoggiati|allungati|assicurati|parla|parlane|parlaci|parlami|rispondi|vieni|torna|cerca|crea|fissa|stabilisci|compila|stampa|aggiungi|riduci|aumenta|sostituisci|riempi|pesa|dormi|spegni|accendi)(?![\p{L}])/iu;
+const CHIEDE_A_CHI_ASCOLTA = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:puoi|potrai|devi|dovrai|ti\s+(?:consigli|invit|ricord|sugger|raccomand|chied|bast|convien|serv)[a-zA-ZÀ-ÖØ-öø-ɏ]*|ricord(?:a|ati|are)(?!\s+(?:sempre\s+)?che(?![a-zA-ZÀ-ÖØ-öø-ɏ]))|è\s+(?:bene|meglio|utile|importante)|non\s+(?:dimenticare|serve|aver[a-zA-ZÀ-ÖØ-öø-ɏ]*|sottovalutare)|cerca\s+di|prova\s+a)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+const SUBITO_UN_INVITO = /^(?:(?:e|ed|poi|quindi|così|allora|intanto|sempre|non|prima|subito|oggi|stasera|domani|domattina)\s+)*(?:prova|fai|resta|rimani|conta|nota|annota|osserva|guarda|ascolta|senti|metti|porta|portati|tieni|mantieni|gira|ruota|piega|inclina|abbassa|solleva|alza|appoggia|spingi|premi|allunga|stendi|stringi|apri|chiudi|respira|inspira|espira|cammina|cambia|scegli|bevi|mangia|sposta|segna|controlla|misura|ripeti|alterna|rilassa|muovi|accompagna|tocca|massaggia|usa|evita|comincia|inizia|lascia|scendi|sali|scrivi|scrivici|scrivimi|chiedi|chiedici|chiedimi|domanda|indossa|metti|togli|arriva|presentati|verifica|segnala|indica|comunica|racconta|raccontaci|raccontami|spiega|spiegaci|raccogli|prepara|segui|leggi|chiama|chiamaci|chiamami|contatta|contattaci|contattami|telefona|prenota|avvisa|avvisaci|informa|informati|informaci|di['’]|dicci|dimmi|elenca|fotografa|salva|conserva|consegna|mostra|mostraci|mostrami|confronta|organizza|programma|pianifica|dedica|prenditi|concediti|mettiti|sdraiati|siediti|alzati|fermati|muoviti|rilassati|girati|piegati|appoggiati|allungati|assicurati|parla|parlane|parlaci|parlami|rispondi|vieni|torna|cerca|crea|fissa|stabilisci|compila|stampa|aggiungi|riduci|aumenta|sostituisci|riempi|pesa|dormi|spegni|accendi)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 /** L'AZIONE dice a chi ascolta una cosa da fare? Vero anche se la sezione è vuota (lo dice già un altro controllo). */
 export function azioneDiceCosaFare(azione: unknown): boolean {
@@ -839,7 +943,7 @@ export function azioneDiceCosaFare(azione: unknown): boolean {
     const pezzi = f.trim().split(/[,;:]\s+/u);
     if (pezzi.some((x) => SUBITO_UN_INVITO.test(x.trim()))) return true;
     // «Quando arrivi in studio chiedi…», senza virgola.
-    if (/^(?:quando|prima\s+d\p{L}*|dopo|se|durante|appena|al|alla|per)(?![\p{L}])/iu.test(f.trim()) && f.trim().split(/\s+/u).some((_, k, a) => k >= 2 && SUBITO_UN_INVITO.test(a.slice(k).join(' ')) && !/^(?:e|ed|non|prima|sempre|così)$/iu.test(a[k]))) return true;
+    if (/^(?:quando|prima\s+d[a-zA-ZÀ-ÖØ-öø-ɏ]*|dopo|se|durante|appena|al|alla|per)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu.test(f.trim()) && f.trim().split(/\s+/u).some((_, k, a) => k >= 2 && SUBITO_UN_INVITO.test(a.slice(k).join(' ')) && !/^(?:e|ed|non|prima|sempre|così)$/iu.test(a[k]))) return true;
   }
   return false;
 }
@@ -885,7 +989,7 @@ function haCautela(testo: string): boolean {
 // soli: più larghi di quelli del semaforo, perché nell'AZIONE ogni invito è un
 // gesto per il paziente («resta seduto sul bordo del letto e conta fino a
 // dieci»). Le parole della CTA (scrivi, commenta, prenota) non contano.
-const IMPERATIVI_AZIONE = /(?:^|[^\p{L}])(?:prova|fai|resta|rimani|conta|nota|osserva|guarda|ascolta|senti|metti|porta|tieni|mantieni|gira|ruota|piega|inclina|abbassa|solleva|alza|appoggia|spingi|premi|allunga|stendi|stringi|apri|chiudi|respira|inspira|espira|cammina|cambia|scegli|bevi|sposta|segna|controlla|misura|ripeti|alterna|rilassa|muovi|accompagna|tocca|massaggia|usa|evita|comincia|inizia|lascia|scendi|sali|sdraiati|siediti|alzati|fermati|muoviti|rilassati|prenditi|mettiti|girati|piegati|appoggiati|allungati)(?![\p{L}])/iu;
+const IMPERATIVI_AZIONE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:prova|fai|resta|rimani|conta|nota|osserva|guarda|ascolta|senti|metti|porta|tieni|mantieni|gira|ruota|piega|inclina|abbassa|solleva|alza|appoggia|spingi|premi|allunga|stendi|stringi|apri|chiudi|respira|inspira|espira|cammina|cambia|scegli|bevi|sposta|segna|controlla|misura|ripeti|alterna|rilassa|muovi|accompagna|tocca|massaggia|usa|evita|comincia|inizia|lascia|scendi|sali|sdraiati|siediti|alzati|fermati|muoviti|rilassati|prenditi|mettiti|girati|piegati|appoggiati|allungati)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 // Rev8 (note revisione v6): la frase di cautela usciva dopo «annota ogni
 // pasto», «osserva allo specchio dove la pelle è più sottile», le istruzioni
@@ -894,10 +998,10 @@ const IMPERATIVI_AZIONE = /(?:^|[^\p{L}])(?:prova|fai|resta|rimani|conta|nota|os
 // che possono voler dire altro («metti», «porta», «alza», «resta») valgono con
 // una parte del corpo o una posizione; ogni altro invito vale solo se la
 // sezione parla di un sintomo.
-const MOVIMENTO_SEMPRE = /(?:^|[^\p{L}])(?:ruota|piega|inclina|solleva|allunga|stendi|respira|inspira|espira|cammina|ripeti|alterna|massaggia|muovi|sdraiati|siediti|alzati|muoviti|girati|piegati|appoggiati|allungati|stirati)(?![\p{L}])/iu;
-const MOVIMENTO_COL_CORPO = /(?:^|[^\p{L}])(?:gira|metti|porta|tieni|mantieni|resta|rimani|apri|chiudi|abbassa|alza|appoggia|spingi|premi|stringi|sposta|tocca|accompagna|scendi|sali|rilassa|rilassati|fermati|mettiti|prova|fai)(?![\p{L}])/iu;
-const CORPO_O_POSIZIONE = /(?:^|[^\p{L}])(?:test[ae]|coll[oi]|spall[ae]|schien[ae]|ginocch\p{L}*|bracci[oa]|bracc\p{L}*|gamb[ae]|ment[oa]|pied[ei]|cavigli\p{L}*|anc[ae]|bacin\p{L}*|gomit[oi]|pols[oi]|man[oi]|dit[ao]|lomba\p{L}*|cervical\p{L}*|muscol\p{L}*|articola\p{L}*|pancia|addom\p{L}*|glute\p{L}*|scapol\p{L}*|mascell\p{L}*|corpo|busto|sterno|petto|nuca|seduto|seduta|sdraiat\p{L}*|in\s+piedi|supin\p{L}*|pron[oa]|bordo\s+del\s+letto|sedia|muro|pavimento|a\s+terra|tappetino|posizione|respir\p{L}*)(?![\p{L}])/iu;
-const SINTOMO_NELL_AZIONE = /\bdolor\p{L}*|\bfastidi\p{L}*|\bformicol\p{L}*|\bvertigin\p{L}*|\bcapogir\p{L}*|\brigidit\p{L}*|\bbrucior\p{L}*|\bfitt[ae]\b|\bintorpid\p{L}*|\bgonfi\p{L}*|\birradi\p{L}*|\bsintom\p{L}*/iu;
+const MOVIMENTO_SEMPRE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:ruota|piega|inclina|solleva|allunga|stendi|respira|inspira|espira|cammina|ripeti|alterna|massaggia|muovi|sdraiati|siediti|alzati|muoviti|girati|piegati|appoggiati|allungati|stirati)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+const MOVIMENTO_COL_CORPO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:gira|metti|porta|tieni|mantieni|resta|rimani|apri|chiudi|abbassa|alza|appoggia|spingi|premi|stringi|sposta|tocca|accompagna|scendi|sali|rilassa|rilassati|fermati|mettiti|prova|fai)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+const CORPO_O_POSIZIONE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:test[ae]|coll[oi]|spall[ae]|schien[ae]|ginocch[a-zA-ZÀ-ÖØ-öø-ɏ]*|bracci[oa]|bracc[a-zA-ZÀ-ÖØ-öø-ɏ]*|gamb[ae]|ment[oa]|pied[ei]|cavigli[a-zA-ZÀ-ÖØ-öø-ɏ]*|anc[ae]|bacin[a-zA-ZÀ-ÖØ-öø-ɏ]*|gomit[oi]|pols[oi]|man[oi]|dit[ao]|lomba[a-zA-ZÀ-ÖØ-öø-ɏ]*|cervical[a-zA-ZÀ-ÖØ-öø-ɏ]*|muscol[a-zA-ZÀ-ÖØ-öø-ɏ]*|articola[a-zA-ZÀ-ÖØ-öø-ɏ]*|pancia|addom[a-zA-ZÀ-ÖØ-öø-ɏ]*|glute[a-zA-ZÀ-ÖØ-öø-ɏ]*|scapol[a-zA-ZÀ-ÖØ-öø-ɏ]*|mascell[a-zA-ZÀ-ÖØ-öø-ɏ]*|corpo|busto|sterno|petto|nuca|seduto|seduta|sdraiat[a-zA-ZÀ-ÖØ-öø-ɏ]*|in\s+piedi|supin[a-zA-ZÀ-ÖØ-öø-ɏ]*|pron[oa]|bordo\s+del\s+letto|sedia|muro|pavimento|a\s+terra|tappetino|posizione|respir[a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+const SINTOMO_NELL_AZIONE = /\bdolor[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bfastidi[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bformicol[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bvertigin[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcapogir[a-zA-ZÀ-ÖØ-öø-ɏ]*|\brigidit[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bbrucior[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bfitt[ae]\b|\bintorpid[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bgonfi[a-zA-ZÀ-ÖØ-öø-ɏ]*|\birradi[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bsintom[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu;
 
 /**
  * Vero se la sezione AZIONE propone al paziente un gesto col corpo, un test,
@@ -908,7 +1012,7 @@ export function azionePerIlPaziente(testo: unknown): boolean {
   // («Se il sintomo è nuovo…») contiene «sintomo» e faceva contare come
   // gesto anche «bevi un bicchiere d'acqua prima di ogni pasto». Le frasi
   // fisse non contano.
-  const t = senzaFrasiFisse(String(testo ?? ''));
+  const t = senzaGestiDiChiVisita(senzaFrasiFisse(String(testo ?? '')));
   return haAzionePerIlPaziente(t)
     || MOVIMENTO_SEMPRE.test(t)
     || (MOVIMENTO_COL_CORPO.test(t) && CORPO_O_POSIZIONE.test(t))
@@ -1153,7 +1257,7 @@ export function avvisoAltraProfessione(tema: string, kit: string, servizi?: unkn
 
 // Le parole di un'altra professione sanitaria: nella CTA e negli hashtag di un
 // tema confermato non ci vanno (v5: la dieta chiudeva con «scrivimi DIETA»).
-const CAMPI_ALTRUI = /\bdiet[ae]\b|\bdietetic\p{L}*|\bdimagr\p{L}*|\balimentazion\p{L}*|\bnutrizion\p{L}*|\bcalori\p{L}*|\bintegrator\p{L}*|\bfarmac\p{L}*|\bantidolorific\p{L}*|\bantinfiammator\p{L}*|\bpillol\p{L}*|\bpsicolog\p{L}*|\bpsicoterap\p{L}*|\bdepression\p{L}*|\bansia\b/iu;
+const CAMPI_ALTRUI = /\bdiet[ae]\b|\bdietetic[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bdimagr[a-zA-ZÀ-ÖØ-öø-ɏ]*|\balimentazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bnutrizion[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcalori[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bintegrator[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bfarmac[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bantidolorific[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bantinfiammator[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bpillol[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bpsicolog[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bpsicoterap[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bdepression[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bansia\b/iu;
 
 /** La parola della CTA che invita su un campo di un'altra professione («DIETA»), o ''. */
 export function ctaSulCampoAltrui(cta: unknown): string {
@@ -1163,12 +1267,48 @@ export function ctaSulCampoAltrui(cta: unknown): string {
 
 /** Il tema chiede un fatto dello studio (durata della visita, prezzo, orari, come si prenota)? */
 export function temaChiedeFattiStudio(tema: string): boolean {
-  return /\bquanto\s+(?:dura|durano|costa|costano|tempo)|\bdurata\b|\bprezz\p{L}*|\btariff\p{L}*|\bcost[oi]\b|\borari\p{L}*|\bsiete\s+apert|\bsei\s+apert|\bcome\s+(?:si\s+)?prenot|\bprenotazion\p{L}*|\bquante\s+sedute|\btempi\s+d'attesa|\blista\s+d'attesa|\bindirizzo\b|\bparchegg\p{L}*|\bcosa\s+(?:succede|portare)\s+(?:alla|in|nella)\s+(?:prima\s+)?visita/iu.test(String(tema || ''));
+  return /\bquanto\s+(?:dura|durano|costa|costano|tempo)|\bdurata\b|\bprezz[a-zA-ZÀ-ÖØ-öø-ɏ]*|\btariff[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcost[oi]\b|\borari[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bsiete\s+apert|\bsei\s+apert|\bcome\s+(?:si\s+)?prenot|\bprenotazion[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bquante\s+sedute|\btempi\s+d'attesa|\blista\s+d'attesa|\bindirizzo\b|\bparchegg[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bcosa\s+(?:succede|portare)\s+(?:alla|in|nella)\s+(?:prima\s+)?visita/iu.test(String(tema || ''));
 }
 
 // ── Il parlato dello script (revisione v7) ──
 
 interface SezioneDaSistemare { nome: string; testo: string; testo_a_schermo?: string; inquadratura?: string }
+
+// Prova dal vivo del 16/12/2026, PR #60: «Trovi il numero sullo schermo per
+// qualsiasi domanda» in 2 script su 29 di un centro senza telefono nel Brand
+// Kit: a schermo il numero non c'era.
+const NUMERO_A_SCHERMO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])numero\s+(?:[a-zA-ZÀ-ÖØ-öø-ɏ]+\s+){0,4}(?:sullo|a|nello)\s+schermo(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+const haUnNumero = (t: unknown): boolean => String(t ?? '').replace(/\D/g, '').length >= 6;
+
+/** Se lo script rimanda al numero sullo schermo, il numero c'è (dal Kit), altrimenti la frase rimanda a chi risponde quando si prenota. */
+export function numeroSulloSchermo<T extends SezioneDaSistemare>(sezioni: T[], kit: string): { sezioni: T[]; numero: string } {
+  const dove = sezioni.findIndex((x) => NUMERO_A_SCHERMO.test(x.testo));
+  if (dove < 0 || sezioni.some((x) => haUnNumero(x.testo_a_schermo))) return { sezioni, numero: '' };
+  const numero = telefonoDalKit(kit);
+  if (numero) {
+    return {
+      numero,
+      sezioni: sezioni.map((x, i) => (i === dove ? { ...x, testo_a_schermo: [String(x.testo_a_schermo ?? '').trim(), `Tel. ${numero}`].filter(Boolean).join(' · ') } : x)),
+    };
+  }
+  return {
+    numero: '',
+    sezioni: sezioni.map((x) => {
+      if (!NUMERO_A_SCHERMO.test(x.testo)) return x;
+      const frasi = x.testo.match(/[^.!?\n]+[.!?]*/gu) || [];
+      const tenute = frasi.filter((f) => !NUMERO_A_SCHERMO.test(f)).map((f) => f.trim());
+      const giaLoDice = tenute.some((f) => /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:chied|domand|segreteri|contatt)[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu.test(f));
+      let messa = giaLoDice && contaParole(tenute.join(' ')) >= 8;
+      const testo = frasi.map((f) => {
+        if (!NUMERO_A_SCHERMO.test(f)) return f.trim();
+        if (messa) return '';
+        messa = true;
+        return 'Per qualsiasi domanda, chiedi quando prenoti.';
+      }).filter(Boolean).join(' ');
+      return { ...x, testo };
+    }),
+  };
+}
 
 /**
  * Revisione v7 (08/12/2026): chi ascolta sempre al «tu» (alTu), forme
@@ -1206,7 +1346,10 @@ export function parlatoDelloScript<T extends SezioneDaSistemare>(
   });
   // Revisione 16 (note v9): nella didascalia il civico torna in cifre («Via Roma venti» → «Via Roma 20»).
   const caption = civiciInCifre(telefoniInCifre(sistema(String(script.caption ?? '')), { kit: opz.kit }), opz.kit);
-  return { sezioni, caption, titolo: sistema(String(script.titolo ?? '')), numero };
+  const conNumero = numeroSulloSchermo(sezioni, opz.kit || '');
+  // Nella didascalia uno schermo non c'è: la frase rimanda a quando si prenota.
+  const senzaSchermo = NUMERO_A_SCHERMO.test(caption) ? caption.split('\n').map((r) => (NUMERO_A_SCHERMO.test(r) ? numeroSulloSchermo([{ nome: '', testo: r }], '').sezioni[0].testo : r)).join('\n') : caption;
+  return { sezioni: conNumero.sezioni, caption: senzaSchermo, titolo: sistema(String(script.titolo ?? '')), numero: numero || conNumero.numero };
 }
 
 // ── Hashtag di nicchia ──
@@ -1226,7 +1369,7 @@ const ZONE_E_SINTOMI = new Set([
 function grammi(testi: unknown[]): string[] {
   const out: string[] = [];
   for (const t of testi) {
-    const parole = piano(String(t ?? '')).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const parole = piano(String(t ?? '')).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u).filter(Boolean);
     for (let i = 0; i < parole.length; i++) {
       let s = '';
       for (let n = 0; n < 4 && i + n < parole.length; n++) {
@@ -1249,11 +1392,11 @@ export function elencoNicchia(kit: unknown[], tema: string): string[] {
   const metti = (h: string) => { if (h.length >= 3 && h.length <= 30 && !out.includes(h) && !hashtagGenerico(h)) out.push(h); };
   for (const g of grammi([tema])) if (ZONE_E_SINTOMI.has(g)) metti(g);
   for (const v of kit) {
-    const c = piano(String(v ?? '')).replace(/[^\p{L}\p{N}]/gu, '');
+    const c = piano(String(v ?? '')).replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]/gu, '');
     if (c.length <= 25) metti(c);
   }
   for (const v of kit) {
-    for (const w of piano(String(v ?? '')).split(/[^\p{L}\p{N}]+/u)) if (w.length >= 5 && !PAROLE_VUOTE.has(w)) metti(w);
+    for (const w of piano(String(v ?? '')).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u)) if (w.length >= 5 && !PAROLE_VUOTE.has(w)) metti(w);
   }
   return out;
 }
@@ -1298,14 +1441,14 @@ export function kitHashtagDelCentro(voci: unknown[], tema: string, servizi: unkn
   const t = senzaModiDiDire(String(tema || ''));
   const primo = specialistaPerTema(tema, servizi, true);
   const delTema = specialistiDelKit(servizi, true).filter((s) => s.id === primo?.id || s.temi.test(t));
-  const figure = delTema.map((s) => new RegExp(`(?:^|[^\\p{L}])(?:${s.figura})(?![\\p{L}])`, 'iu'));
-  const paroleTema = new Set(piano(String(tema || '')).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 5 && !PAROLE_VUOTE.has(w)));
+  const figure = delTema.map((s) => new RegExp(`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:${s.figura})(?![a-zA-ZÀ-ÖØ-öø-ɏ])`, 'iu'));
+  const paroleTema = new Set(piano(String(tema || '')).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u).filter((w) => w.length >= 5 && !PAROLE_VUOTE.has(w)));
   const out = ['Poliambulatorio', 'Centromedico'];
   for (const v of Array.isArray(voci) ? voci : []) {
     const s = String(v ?? '').trim();
     if (!s || out.includes(s)) continue;
     const delloSpecialista = delTema.some((sp) => sp.servizio.test(s)) || figure.some((f) => f.test(s));
-    const nelTema = piano(s).split(/[^\p{L}\p{N}]+/u).some((w) => paroleTema.has(w));
+    const nelTema = piano(s).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u).some((w) => paroleTema.has(w));
     if (delloSpecialista || nelTema) out.push(s);
   }
   return out;
@@ -1348,8 +1491,8 @@ export function hashtagDiNicchia(
   // Sulla medicina estetica valgono solo le voci del Kit di quel campo («medicinaestetica»).
   const delCampoEstetico = (h: string) => /estetic/u.test(h);
   const etichetta = (h: string) => grammiKit.has(h) && !grammiTema.has(h) && !ZONE_E_SINTOMI.has(h) && !(opz.fuoriRegole && delCampoEstetico(h));
-  const citta = piano(String(opz.citta || '')).replace(/[^\p{L}\p{N}]/gu, '');
-  const professione = piano(String((opz.professione !== undefined ? opz.professione : Array.isArray(opz.kit) ? opz.kit[0] : '') ?? '')).replace(/[^\p{L}\p{N}]/gu, '');
+  const citta = piano(String(opz.citta || '')).replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]/gu, '');
+  const professione = piano(String((opz.professione !== undefined ? opz.professione : Array.isArray(opz.kit) ? opz.kit[0] : '') ?? '')).replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]/gu, '');
   const diCitta = citta.length >= 3 ? [citta, ...(professione && !opz.fuoriRegole ? [`${professione}${citta}`] : [])] : [];
   const ammessi = new Set<string>([...ammessiTema, ...diCitta, ...(opz.fuoriRegole ? [...grammiKit].filter(delCampoEstetico) : grammiKit)]);
   const vale = (h: string) => !hashtagGenerico(h) && !(opz.campoAltrui && CAMPI_ALTRUI.test(h));
@@ -1357,7 +1500,7 @@ export function hashtagDiNicchia(
   const scelti: string[] = [];
   const tolti: string[] = [];
   const prova = (v: unknown) => {
-    const h = piano(String(v ?? '').replace(/^#+/, '')).replace(/[^\p{L}\p{N}_]/gu, '');
+    const h = piano(String(v ?? '').replace(/^#+/, '')).replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}_]/gu, '');
     if (!h || scelti.includes(h)) return;
     if (h.length < 3 || h.length > 30 || !ammessi.has(h) || !vale(h)) { tolti.push(h); return; }
     if (etichetta(h) && scelti.filter(etichetta).length >= maxEtichette) { tolti.push(h); return; }
@@ -1374,7 +1517,7 @@ export function hashtagDiNicchia(
     // Revisione v7: del tema prima le parole sole, poi le coppie di parole
     // piene («filibiostimolanti»), mai pezzi che finiscono con «e» o «per».
     const delTema = elencoNicchia([], tema).filter((h) => ammessiTema.has(h) || ZONE_E_SINTOMI.has(h));
-    const paroleTema = piano(tema).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const paroleTema = piano(tema).split(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/u).filter(Boolean);
     const sole = paroleTema.filter((w) => ammessiTema.has(w));
     const coppie = paroleTema.slice(1)
       .map((w, i) => [paroleTema[i], w])
@@ -1494,18 +1637,18 @@ interface ScriptPerArchivio {
 // aspettarti» o «Cosa portare», senza esercizio.
 
 const VISITA_O_ESAME = new RegExp([
-  String.raw`(?:^|[^\p{L}])(?:prima\s+)?visit[ae](?![\p{L}])`, String.raw`(?:^|[^\p{L}])esam[ei](?![\p{L}])`, String.raw`(?:^|[^\p{L}])check[\s-]?up(?![\p{L}])`,
-  String.raw`(?:^|[^\p{L}])(?:ecografi|ecocardio|ecodoppler|ecocolordoppler|elettrocardiogramm|radiografi|mammografi|spirometri|gastroscopi|colonscopi|endoscopi|densitometri|elettromiografi)\p{L}*`,
-  String.raw`(?:^|[^\p{L}])(?:ecg|holter|risonanza|tac|moc|pap[\s-]?test|doppler|prelievo|prelievi|screening|biopsi[ae])(?![\p{L}])`,
-  String.raw`(?:^|[^\p{L}])analisi\s+del\s+sangue`, String.raw`(?:^|[^\p{L}])test\s+da\s+sforzo`, String.raw`(?:^|[^\p{L}])mappatura\s+dei\s+nei`, String.raw`(?:^|[^\p{L}])controllo\s+dei\s+nei`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:prima\s+)?visit[ae](?![a-zA-ZÀ-ÖØ-öø-ɏ])`, String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])esam[ei](?![a-zA-ZÀ-ÖØ-öø-ɏ])`, String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])check[\s-]?up(?![a-zA-ZÀ-ÖØ-öø-ɏ])`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:ecografi|ecocardio|ecodoppler|ecocolordoppler|elettrocardiogramm|radiografi|mammografi|spirometri|gastroscopi|colonscopi|endoscopi|densitometri|elettromiografi)[a-zA-ZÀ-ÖØ-öø-ɏ]*`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:ecg|holter|risonanza|tac|moc|pap[\s-]?test|doppler|prelievo|prelievi|screening|biopsi[ae])(?![a-zA-ZÀ-ÖØ-öø-ɏ])`,
+  String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])analisi\s+del\s+sangue`, String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])test\s+da\s+sforzo`, String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])mappatura\s+dei\s+nei`, String.raw`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])controllo\s+dei\s+nei`,
 ].join('|'), 'iu');
-const COSA_PORTARE = /(?:^|[^\p{L}])(?:cosa\s+portare|port(?:o|are|i)|prepar\p{L}*|document\p{L}*|prima\s+di\s+(?:venire|fare|arrivare))(?![\p{L}])/iu;
+const COSA_PORTARE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:cosa\s+portare|port(?:o|are|i)|prepar[a-zA-ZÀ-ÖØ-öø-ɏ]*|document[a-zA-ZÀ-ÖØ-öø-ɏ]*|prima\s+di\s+(?:venire|fare|arrivare))(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 /** Il tema è una visita o un esame: la casella AZIONE non propone un gesto. */
 export function temaDiVisitaOEsame(tema: unknown): boolean {
   const t = String(tema ?? '');
   // «Esami di maturità e mal di testa» non è un esame medico.
-  if (/(?:^|[^\p{L}])esam[ei]\s+(?:di\s+(?:maturit|stato|guida|scuola|terza)|universitar|scolastic)/iu.test(t)) return false;
+  if (/(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])esam[ei]\s+(?:di\s+(?:maturit|stato|guida|scuola|terza)|universitar|scolastic)/iu.test(t)) return false;
   return VISITA_O_ESAME.test(t);
 }
 
@@ -1545,7 +1688,8 @@ export function ultimiDaArchivio(righe: { title?: unknown; content_text?: unknow
       return b ? (b.trim().split('\n')[1] || '').trim() : '';
     };
     const quando = typeof r?.created_at === 'string' ? r.created_at.slice(0, 10) : '';
-    const tesi = [parlato('RISPOSTA'), parlato('SPIEGAZIONE')].filter(Boolean).join(' ').slice(0, 300);
+    // 420 lettere: a 300 l'ultima frase della spiegazione restava a metà e non si riconosceva.
+    const tesi = [parlato('RISPOSTA'), parlato('SPIEGAZIONE')].filter(Boolean).join(' ').slice(0, 420);
     return {
       titolo: typeof r?.title === 'string' ? r.title : '',
       gancio: parlato('GANCIO'),

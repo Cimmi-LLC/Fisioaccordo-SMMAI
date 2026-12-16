@@ -4,7 +4,7 @@
 // e parcheggio perché non sono nei Fatti dello studio: aggiungili»), cautele,
 // già detto negli ultimi script in Archivio.
 
-import { contraddizioniCon, pezziDelloScript, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
+import { contraddizioniCon, frasiGiaDette, pezziDelloScript, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
 import type { ContenutoPrecedente, RigaSemaforo } from '@/lib/brand/semaforo';
 import { chiDelBrand, semaforoDelBrand } from '@/lib/semaforoBrand';
@@ -60,8 +60,10 @@ export function righeDelloScript(
   });
   const parlato = (s.sezioni || []).map((x) => String(x.testo || '')).join(' ');
   const inContrasto = contraddizioniCon(parlato, opz.lotto || []);
+  // Prova dal vivo del 16/12/2026, PR #60: la stessa spiegazione in 4 visite su 5.
+  const ripetute = frasiGiaDette(s.sezioni || [], opz.ultimi || []);
   return righe.map((r) => {
-    if (r.id === 'gia_detto' && inContrasto.length) {
+    if (r.id === 'gia_detto' && (inContrasto.length || ripetute.length)) {
       const voci = [
         ...r.voci,
         ...inContrasto.slice(0, 2).map((c) => ({
@@ -69,6 +71,12 @@ export function righeDelloScript(
           frase: '',
           perche: `Questo script ${c}: nello stesso lotto ci sono due tesi in contrasto.`,
           proposta: 'Tieni una sola versione: riscrivi questa frase oppure togli uno dei due script.',
+        })),
+        ...ripetute.slice(0, 2).map((x) => ({
+          tipo: 'gia_detto' as const,
+          frase: x.frase,
+          perche: `Questa frase c'è già, quasi uguale, nel reel «${x.titolo}».`,
+          proposta: 'Dilla in un altro modo, oppure spiega un\'altra cosa.',
         })),
       ];
       return { ...r, voci, verde: false };

@@ -67,7 +67,7 @@ export function siSistemaDaSolo(perche: string): boolean {
  */
 export async function lottoRiscritto<T extends ScriptDelLotto>(
   lotto: T[],
-  opz: { riscrivi: (indice: number, altri: { script: T; indice: number }[]) => Promise<T>; restano: () => number; suInizio?: () => void },
+  opz: { riscrivi: (indice: number, altri: { script: T; indice: number }[], perche: string[]) => Promise<T>; restano: () => number; suInizio?: () => void },
 ): Promise<T[]> {
   const out = [...lotto];
   const altriDi = (i: number) => out.map((script, indice) => ({ script, indice })).filter((x) => x.indice !== i);
@@ -77,9 +77,9 @@ export async function lottoRiscritto<T extends ScriptDelLotto>(
       .slice(0, Math.max(0, opz.restano()));
     if (daRifare.length === 0) break;
     opz.suInizio?.();
-    await Promise.all(daRifare.map(async ({ indice }) => {
+    await Promise.all(daRifare.map(async ({ indice, perche }) => {
       try {
-        const nuovo = await opz.riscrivi(indice, altriDi(indice));
+        const nuovo = await opz.riscrivi(indice, altriDi(indice), perche);
         if (riscritturaMigliore(nuovo, out[indice], altriDi(indice).map((x) => x.script))) out[indice] = nuovo;
       } catch (e) {
         console.warn('[reel] riscrittura nel lotto non riuscita:', e);
@@ -95,9 +95,9 @@ export async function lottoRiscritto<T extends ScriptDelLotto>(
 // dello script. Fuori gli aggettivi («una tradizionale lastra»), le parole che
 // non dicono niente e quelle di un sintomo o di una malattia: scriverle nei
 // commenti dice a tutti cosa ha chi scrive.
-const NOME_CON_ARTICOLO = /(?:^|[^\p{L}])(?:(?:il|lo|la|i|gli|le|un|uno|una|del|dello|della|dei|degli|delle|al|allo|alla|ai|agli|alle|sul|sullo|sulla|sui|sugli|sulle|nel|nello|nella|nei|negli|nelle)\s+|(?:l|un|dell|all|sull|nell)['’]\s*)(\p{L}{3,10})(?![\p{L}])/giu;
+const NOME_CON_ARTICOLO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:(?:il|lo|la|i|gli|le|un|uno|una|del|dello|della|dei|degli|delle|al|allo|alla|ai|agli|alle|sul|sullo|sulla|sui|sugli|sulle|nel|nello|nella|nei|negli|nelle)\s+|(?:l|un|dell|all|sull|nell)['’]\s*)([a-zA-ZÀ-ÖØ-öø-ɏ]{3,10})(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu;
 const PARE_AGGETTIVO = /(?:al|il|iv|os|ic|bil|ent|ant|ogic)[oaei]$|mente$|(?:are|ere|ire|ando|endo)$/u;
-const CHI_LAVORA = /(?:ist|olog|iatr|medic|dottor|infermier|tecnic|terapeut|collegh)\p{L}{0,4}$/u;
+const CHI_LAVORA = /(?:ist|olog|iatr|medic|dottor|infermier|tecnic|terapeut|collegh)[a-zA-ZÀ-ÖØ-öø-ɏ]{0,4}$/u;
 const NON_DICE_IL_TEMA = new Set([
   'prima', 'prime', 'primo', 'primi', 'seconda', 'secondo', 'ultima', 'ultimo', 'ultimi', 'ultime', 'cosa', 'cose', 'motivo', 'motivi', 'modo', 'parte', 'parti',
   'volta', 'volte', 'tempo', 'stesso', 'stessa', 'stessi', 'stesse', 'vero', 'vera', 'giusto', 'giusta', 'tuo', 'tua', 'tuoi', 'tue', 'nostro', 'nostra', 'nostri',
@@ -129,7 +129,7 @@ export function parolaLibera(testi: unknown[], usate: Iterable<string>, opz: { v
 
 /** Cambia la parola scritta in MAIUSCOLO («scrivici ECO nei commenti»), dovunque compare nel testo. */
 function cambiaParola(testo: string, vecchia: string, nuova: string): string {
-  return String(testo || '').replace(/(^|[^\p{L}])([A-ZÀÈÉÌÒÙ]{3,})(?![\p{L}])/gu, (m, prima: string, w: string) =>
+  return String(testo || '').replace(/(^|[^a-zA-ZÀ-ÖØ-öø-ɏ])([A-ZÀÈÉÌÒÙ]{3,})(?![a-zA-ZÀ-ÖØ-öø-ɏ])/gu, (m, prima: string, w: string) =>
     (piana(w) === piana(vecchia) ? `${prima}${nuova}` : m));
 }
 
@@ -142,12 +142,12 @@ const COSE_DA_SAPERE: { testo: string; schermo: string; parla: RegExp }[] = [
   { testo: 'Scrivi prima le domande che vuoi fare, così in visita non ne dimentichi nessuna.', schermo: 'Scrivi le tue domande', parla: /domand/iu },
   { testo: 'Arriva con qualche minuto di anticipo, così inizi con calma.', schermo: 'Arriva con calma', parla: /anticipo|puntual|con\s+calma/iu },
   { testo: 'Se durante la visita qualcosa non ti è chiaro, chiedilo subito a chi ti visita.', schermo: 'Chiedi se hai dubbi', parla: /dubbi|curiosit|non\s+ti\s+è\s+chiar/iu },
-  { testo: 'Indossa abiti comodi, facili da togliere o da spostare.', schermo: 'Scegli abiti comodi', parla: /abit[oi](?![\p{L}])|vestit|abbigliament/iu },
+  { testo: 'Indossa abiti comodi, facili da togliere o da spostare.', schermo: 'Scegli abiti comodi', parla: /abit[oi](?![a-zA-ZÀ-ÖØ-öø-ɏ])|vestit|abbigliament/iu },
 ];
 // «…indossa abiti comodi e porta con te tutti i referti precedenti»: si tiene
 // la prima parte.
-const DICE_DI_PORTARE = /(?:^|[^\p{L}])(?:port[aio]|portar\p{L}*|raccogli|consegna|prepara)(?![\p{L}])/iu;
-const CODA_DA_PORTARE = /\s*,?\s+(?:e|poi|e\s+poi)\s+(?:port|raccogli|prepar|tieni|ricordat)\p{L}*\s[^.!?]*[.!?]*$/iu;
+const DICE_DI_PORTARE = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:port[aio]|portar[a-zA-ZÀ-ÖØ-öø-ɏ]*|raccogli|consegna|prepara)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+const CODA_DA_PORTARE = /\s*,?\s+(?:e|poi|e\s+poi)\s+(?:port|raccogli|prepar|tieni|ricordat)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s[^.!?]*[.!?]*$/iu;
 
 /** Lo script parla proprio di questa cosa (nel titolo, nel gancio o nella tesi), non solo nella casella AZIONE. */
 function neParla(p: PezziScript, cosa: string): boolean {

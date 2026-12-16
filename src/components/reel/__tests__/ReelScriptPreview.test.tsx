@@ -106,3 +106,13 @@ describe('anteprima dello script', () => {
     )).not.toThrow();
   });
 });
+
+describe('PR #61: la stessa spiegazione di un reel di prima', () => {
+  const tesi = 'La prima visita dura 45 minuti e parte da come ti muovi.';
+  it('la riga «Già detto» dice in quale reel era', () => {
+    const riga = (ultimi: never[]) => righeDelloScript(SCRIPT, BRAND, { tema: 'prima visita', ultimi }).find((r) => r.id === 'gia_detto')!;
+    expect(riga([{ titolo: 'Il primo incontro', gancio: 'Un altro inizio.', tesi, formato: 'reel' }] as never[]).voci.map((v) => v.perche))
+      .toContain('Questa frase c\'è già, quasi uguale, nel reel «Il primo incontro».');
+    expect(riga([]).verde).toBe(true);
+  });
+});

@@ -416,7 +416,7 @@ export function testoPerDoppione(didascalia: string | null | undefined): string 
     .normalize('NFKD')
     .replace(/\p{M}+/gu, '')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^a-zA-ZÀ-ÖØ-öø-ɏ\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -622,7 +622,7 @@ export function leggiAnalisi(raw: string): AnalisiVideo {
 // argomento, due minuti di attesa e poi niente copione e nessun messaggio.
 // Prima si dice se il video si può rifare per uno studio.
 
-const SENZA_MESSAGGIO = /\bcoreografi\p{L}*|\bball(?:o|a|ano|are|etto|erin\p{L}*)\b|\bdanz\p{L}*|\bdanc(?:e|ing|er)\b|\boutfit\b|\blip\s?-?sync\b|\bplayback\b|\btrend\s+(?:audio|musical\p{L}*)|\baudio\s+(?:di\s+tendenza|virale)\b|\btransizion\p{L}*\s+(?:di|tra|fra)\s+(?:outfit|vestiti|abiti|look)/iu;
+const SENZA_MESSAGGIO = /\bcoreografi[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bball(?:o|a|ano|are|etto|erin[a-zA-ZÀ-ÖØ-öø-ɏ]*)\b|\bdanz[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bdanc(?:e|ing|er)\b|\boutfit\b|\blip\s?-?sync\b|\bplayback\b|\btrend\s+(?:audio|musical[a-zA-ZÀ-ÖØ-öø-ɏ]*)|\baudio\s+(?:di\s+tendenza|virale)\b|\btransizion[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:di|tra|fra)\s+(?:outfit|vestiti|abiti|look)/iu;
 
 /**
  * Il video ha un parlato o una struttura che si trasferisce su un tema dello
@@ -667,7 +667,7 @@ export function argomentoVideo(v: { analisi?: AnalisiVideo | null; didascalia?: 
   if (seme.trim()) return tagliaParole(seme, max);
   const pulita = String(v.didascalia || '')
     .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/[#@][\p{L}\p{N}_.]+/gu, ' ')
+    .replace(/[#@][a-zA-ZÀ-ÖØ-öø-ɏ\p{N}_.]+/gu, ' ')
     .replace(/\p{Extended_Pictographic}|️|‍/gu, ' ');
   const prima = pulita.split(/[.!?\n]+/).map((f) => f.replace(/\s+/g, ' ').trim()).find((f) => contaParole(f) >= 3);
   if (prima) return tagliaParole(prima, max);
@@ -695,7 +695,7 @@ const ZONE_INGLESI = 'neck|shoulders?|knees?|hips?|ankles?|back|wrists?|elbows?|
 const SEGNALI_NICCHIA: Record<GruppoNicchia, RegExp> = {
   clinico: new RegExp(
     'fisioterap|physio|physical\\s+therap|\\bdpt\\b|osteopat|chiropract|riabilit|rehab|dolor|infortun|postur|cervical|\\bcollo\\b|schiena|lower\\s+back|lombar|lumbar|\\bspall[ae]\\b|ginocch|\\banca\\b|caviglia|sciatic|ernia|hernia|tendin|tendon|artros|arthrit|sintom|symptom|vertigin|vertigo|dizz|cefale|headache|migrain|emicran|mal\\s+di\\s+testa|scolios|fascit|impingement|articolaz|menisc|distorsion|contrattur|fisiatr|ortoped'
-      + `|\\b(?:${ZONE_INGLESI})\\s+(?:pain|aches?|injur\\p{L}*|stiffness|mobility|rehab|exercises?)\\b`
+      + `|\\b(?:${ZONE_INGLESI})\\s+(?:pain|aches?|injur[a-zA-ZÀ-ÖØ-öø-ɏ]*|stiffness|mobility|rehab|exercises?)\\b`
       + `|\\b(?:pain|aches?)\\s+in\\s+(?:your|my|the|his|her)\\s+(?:${ZONE_INGLESI})\\b`,
     'iu',
   ),
@@ -706,8 +706,8 @@ const SEGNALI_NICCHIA: Record<GruppoNicchia, RegExp> = {
 
 /** Parole italiane generiche: contano solo in coppia (due radici diverse nello stesso testo). */
 const SEGNALI_DEBOLI: Partial<Record<GruppoNicchia, RegExp>> = {
-  clinico: /(?:^|[^\p{L}])(muscol|pazient|terapi|terapeut|medic|clinic|trattament|cure)\p{L}*/giu,
-  mente: /(?:^|[^\p{L}])(stress)\p{L}*/giu,
+  clinico: /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(muscol|pazient|terapi|terapeut|medic|clinic|trattament|cure)[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu,
+  mente: /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(stress)[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu,
 };
 
 /** Il testo parla del mestiere? Una parola del mestiere, o due parole italiane generiche diverse. */
@@ -811,7 +811,7 @@ export function videoFuoriNicchia(
   const testo = [v.analisi?.topic, v.analisi?.seed, v.didascalia, String(v.trascrizione || '').slice(0, 600)]
     .map((x) => String(x || '')).join(' ')
     .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/@[\p{L}\p{N}_.]+/gu, ' ')
+    .replace(/@[a-zA-ZÀ-ÖØ-öø-ɏ\p{N}_.]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (testo.length < 40) return false;
@@ -830,7 +830,7 @@ const PAROLE_LINGUA: Record<'it' | 'en' | 'es', Set<string>> = {
 
 /** Lingua prevalente di bio e didascalie: 'it', 'en', 'es'; null se non si capisce. */
 export function linguaDelTesto(testo: string): 'it' | 'en' | 'es' | null {
-  const parole = String(testo || '').toLocaleLowerCase('it').split(/[^\p{L}']+/u).filter(Boolean);
+  const parole = String(testo || '').toLocaleLowerCase('it').split(/[^a-zA-ZÀ-ÖØ-öø-ɏ']+/u).filter(Boolean);
   const conti = (Object.keys(PAROLE_LINGUA) as Array<'it' | 'en' | 'es'>)
     .map((l) => ({ l, n: parole.filter((w) => PAROLE_LINGUA[l].has(w)).length }))
     .sort((a, b) => b.n - a.n);
@@ -860,8 +860,8 @@ export function paeseDalProfilo(p: { regione?: string | null; lingua?: 'it' | 'e
 // «goditi la vita senza dolori» con garanzia. Si mostrano solo le inserzioni
 // di professionisti sanitari, senza promesse di risultato né promozioni.
 
-const PROMESSE_INSERZIONI = /\bgaranzi\p{L}*|\bgarantit\p{L}*|\bsoddisfatt\p{L}*\s+o\s+rimborsat\p{L}*|\brimbors\p{L}*|\bsenza\s+(?:più\s+)?dolor\p{L}*|\bguarantee\p{L}*|\bmoney[-\s]back\b|\bpain[-\s]free\b|\bcure[sd]?\b|\bget\s+rid\s+of\b|\beliminat\p{L}*\s+(?:the\s+|your\s+|il\s+|i\s+)?(?:pain|dolor\p{L}*)|\bfix\s+your\b|\bin\s+(?:just\s+|only\s+)?\d+\s+(?:days|weeks|sessions|visits)\b|\bresults?\s+(?:guaranteed|in\s+\d+)|\bno\s+more\s+pain\b|\bfor\s+good\b/iu;
-const PROFESSIONISTA_SANITARIO = /fisioterap|physio|physical\s+therap|\bdpt\b|osteopat|chiropract|nutrizion|dietist|dietitian|nutritionist|\bmedic\p{L}*|doctor|\bdr\.?\s|\bdott\.?(?:ssa)?\s|dottor|clinic|poliambulator|centro\s+medico|riabilit|rehab|psicolog|psycholog|podolog|logoped|ostetric|ortoped|fisiatr/iu;
+const PROMESSE_INSERZIONI = /\bgaranzi[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bgarantit[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bsoddisfatt[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+o\s+rimborsat[a-zA-ZÀ-ÖØ-öø-ɏ]*|\brimbors[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bsenza\s+(?:più\s+)?dolor[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bguarantee[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bmoney[-\s]back\b|\bpain[-\s]free\b|\bcure[sd]?\b|\bget\s+rid\s+of\b|\beliminat[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+(?:the\s+|your\s+|il\s+|i\s+)?(?:pain|dolor[a-zA-ZÀ-ÖØ-öø-ɏ]*)|\bfix\s+your\b|\bin\s+(?:just\s+|only\s+)?\d+\s+(?:days|weeks|sessions|visits)\b|\bresults?\s+(?:guaranteed|in\s+\d+)|\bno\s+more\s+pain\b|\bfor\s+good\b/iu;
+const PROFESSIONISTA_SANITARIO = /fisioterap|physio|physical\s+therap|\bdpt\b|osteopat|chiropract|nutrizion|dietist|dietitian|nutritionist|\bmedic[a-zA-ZÀ-ÖØ-öø-ɏ]*|doctor|\bdr\.?\s|\bdott\.?(?:ssa)?\s|dottor|clinic|poliambulator|centro\s+medico|riabilit|rehab|psicolog|psycholog|podolog|logoped|ostetric|ortoped|fisiatr/iu;
 const PALESTRA = /palestr|\bgym\b|fitness|crossfit|personal\s+trainer|\bcoach(?:ing)?\b|wellness|\bspa\b|pilates|yoga/iu;
 
 // Note revisione v5 (02/12/2026): la prima inserzione in elenco era il
@@ -871,9 +871,9 @@ const PALESTRA = /palestr|\bgym\b|fitness|crossfit|personal\s+trainer|\bcoach(?:
 // (storia di successo, testimonianza, prima e dopo, «la storia di Nome») o se
 // presenta una persona (nome ed età, «una nostra paziente») e ne racconta l'esito.
 const RACCONTO_DI_UN_CASO = /(?:\b[Ll]a\s+storia|\b[Ii]l\s+caso|\b[Ii]l\s+percorso|\b[Ll]a\s+rinascita)\s+di\s+\p{Lu}\p{Ll}+|\b(?:[Mm]eet|[Tt]his\s+is)\s+\p{Lu}\p{Ll}{2,}\b|\b\p{Lu}\p{Ll}+['’]s\s+(?:story|journey|recovery|transformation|results?)\b/u;
-const PAROLE_DI_UN_CASO = /\bstori[ae]\s+di\s+(?:successo|guarigione|rinascita)\b|\bcas[oi]\s+di\s+successo\b|\btestimonianz\p{L}*|\btestimonial\p{L}*|\bprima\s+e\s+dopo\b|\bbefore\s*(?:and|&)\s*after\b|\b(?:patient|success|client)\s+(?:story|stories|spotlight|journey)\b/iu;
-const PERSONA_DEL_CASO = /\b\p{Lu}\p{Ll}{2,},?\s+\d{2}\s*(?:anni|years?\s+old|y\.?o\.?)\b|\b\p{Lu}\p{Ll}{2,},\s+\d{2},|\b(?:[Uu]n|[Uu]na|[Ll]a\s+nostra|[Ii]l\s+nostro)\s+(?:paziente|pazienti)\b|\b(?:[Oo]ur|[Oo]ne\s+of\s+our)\s+(?:patients?|clients?)\b|(?:^|[^\p{L}])(?:è|e')\s+arrivat[oa]\s+(?:da\s+noi|in\s+studio|nel\s+nostro|al\s+centro|in\s+clinica)|\b(?:came|walked)\s+(?:to\s+us|in(?:to)?\s+(?:our|the)\s+(?:clinic|office))\b|\b(?:[Cc]onoscete|[Cc]onosci)\s+\p{Lu}\p{Ll}+/u;
-const ESITO_DEL_CASO = /(?:^|[^\p{L}])(?:è|e'|sono)\s+tornat[oaie]\s+a\s+\p{L}+|\b(?:ora|oggi|adesso)\s+(?:corre|cammina|gioca|dorme|lavora|si\s+allena|nuota|scia|balla|vive)\b|\bnon\s+(?:ha|sente|prova)\s+più\s+(?:dolor|male|fastidi|vertigin)\p{L}*|\btutto\s+è\s+cambiato\b|\bha\s+ritrovat\p{L}*|\bha\s+superat\p{L}*|\b(?:guarit|recuperat|ristabilit)\p{L}*|\b(?:mi|ci)\s+(?:ha|hanno)\s+(?:guarit|risolt|salvat|cambiat\p{L}*\s+la\s+vita)\p{L}*|\bback\s+to\s+(?:running|hiking|playing|work|lifting|golf|tennis|the\s+gym|normal|doing|her|his)\b|\bpain[-\s]free\b|\bno\s+longer\b|\b(?:can|could)\s+now\b|\bchanged\s+(?:my|her|his|their)\s+life\b|\bfully\s+recovered\b/iu;
+const PAROLE_DI_UN_CASO = /\bstori[ae]\s+di\s+(?:successo|guarigione|rinascita)\b|\bcas[oi]\s+di\s+successo\b|\btestimonianz[a-zA-ZÀ-ÖØ-öø-ɏ]*|\btestimonial[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bprima\s+e\s+dopo\b|\bbefore\s*(?:and|&)\s*after\b|\b(?:patient|success|client)\s+(?:story|stories|spotlight|journey)\b/iu;
+const PERSONA_DEL_CASO = /\b\p{Lu}\p{Ll}{2,},?\s+\d{2}\s*(?:anni|years?\s+old|y\.?o\.?)\b|\b\p{Lu}\p{Ll}{2,},\s+\d{2},|\b(?:[Uu]n|[Uu]na|[Ll]a\s+nostra|[Ii]l\s+nostro)\s+(?:paziente|pazienti)\b|\b(?:[Oo]ur|[Oo]ne\s+of\s+our)\s+(?:patients?|clients?)\b|(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:è|e')\s+arrivat[oa]\s+(?:da\s+noi|in\s+studio|nel\s+nostro|al\s+centro|in\s+clinica)|\b(?:came|walked)\s+(?:to\s+us|in(?:to)?\s+(?:our|the)\s+(?:clinic|office))\b|\b(?:[Cc]onoscete|[Cc]onosci)\s+\p{Lu}\p{Ll}+/u;
+const ESITO_DEL_CASO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:è|e'|sono)\s+tornat[oaie]\s+a\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+|\b(?:ora|oggi|adesso)\s+(?:corre|cammina|gioca|dorme|lavora|si\s+allena|nuota|scia|balla|vive)\b|\bnon\s+(?:ha|sente|prova)\s+più\s+(?:dolor|male|fastidi|vertigin)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\btutto\s+è\s+cambiato\b|\bha\s+ritrovat[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bha\s+superat[a-zA-ZÀ-ÖØ-öø-ɏ]*|\b(?:guarit|recuperat|ristabilit)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\b(?:mi|ci)\s+(?:ha|hanno)\s+(?:guarit|risolt|salvat|cambiat[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+la\s+vita)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bback\s+to\s+(?:running|hiking|playing|work|lifting|golf|tennis|the\s+gym|normal|doing|her|his)\b|\bpain[-\s]free\b|\bno\s+longer\b|\b(?:can|could)\s+now\b|\bchanged\s+(?:my|her|his|their)\s+life\b|\bfully\s+recovered\b/iu;
 
 // Revisione v6 (03/12/2026): «Giulia aveva mal di schiena da anni. Dopo il
 // percorso con noi è tornata a giocare a tennis.» passava: nome senza età.
@@ -884,10 +884,10 @@ const ESITO_DEL_CASO = /(?:^|[^\p{L}])(?:è|e'|sono)\s+tornat[oaie]\s+a\s+\p{L}+
 // le lettere accentate.)
 const NON_NOMI = 'Chi|Lei|Lui|Loro|Mia|Mio|Tua|Tuo|Sua|Suo|Questa|Questo|Quella|Quello|Anche|Ogni|Nessuno|Qualcuno|Molti|Molte|Tanti|Tante|Prima|Poi|Ieri|Oggi|Spesso|Forse|Quando|Perché|Cosa|Come|Dove|Già|Non|Era|Aveva';
 const NOME_AL_PASSATO = new RegExp(
-  `(?:^|[^\\p{L}])(?!(?:${NON_NOMI})(?![\\p{L}]))\\p{Lu}\\p{Ll}{2,},?\\s+(?:aveva|soffriva|non\\s+riusciva|non\\s+poteva|non\\s+dormiva|zoppicava|ha\\s+sofferto|era\\s+(?:bloccat|costrett|disperat)\\p{L}*)(?![\\p{L}])`,
+  `(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?!(?:${NON_NOMI})(?![a-zA-ZÀ-ÖØ-öø-ɏ]))\\p{Lu}\\p{Ll}{2,},?\\s+(?:aveva|soffriva|non\\s+riusciva|non\\s+poteva|non\\s+dormiva|zoppicava|ha\\s+sofferto|era\\s+(?:bloccat|costrett|disperat)[a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ])`,
   'u',
 );
-const ESITO_DEL_PERCORSO = /(?:^|[^\p{L}])(?:è|e'|sono)\s+tornat[oaie]\s+a\s+\p{L}+|\bdopo\s+(?:il|un|questo|qualche|poche|alcune)\s+(?:percors\p{L}*|sedut\p{L}*|trattament\p{L}*|mes\p{L}*|settiman\p{L}*)|\bgrazie\s+a\s+noi\b|\bgrazie\s+al(?:la|l')?\s*(?:nostr\p{L}*|percors\p{L}*|trattament\p{L}*|metodo)/iu;
+const ESITO_DEL_PERCORSO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:è|e'|sono)\s+tornat[oaie]\s+a\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+|\bdopo\s+(?:il|un|questo|qualche|poche|alcune)\s+(?:percors[a-zA-ZÀ-ÖØ-öø-ɏ]*|sedut[a-zA-ZÀ-ÖØ-öø-ɏ]*|trattament[a-zA-ZÀ-ÖØ-öø-ɏ]*|mes[a-zA-ZÀ-ÖØ-öø-ɏ]*|settiman[a-zA-ZÀ-ÖØ-öø-ɏ]*)|\bgrazie\s+a\s+noi\b|\bgrazie\s+al(?:la|l')?\s*(?:nostr[a-zA-ZÀ-ÖØ-öø-ɏ]*|percors[a-zA-ZÀ-ÖØ-öø-ɏ]*|trattament[a-zA-ZÀ-ÖØ-öø-ɏ]*|metodo)/iu;
 
 /** Vero se l'inserzione racconta il caso di un paziente (testimonianza). */
 export function casoDiUnPaziente(testo: string): boolean {
@@ -954,11 +954,11 @@ export function senzaNomiDiCampo(t: string): string {
 export function gancioNonHook(t: string): string {
   const conMaiuscola = (m: string, it: string) => (/^\p{Lu}/u.test(m) ? it.charAt(0).toUpperCase() + it.slice(1) : it);
   return String(t || '')
-    .replace(/(?<![\p{L}#@])(dell|nell|all|sull|dall)['’]\s?hooks?(?![\p{L}])/giu, (m, p: string) => conMaiuscola(m, `${p.slice(0, -1).toLowerCase()} gancio`))
-    .replace(/(?<![\p{L}#@])l['’]\s?hooks?(?![\p{L}])/giu, (m) => conMaiuscola(m, 'il gancio'))
-    .replace(/(?<![\p{L}#@])gli\s+hooks?(?![\p{L}])/giu, (m) => conMaiuscola(m, 'i ganci'))
-    .replace(/(?<![\p{L}#@])hooks(?![\p{L}])/giu, (m) => conMaiuscola(m, 'ganci'))
-    .replace(/(?<![\p{L}#@])hook(?![\p{L}])/giu, (m) => conMaiuscola(m, 'gancio'));
+    .replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ#@])(dell|nell|all|sull|dall)['’]\s?hooks?(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, (m, p: string) => conMaiuscola(m, `${p.slice(0, -1).toLowerCase()} gancio`))
+    .replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ#@])l['’]\s?hooks?(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, (m) => conMaiuscola(m, 'il gancio'))
+    .replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ#@])gli\s+hooks?(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, (m) => conMaiuscola(m, 'i ganci'))
+    .replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ#@])hooks(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, (m) => conMaiuscola(m, 'ganci'))
+    .replace(/(?<![a-zA-ZÀ-ÖØ-öø-ɏ#@])hook(?![a-zA-ZÀ-ÖØ-öø-ɏ])/giu, (m) => conMaiuscola(m, 'gancio'));
 }
 
 // ── Copione «Duplica questo video» ──────────────────────────────────────
@@ -1265,7 +1265,7 @@ const maiuscolaIniziale = (s: string) => s.replace(/^([\s«"“'(]*)(\p{Ll})/u, 
 
 // In testa: intercalari che non dicono niente. «Ecco», «bene», «ora» solo se
 // seguiti da una virgola («Ecco perché…» e «Ora alza il braccio» restano).
-const INTERCALARI_IN_TESTA = /^(?:(?:e\s+)?(?:quindi|allora|ok(?:ay)?|dunque|praticamente|diciamo|insomma)(?![\p{L}])[\s,.:;!…]*|(?:ecco|bene|ebbene|niente|ora|sì)\s*[,:;!…]\s*|ancora\s+una\s+volta(?![\p{L}])\s*,?\s*)+/iu;
+const INTERCALARI_IN_TESTA = /^(?:(?:e\s+)?(?:quindi|allora|ok(?:ay)?|dunque|praticamente|diciamo|insomma)(?![a-zA-ZÀ-ÖØ-öø-ɏ])[\s,.:;!…]*|(?:ecco|bene|ebbene|niente|ora|sì)\s*[,:;!…]\s*|ancora\s+una\s+volta(?![a-zA-ZÀ-ÖØ-öø-ɏ])\s*,?\s*)+/iu;
 // In mezzo, fra due virgole: «Il primo passo, quindi, per…».
 const INCISI_PARLATI = /\s*,\s*(?:quindi|diciamo|praticamente|insomma|appunto|ancora\s+una\s+volta)\s*,\s*/giu;
 // In coda: «…, ok?», «…, va bene?».
@@ -1284,9 +1284,9 @@ export function senzaIntercalari(t: string): string {
 
 // «Se mi segui starai meglio», «seguendo questo profilo ti sentirai meglio»:
 // un risultato legato al seguire il profilo.
-const SEGUI_E_STAI_MEGLIO = new RegExp('(?:^|[^\\p{L}])(?:segui(?:mi|ci)?|seguire|seguendo|seguirai)(?![\\p{L}])[^.!?\\n]{0,60}(?:^|[^\\p{L}])(?:starai\\s+meglio|(?:ti\\s+)?sentirai\\s+meglio|sarai\\s+meglio|guarir\\p{L}*|risolver\\p{L}*|sparir\\p{L}*|non\\s+avrai\\s+più|passer\\p{L}*|elimin\\p{L}*)', 'iu');
+const SEGUI_E_STAI_MEGLIO = new RegExp('(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:segui(?:mi|ci)?|seguire|seguendo|seguirai)(?![a-zA-ZÀ-ÖØ-öø-ɏ])[^.!?\\n]{0,60}(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:starai\\s+meglio|(?:ti\\s+)?sentirai\\s+meglio|sarai\\s+meglio|guarir[a-zA-ZÀ-ÖØ-öø-ɏ]*|risolver[a-zA-ZÀ-ÖØ-öø-ɏ]*|sparir[a-zA-ZÀ-ÖØ-öø-ɏ]*|non\\s+avrai\\s+più|passer[a-zA-ZÀ-ÖØ-öø-ɏ]*|elimin[a-zA-ZÀ-ÖØ-öø-ɏ]*)', 'iu');
 
-const SEGUI_IL_PROFILO = /(?:^|\s)(?:e\s+)?(?:se\s+(?:mi|ci)\s+segu(?:i|irai|ite|irete)(?![\p{L}])|(?:se\s+segu(?:i|irai|ite|irete)|seguendo)\s+(?:questo|il\s+mio|il\s+nostro|la\s+mia|la\s+nostra)\s+(?:profilo|account|canale|pagina)(?![\p{L}]))\s*,?\s*/giu;
+const SEGUI_IL_PROFILO = /(?:^|\s)(?:e\s+)?(?:se\s+(?:mi|ci)\s+segu(?:i|irai|ite|irete)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|(?:se\s+segu(?:i|irai|ite|irete)|seguendo)\s+(?:questo|il\s+mio|il\s+nostro|la\s+mia|la\s+nostra)\s+(?:profilo|account|canale|pagina)(?![a-zA-ZÀ-ÖØ-öø-ɏ]))\s*,?\s*/giu;
 
 /**
  * Frase senza «se seguirai questo profilo» (il resto della frase resta).
@@ -1317,21 +1317,21 @@ export function fraseDaDire(t: string): string {
 // altro tema. «vicine» sono le zone che col tema c'entrano davvero (le
 // vertigini col collo, la zona lombare con l'anca).
 type ZonaCorpo = { id: string; nome: string; re: RegExp; vicine: string[] };
-const P = '(?:^|[^\\p{L}])';
+const P = '(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])';
 const zona = (id: string, nome: string, parole: string, vicine: string[]): ZonaCorpo => ({ id, nome, re: new RegExp(P + '(?:' + parole + ')', 'iu'), vicine });
 const ZONE_DEL_CORPO: ZonaCorpo[] = [
-  zona('lombare', 'la zona lombare', 'lomb\\p{L}*|bassa\\s+schiena|schiena\\s+bassa|parte\\s+bassa\\s+della\\s+schiena|sciatic\\p{L}*|sacro\\p{L}*|coccige', ['schiena', 'dorsale', 'anca', 'pelvi']),
-  zona('dorsale', 'la schiena alta', 'dorsal\\p{L}*|schiena\\s+alta|toracic\\p{L}*|scapol\\p{L}*', ['schiena', 'cervicale', 'lombare', 'spalla']),
-  zona('schiena', 'la schiena', 'schien\\p{L}*|colonna\\s+vertebrale|vertebr\\p{L}*', ['lombare', 'dorsale', 'cervicale']),
-  zona('cervicale', 'il collo', 'cervical\\p{L}*|collo|nuca|trapezi\\p{L}*', ['testa', 'spalla', 'dorsale', 'schiena']),
-  zona('testa', 'la testa', 'vertigin\\p{L}*|capogir\\p{L}*|sbandament\\p{L}*|labirint\\p{L}*|vestibol\\p{L}*|cefale\\p{L}*|mal\\s+di\\s+testa|emicrani\\p{L}*|acufen\\p{L}*|mandibol\\p{L}*', ['cervicale']),
-  zona('spalla', 'la spalla', 'spall\\p{L}*|cuffia\\s+dei\\s+rotatori|sovraspinat\\p{L}*|deltoid\\p{L}*', ['cervicale', 'dorsale', 'gomito']),
-  zona('gomito', 'il gomito', 'gomit\\p{L}*|epicondil\\p{L}*', ['spalla', 'polso']),
+  zona('lombare', 'la zona lombare', 'lomb[a-zA-ZÀ-ÖØ-öø-ɏ]*|bassa\\s+schiena|schiena\\s+bassa|parte\\s+bassa\\s+della\\s+schiena|sciatic[a-zA-ZÀ-ÖØ-öø-ɏ]*|sacro[a-zA-ZÀ-ÖØ-öø-ɏ]*|coccige', ['schiena', 'dorsale', 'anca', 'pelvi']),
+  zona('dorsale', 'la schiena alta', 'dorsal[a-zA-ZÀ-ÖØ-öø-ɏ]*|schiena\\s+alta|toracic[a-zA-ZÀ-ÖØ-öø-ɏ]*|scapol[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['schiena', 'cervicale', 'lombare', 'spalla']),
+  zona('schiena', 'la schiena', 'schien[a-zA-ZÀ-ÖØ-öø-ɏ]*|colonna\\s+vertebrale|vertebr[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['lombare', 'dorsale', 'cervicale']),
+  zona('cervicale', 'il collo', 'cervical[a-zA-ZÀ-ÖØ-öø-ɏ]*|collo|nuca|trapezi[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['testa', 'spalla', 'dorsale', 'schiena']),
+  zona('testa', 'la testa', 'vertigin[a-zA-ZÀ-ÖØ-öø-ɏ]*|capogir[a-zA-ZÀ-ÖØ-öø-ɏ]*|sbandament[a-zA-ZÀ-ÖØ-öø-ɏ]*|labirint[a-zA-ZÀ-ÖØ-öø-ɏ]*|vestibol[a-zA-ZÀ-ÖØ-öø-ɏ]*|cefale[a-zA-ZÀ-ÖØ-öø-ɏ]*|mal\\s+di\\s+testa|emicrani[a-zA-ZÀ-ÖØ-öø-ɏ]*|acufen[a-zA-ZÀ-ÖØ-öø-ɏ]*|mandibol[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['cervicale']),
+  zona('spalla', 'la spalla', 'spall[a-zA-ZÀ-ÖØ-öø-ɏ]*|cuffia\\s+dei\\s+rotatori|sovraspinat[a-zA-ZÀ-ÖØ-öø-ɏ]*|deltoid[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['cervicale', 'dorsale', 'gomito']),
+  zona('gomito', 'il gomito', 'gomit[a-zA-ZÀ-ÖØ-öø-ɏ]*|epicondil[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['spalla', 'polso']),
   zona('polso', 'il polso e la mano', 'pols[oi]|tunnel\\s+carpale|dita\\s+della\\s+mano', ['gomito']),
-  zona('anca', "l'anca", 'anc(?:a|he)(?![\\p{L}])|coxartros\\p{L}*|inguin\\p{L}*|glute\\p{L}*|piriforme|bacino', ['lombare', 'ginocchio', 'pelvi']),
-  zona('ginocchio', 'il ginocchio', 'ginocch\\p{L}*|menisc\\p{L}*|rotul\\p{L}*|crociat\\p{L}*', ['anca', 'caviglia']),
-  zona('caviglia', 'la caviglia e il piede', 'cavigli\\p{L}*|pied[ei](?![\\p{L}])|tallon\\p{L}*|plantar\\p{L}*|alluce|achille\\p{L}*', ['ginocchio']),
-  zona('pelvi', 'il pavimento pelvico', 'pavimento\\s+pelvico|perine\\p{L}*|incontinen\\p{L}*|pelvic\\p{L}*', ['anca', 'lombare']),
+  zona('anca', "l'anca", 'anc(?:a|he)(?![a-zA-ZÀ-ÖØ-öø-ɏ])|coxartros[a-zA-ZÀ-ÖØ-öø-ɏ]*|inguin[a-zA-ZÀ-ÖØ-öø-ɏ]*|glute[a-zA-ZÀ-ÖØ-öø-ɏ]*|piriforme|bacino', ['lombare', 'ginocchio', 'pelvi']),
+  zona('ginocchio', 'il ginocchio', 'ginocch[a-zA-ZÀ-ÖØ-öø-ɏ]*|menisc[a-zA-ZÀ-ÖØ-öø-ɏ]*|rotul[a-zA-ZÀ-ÖØ-öø-ɏ]*|crociat[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['anca', 'caviglia']),
+  zona('caviglia', 'la caviglia e il piede', 'cavigli[a-zA-ZÀ-ÖØ-öø-ɏ]*|pied[ei](?![a-zA-ZÀ-ÖØ-öø-ɏ])|tallon[a-zA-ZÀ-ÖØ-öø-ɏ]*|plantar[a-zA-ZÀ-ÖØ-öø-ɏ]*|alluce|achille[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['ginocchio']),
+  zona('pelvi', 'il pavimento pelvico', 'pavimento\\s+pelvico|perine[a-zA-ZÀ-ÖØ-öø-ɏ]*|incontinen[a-zA-ZÀ-ÖØ-öø-ɏ]*|pelvic[a-zA-ZÀ-ÖØ-öø-ɏ]*', ['anca', 'lombare']),
 ];
 
 /** Le zone del corpo nominate in un testo (id). */
@@ -1340,10 +1340,10 @@ export function zoneNominate(testo: string): string[] {
   return ZONE_DEL_CORPO.filter((z) => z.re.test(t)).map((z) => z.id);
 }
 
-const DA_ESERCIZIO = new RegExp(P + '(?:eserciz\\p{L}*|respir\\p{L}*|inspir\\p{L}*|espir\\p{L}*|allung\\p{L}*|stretching|sdrai\\p{L}*|supin\\p{L}*|pancia\\s+in\\s+giù|piega\\p{L}*|pieg[hi]\\p{L}*|ruot\\p{L}*|sollev\\p{L}*|contra[ei]\\p{L}*|spingi|ripeti|ripetizion\\p{L}*|sollecitat\\p{L}*|mobilizz\\p{L}*|rinforz\\p{L}*|massagg\\p{L}*|tieni\\s+(?:la\\s+posizione|per))', 'iu');
+const DA_ESERCIZIO = new RegExp(P + '(?:eserciz[a-zA-ZÀ-ÖØ-öø-ɏ]*|respir[a-zA-ZÀ-ÖØ-öø-ɏ]*|inspir[a-zA-ZÀ-ÖØ-öø-ɏ]*|espir[a-zA-ZÀ-ÖØ-öø-ɏ]*|allung[a-zA-ZÀ-ÖØ-öø-ɏ]*|stretching|sdrai[a-zA-ZÀ-ÖØ-öø-ɏ]*|supin[a-zA-ZÀ-ÖØ-öø-ɏ]*|pancia\\s+in\\s+giù|piega[a-zA-ZÀ-ÖØ-öø-ɏ]*|pieg[hi][a-zA-ZÀ-ÖØ-öø-ɏ]*|ruot[a-zA-ZÀ-ÖØ-öø-ɏ]*|sollev[a-zA-ZÀ-ÖØ-öø-ɏ]*|contra[ei][a-zA-ZÀ-ÖØ-öø-ɏ]*|spingi|ripeti|ripetizion[a-zA-ZÀ-ÖØ-öø-ɏ]*|sollecitat[a-zA-ZÀ-ÖØ-öø-ɏ]*|mobilizz[a-zA-ZÀ-ÖØ-öø-ɏ]*|rinforz[a-zA-ZÀ-ÖØ-öø-ɏ]*|massagg[a-zA-ZÀ-ÖØ-öø-ɏ]*|tieni\\s+(?:la\\s+posizione|per))', 'iu');
 
 
-const MATERIALI = /(?:^|[^\p{L}])(guid[ae]|pdf|e-?book|sched[ae]|programm[ai]|corso|checklist|manuale|piano|mini-?corso|videocorso)(?![\p{L}])/iu;
+const MATERIALI = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(guid[ae]|pdf|e-?book|sched[ae]|programm[ai]|corso|checklist|manuale|piano|mini-?corso|videocorso)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 /**
  * Il materiale promesso è scritto nel Kit? Se la frase non promette un
@@ -1354,7 +1354,7 @@ const MATERIALI = /(?:^|[^\p{L}])(guid[ae]|pdf|e-?book|sched[ae]|programm[ai]|co
 export function materialeNelKit(materiale: string, kit: string): boolean {
   const tipo = String(materiale || '').match(MATERIALI)?.[1];
   if (!tipo) return true;
-  return new RegExp(`(?:^|[^\\p{L}])${tipo.slice(0, 4)}`, 'iu').test(String(kit || ''));
+  return new RegExp(`(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])${tipo.slice(0, 4)}`, 'iu').test(String(kit || ''));
 }
 
 // ── Cautela del copione, come nei reel (revisione v6, 03/12/2026) ─────────
@@ -1369,13 +1369,13 @@ export function materialeNelKit(materiale: string, kit: string): boolean {
 // «Ti gira la testa», «quando ruota il collo», «che porta dolore»: dopo un
 // pronome, «che», «quando», «chi» o «non» il verbo racconta, non chiede un
 // gesto. Si neutralizza prima del controllo (come fa il semaforo comune).
-const VERBO_DESCRITTO = /(^|[^\p{L}])(?:mi|ti|gli|le|ci|vi|si|che|quando|chi|non)\s+(?:si\s+|ne\s+)?\p{L}+/giu;
+const VERBO_DESCRITTO = /(^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:mi|ti|gli|le|ci|vi|si|che|quando|chi|non)\s+(?:si\s+|ne\s+)?[a-zA-ZÀ-ÖØ-öø-ɏ]+/giu;
 
 // Nei reel la CTA è una sezione a parte e non conta; nel copione è una
 // frase come le altre: «Lascia un commento», «Guarda il video fino alla
 // fine», «Usa il link in bio» non sono gesti per il paziente (salvo che la
 // stessa frase chieda anche un esercizio).
-const FRASE_DA_CTA = /(?:^|[^\p{L}])(?:comment\p{L}*|scriv\p{L}*|prenot\p{L}*|salva\p{L}*|condivid\p{L}*|segui\p{L}*|link|bio|direct|dm|messaggi\p{L}*|whatsapp|chiam\p{L}*|video|profilo|like|iscriv\p{L}*)(?![\p{L}])/iu;
+const FRASE_DA_CTA = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:comment[a-zA-ZÀ-ÖØ-öø-ɏ]*|scriv[a-zA-ZÀ-ÖØ-öø-ɏ]*|prenot[a-zA-ZÀ-ÖØ-öø-ɏ]*|salva[a-zA-ZÀ-ÖØ-öø-ɏ]*|condivid[a-zA-ZÀ-ÖØ-öø-ɏ]*|segui[a-zA-ZÀ-ÖØ-öø-ɏ]*|link|bio|direct|dm|messaggi[a-zA-ZÀ-ÖØ-öø-ɏ]*|whatsapp|chiam[a-zA-ZÀ-ÖØ-öø-ɏ]*|video|profilo|like|iscriv[a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 function chiedeUnGesto(frase: string): boolean {
   const f = String(frase || '').trim();
@@ -1466,9 +1466,9 @@ export function parlatoDelCopione(c: Copione, opz: { persona?: string | null; ki
 }
 
 // «Poi segui il resto della sequenza», «e così via»: passi annunciati e non detti.
-const PASSI_NON_DETTI = /(?:^|[^\p{L}])(?:(?:segui|fai|continua|completa|ripeti|finisci)\s+(?:con\s+)?(?:il\s+resto|tutto\s+il\s+resto|tutta\s+la\s+(?:sequenza|routine|serie))(?:\s+(?:della|del|degli)\s+\p{L}+)?|e\s+così\s+via|eccetera|continua\s+così(?!\s+per\s+\p{L}))(?![\p{L}])/iu;
+const PASSI_NON_DETTI = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:(?:segui|fai|continua|completa|ripeti|finisci)\s+(?:con\s+)?(?:il\s+resto|tutto\s+il\s+resto|tutta\s+la\s+(?:sequenza|routine|serie))(?:\s+(?:della|del|degli)\s+[a-zA-ZÀ-ÖØ-öø-ɏ]+)?|e\s+così\s+via|eccetera|continua\s+così(?!\s+per\s+[a-zA-ZÀ-ÖØ-öø-ɏ]))(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 // «Prova questa sequenza», «fai questi esercizi»: vale se i passi ci sono.
-const PASSI_ANNUNCIATI = /(?:^|[^\p{L}])(?:prova|fai|segui|ripeti)\s+(?:questa|questa\s+breve|la\s+mia|la\s+nostra)\s+(?:sequenza|routine|serie)|(?:prova|fai|segui)\s+questi\s+(?:esercizi|passi|movimenti)(?![\p{L}])/iu;
+const PASSI_ANNUNCIATI = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:prova|fai|segui|ripeti)\s+(?:questa|questa\s+breve|la\s+mia|la\s+nostra)\s+(?:sequenza|routine|serie)|(?:prova|fai|segui)\s+questi\s+(?:esercizi|passi|movimenti)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 /**
  * Le voci di «Durata e forma» sul parlato del copione: «voi» rimasto, studio
@@ -1508,7 +1508,7 @@ export function vociParlatoDelCopione(c: Partial<Pick<Copione, 'frasi' | 'cta' |
 // Promesse secche che restano anche senza «segui»: «Starai meglio.»,
 // «Guarirai», «Non avrai più dolore». Il semaforo comune le sta imparando;
 // finché non le vede, le segnala il copione (una volta sola).
-const PROMESSA_SECCA = /(?:^|[^\p{L}])(?:(?:starai|sarai|ti\s+sentirai)\s+(?:molto\s+|subito\s+|finalmente\s+)?meglio|guarirai|non\s+avrai\s+più\s+(?:dolor|male|fastidi)\p{L}*)(?![\p{L}])/iu;
+const PROMESSA_SECCA = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:(?:starai|sarai|ti\s+sentirai)\s+(?:molto\s+|subito\s+|finalmente\s+)?meglio|guarirai|non\s+avrai\s+più\s+(?:dolor|male|fastidi)[a-zA-ZÀ-ÖØ-öø-ɏ]*)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 export type VoceDelCopione = {
   riga: RigaSemaforo['id'];
@@ -1648,8 +1648,8 @@ export function vociDelCopione(
 // commenti con la parola chiave e il contatto diretto (modulo, sito, link,
 // telefono, WhatsApp, messaggio privato, prenotazione). Se ci sono tutte e
 // due, si segnano le frasi della famiglia che non è la CTA scelta.
-const INVITO_COMMENTO = /(?:^|[^\p{L}])(?:comment\p{L}*|nei\s+commenti)(?![\p{L}])/iu;
-const INVITO_CONTATTO = /(?:^|[^\p{L}])(?:modul[oi]|sito|link|chiam(?:a|ami|aci|ateci|arci|armi)|telefon\p{L}*|whatsapp|dm|direct|messaggio\s+privato|in\s+privato|prenot(?:a|ami|aci|ate|are)|contatt(?:a|ami|aci|ateci|arci|armi)|compila)(?![\p{L}])/iu;
+const INVITO_COMMENTO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:comment[a-zA-ZÀ-ÖØ-öø-ɏ]*|nei\s+commenti)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
+const INVITO_CONTATTO = /(?:^|[^a-zA-ZÀ-ÖØ-öø-ɏ])(?:modul[oi]|sito|link|chiam(?:a|ami|aci|ateci|arci|armi)|telefon[a-zA-ZÀ-ÖØ-öø-ɏ]*|whatsapp|dm|direct|messaggio\s+privato|in\s+privato|prenot(?:a|ami|aci|ate|are)|contatt(?:a|ami|aci|ateci|arci|armi)|compila)(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 type FamigliaInvito = 'commento' | 'contatto';
 

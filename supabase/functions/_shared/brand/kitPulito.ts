@@ -52,23 +52,23 @@ export const CTA_DI_RISERVA = ['Prenota una valutazione', 'Scrivici per informaz
 export const TEMA_AL_POSTO_DEGLI_ESITI = 'Cosa succede durante la prima visita';
 
 // Temi che portano a raccontare esiti dei pazienti: in un post diventano promesse.
-const TEMI_ESITI = /\bstori[ae]\s+di\s+successo\b|\bcas[oi]\s+di\s+successo\b|\bprima\s+e\s+dopo\b|\bprima\s*\/\s*dopo\b|\bbefore\s*(?:and|&|\/)?\s*after\b|\btestimonianz\p{L}*|\brisultati\s+(?:dei|delle|ottenuti|raggiunti)\b|\bpazienti\s+guarit\p{L}*|\btrasformazion\p{L}*\s+dei\s+pazienti\b/iu;
+const TEMI_ESITI = /\bstori[ae]\s+di\s+successo\b|\bcas[oi]\s+di\s+successo\b|\bprima\s+e\s+dopo\b|\bprima\s*\/\s*dopo\b|\bbefore\s*(?:and|&|\/)?\s*after\b|\btestimonianz[a-zA-ZÀ-ÖØ-öø-ɏ]*|\brisultati\s+(?:dei|delle|ottenuti|raggiunti)\b|\bpazienti\s+guarit[a-zA-ZÀ-ÖØ-öø-ɏ]*|\btrasformazion[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+dei\s+pazienti\b/iu;
 
 // Vanti che il paziente non può verificare: recensioni «positive» senza un
 // numero e una fonte, pazienti soddisfatti, «il migliore», «leader».
-const VANTI = /\brecensioni\s+(?:tutte\s+)?(?:verificat|certificat|garantit)\p{L}*|\belevat\p{L}*\s+numero\s+di\s+(?:recensioni|pazienti|clienti)(?:\s+(?:positiv|eccellent|ottim|soddisfatt)\p{L}*)?|\b(?:tantissim\p{L}*|moltissim\p{L}*|numeros\p{L}*|centinaia\s+di|migliaia\s+di)\s+(?:recensioni|pazienti|clienti)|\brecensioni\s+(?:tutte\s+|molto\s+)?(?:positiv\p{L}*|eccellent\p{L}*|ottim\p{L}*|entusiast\p{L}*|a\s+(?:5|cinque)\s+stelle)|\b(?:pazienti|clienti)\s+(?:sempre\s+|tutti\s+)?(?:soddisfatt|felic|content|entusiast)\p{L}*|\b(?:il|lo|la|i|gli|le)\s+miglior[ei]?(?![\p{L}])|\bnumero\s+(?:uno|1)(?![\p{L}\p{N}])|\bleader(?![\p{L}])|\beccellenza(?![\p{L}])/iu;
+const VANTI = /\brecensioni\s+(?:tutte\s+)?(?:verificat|certificat|garantit)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\belevat[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+numero\s+di\s+(?:recensioni|pazienti|clienti)(?:\s+(?:positiv|eccellent|ottim|soddisfatt)[a-zA-ZÀ-ÖØ-öø-ɏ]*)?|\b(?:tantissim[a-zA-ZÀ-ÖØ-öø-ɏ]*|moltissim[a-zA-ZÀ-ÖØ-öø-ɏ]*|numeros[a-zA-ZÀ-ÖØ-öø-ɏ]*|centinaia\s+di|migliaia\s+di)\s+(?:recensioni|pazienti|clienti)|\brecensioni\s+(?:tutte\s+|molto\s+)?(?:positiv[a-zA-ZÀ-ÖØ-öø-ɏ]*|eccellent[a-zA-ZÀ-ÖØ-öø-ɏ]*|ottim[a-zA-ZÀ-ÖØ-öø-ɏ]*|entusiast[a-zA-ZÀ-ÖØ-öø-ɏ]*|a\s+(?:5|cinque)\s+stelle)|\b(?:pazienti|clienti)\s+(?:sempre\s+|tutti\s+)?(?:soddisfatt|felic|content|entusiast)[a-zA-ZÀ-ÖØ-öø-ɏ]*|\b(?:il|lo|la|i|gli|le)\s+miglior[ei]?(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\bnumero\s+(?:uno|1)(?![a-zA-ZÀ-ÖØ-öø-ɏ\p{N}])|\bleader(?![a-zA-ZÀ-ÖØ-öø-ɏ])|\beccellenza(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 // Efficacia promessa: «perché è efficace», «un trattamento efficace».
-const EFFICACIA = /\befficac\p{L}*|\bfunzion(?:a|ano)\s+davvero(?![\p{L}])/iu;
+const EFFICACIA = /\befficac[a-zA-ZÀ-ÖØ-öø-ɏ]*|\bfunzion(?:a|ano)\s+davvero(?![a-zA-ZÀ-ÖØ-öø-ɏ])/iu;
 
 // Promessa che non farà male (revisione v6): «tornare a muoversi senza dolore»,
 // «trattamenti indolori». Chi legge capisce che il dolore passa.
-const SENZA_DOLORE = /\bsenza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:dolor\p{L}*|male(?![\p{L}])|fastidi\p{L}*|sofferenz\p{L}*)|\bindolor\p{L}*/iu;
+const SENZA_DOLORE = /\bsenza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:dolor[a-zA-ZÀ-ÖØ-öø-ɏ]*|male(?![a-zA-ZÀ-ÖØ-öø-ɏ])|fastidi[a-zA-ZÀ-ÖØ-öø-ɏ]*|sofferenz[a-zA-ZÀ-ÖØ-öø-ɏ]*)|\bindolor[a-zA-ZÀ-ÖØ-öø-ɏ]*/iu;
 
 // Revisione v7: la nuova analisi del sito proponeva la CTA «Contattaci senza
 // impegno»: è una formula da venditore (toglie un impegno che una visita
 // sanitaria non chiede). Si tiene l'invito, si toglie la formula.
-const SENZA_IMPEGNO = /\s*,?\s*(?:e\s+)?(?:senza\s+(?:alcun\s+|nessun\s+)?impegn\p{L}*|nessun\s+impegn\p{L}*|zero\s+impegn\p{L}*)/iu;
+const SENZA_IMPEGNO = /\s*,?\s*(?:e\s+)?(?:senza\s+(?:alcun\s+|nessun\s+)?impegn[a-zA-ZÀ-ÖØ-öø-ɏ]*|nessun\s+impegn[a-zA-ZÀ-ÖØ-öø-ɏ]*|zero\s+impegn[a-zA-ZÀ-ÖØ-öø-ɏ]*)/iu;
 
 // Riscritture fisse che salvano la frase intera invece di tagliarla:
 // «come funziona e perché è efficace per il tuo benessere» → «come funziona e
@@ -84,13 +84,13 @@ const RICUCITURE: [RegExp, string | ((...m: string[]) => string)][] = [
   // «Contattaci senza impegno» → «Contattaci».
   [new RegExp(SENZA_IMPEGNO.source, 'giu'), ''],
   // «Recensioni verificate su Google» → «Recensioni su Google».
-  [/\b(recensioni)\s+(?:tutte\s+)?(?:verificat|certificat|garantit)\p{L}*/giu, '$1'],
+  [/\b(recensioni)\s+(?:tutte\s+)?(?:verificat|certificat|garantit)[a-zA-ZÀ-ÖØ-öø-ɏ]*/giu, '$1'],
   // «… per tornare a muoverti senza dolore» → «… per tornare a muoverti».
-  [/\s*,?\s+(?:e\s+)?senza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:dolor\p{L}*|male(?![\p{L}])|fastidi\p{L}*|sofferenz\p{L}*)/giu, ''],
-  [/\bperch[ée]\s+(?:è|e'|sono)\s+(?:così\s+|davvero\s+|molto\s+|tanto\s+)?efficac\p{L}*(?:\s+(?:per|nel|nella|nei|nelle|contro|sul|sulla|sui)\s+[^,.;:!?]*)?/iu, 'quando si usa'],
-  [/\b(?:mirat|finalizzat|orientat|dedicat|volt)[oaie]\s+(?:alla|al|a)\s+(?:(?:risoluzion|guarigion|eliminazion|soluzion|scomparsa|cura)\p{L}*)\s+(?:(?:definitiv|complet|duratur|total|rapid|veloc)\p{L}*\s+)?(?:della|del|dello|dei|degli|delle|di|dall['’]|della?)\s*([^.;:!?]*?)(?=,\s+(?:migliorand|garantend|assicurand|restituend|ridonand)\p{L}*|[.;:!?]|$)/iu,
+  [/\s*,?\s+(?:e\s+)?senza\s+(?:alcun\s+|nessun\s+|pi[uù]\s+|il\s+|i\s+)?(?:dolor[a-zA-ZÀ-ÖØ-öø-ɏ]*|male(?![a-zA-ZÀ-ÖØ-öø-ɏ])|fastidi[a-zA-ZÀ-ÖØ-öø-ɏ]*|sofferenz[a-zA-ZÀ-ÖØ-öø-ɏ]*)/giu, ''],
+  [/\bperch[ée]\s+(?:è|e'|sono)\s+(?:così\s+|davvero\s+|molto\s+|tanto\s+)?efficac[a-zA-ZÀ-ÖØ-öø-ɏ]*(?:\s+(?:per|nel|nella|nei|nelle|contro|sul|sulla|sui)\s+[^,.;:!?]*)?/iu, 'quando si usa'],
+  [/\b(?:mirat|finalizzat|orientat|dedicat|volt)[oaie]\s+(?:alla|al|a)\s+(?:(?:risoluzion|guarigion|eliminazion|soluzion|scomparsa|cura)[a-zA-ZÀ-ÖØ-öø-ɏ]*)\s+(?:(?:definitiv|complet|duratur|total|rapid|veloc)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+)?(?:della|del|dello|dei|degli|delle|di|dall['’]|della?)\s*([^.;:!?]*?)(?=,\s+(?:migliorand|garantend|assicurand|restituend|ridonand)[a-zA-ZÀ-ÖØ-öø-ɏ]*|[.;:!?]|$)/iu,
     (_t: string, elenco: string) => `per chi soffre di ${SENZA_ARTICOLI(elenco.trim())}`],
-  [/,\s+(?:migliorand|garantend|assicurand|restituend|ridonand)\p{L}*\s+[^.;:!?]*/iu, ''],
+  [/,\s+(?:migliorand|garantend|assicurand|restituend|ridonand)[a-zA-ZÀ-ÖØ-öø-ɏ]*\s+[^.;:!?]*/iu, ''],
 ];
 
 /** La frase con le riscritture fisse (vuota se nessuna si applica). */
