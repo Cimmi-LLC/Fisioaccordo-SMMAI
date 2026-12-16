@@ -25,6 +25,7 @@ import {
   tempiDaParole, temaChiedeFattiStudio, tipiGancio, vociPersona, type AngoloReel, type PezziScript,
   scriptConChiValuta, scriptSenzaDatiInventati,
 } from "../_shared/brand/copioneReel.ts";
+import { angoliSenzaRipetizioni } from "../_shared/brand/lottoReel.ts";
 import { AVVISO_TELEFONO, femminileATu, jsonDaTesto, letturaGemini, parlaDiDonne, primaPersonaSingolare, regolaGenereDiChiAscolta, telefoniDetti, vociAlVoi } from "../_shared/brand/parlato.ts";
 import { pluraleConIo } from "../_shared/brand/postCaroselli.ts";
 
@@ -183,8 +184,9 @@ serve(async (req) => {
             });
           }
 
-          // Limite: 25 chiamate al minuto. Un lotto da 10 ne fa fino a 20
-          // (1 per gli angoli, 10 script, fino a 9 riscritture dei doppioni).
+          // Limite: 25 chiamate al minuto. Un lotto da 10 ne fa fino a 24
+          // (1 per gli angoli, 10 script, fino a 9 riscritture dei doppioni e il
+          // secondo giro, che l'app ferma a CHIAMATE_PER_LOTTO).
           const rl = await requireWithinRateLimit(supabase, user.id, "generate-reel-script", 25, 60);
           if (!rl.ok) {
             return new Response(JSON.stringify({ error: rl.error }), {
@@ -382,7 +384,7 @@ Proponi ESATTAMENTE ${n} angoli. Per ognuno:
 - "perche": perché succede, il meccanismo che il reel spiega, in una frase semplice; un perché DIVERSO per ogni angolo, anche quando l'angolo è un errore, un segnale o un'abitudine (se un angolo spiega con ${E.perche}, nessun altro usa questa spiegazione);
 - "gancio": la prima frase detta, al massimo ${Math.round(SECONDI_GANCIO_MAX * PAROLE_AL_SECONDO)} parole, con chi è il video e il suo problema; niente numeri di cose («due abitudini», «tre errori»): il reel ne spiega una sola;
 - "errore": solo per «negativo», l'errore concreto in parole semplici (es. «${E.erroreConcreto}»), che il reel dirà subito; altrimenti "";
-- "azione": ${visitaEsame ? "UNA cosa da sapere prima di venire, DIVERSA per ogni angolo (come si svolge, cosa portare, cosa chiedere in segreteria): mai un esercizio, un gesto col corpo, una respirazione o un autotest" : movimento ? "UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento)" : `UNA cosa concreta e sicura da provare da soli (${E.azioneSicura}), DIVERSA per ogni angolo (mai due volte la stessa)`};
+- "azione": ${visitaEsame ? "UNA cosa da sapere prima di venire, DIVERSA per ogni angolo (come si svolge, cosa portare, cosa chiedere quando prenoti; i referti o i farmaci da portare in UN angolo solo): mai un esercizio, un gesto col corpo, una respirazione o un autotest, mai «non serve» per una cosa che il medico può chiedere durante l'esame" : movimento ? "UN gesto concreto e sicuro da provare da soli, DIVERSO per ogni angolo (mai due volte lo stesso test o lo stesso movimento)" : `UNA cosa concreta e sicura da provare da soli (${E.azioneSicura}), DIVERSA per ogni angolo (mai due volte la stessa)`};
 - "parola_cta": la parola da scrivere nei commenti, in maiuscolo, legata a QUESTO angolo e DIVERSA per ogni angolo (${movimento ? "non tutte la stessa zona del corpo" : "non tutte la stessa parola"}).
 Gli angoli sono diversi ma NON si contraddicono: se un angolo dice che una cosa non c'entra (${E.nonCause}), nessun altro la mette fra le cause, e viceversa.
 
@@ -410,6 +412,9 @@ Rispondi con {"angoli":[{"tipo_gancio":"…","titolo":"…","idea":"…","perche
       else if (lettura) console.warn("generate-reel-script: angoli non letti", { motivo: lettura.motivo, blocco: lettura.blocco, lunghezza: lettura.testo.length });
       // Tema di un'altra professione: niente parola della CTA come DIETA.
       if (altraProfessione) angoli = angoli.map((a) => (ctaSulCampoAltrui(a.parola_cta) ? { ...a, parola_cta: "" } : a));
+      // Prova degli 80 script (16/12/2026): una parola vuota la sceglieva ogni
+      // script da sé, e due scrivevano la stessa.
+      else angoli = angoliSenzaRipetizioni(angoli, { visita: visitaEsame });
       // Gli angoli mancanti li sceglie ogni script da sé (tipo di gancio a rotazione).
       return json({ angoli, avvisi });
     }
@@ -435,7 +440,7 @@ STRUTTURA (5 sezioni, in quest'ordine):
 1. GANCIO: per chi è il video e il suo problema, nella prima frase. Mai annunciare cosa dirai dopo («Oggi ti spiego…», «Resta fino alla fine»): la risposta arriva subito. Se il gancio promette un numero di cose («due abitudini», «tre errori»), lo script le dice tutte, una per una; meglio un gancio su una cosa sola.
 2. RISPOSTA: la cosa che la persona non sa, detta subito, in una o due frasi. Niente domande di fila senza informazione.
 3. SPIEGAZIONE: il meccanismo in parole semplici (${E.meccanismo}), con un'immagine che resta in testa ed è corretta (es. «${E.immagine}»). È il meccanismo che convince.
-${visitaEsame ? `4. AZIONE (in questo script la casella si chiama «${nomeAzione}»): il tema è una visita o un esame, quindi NIENTE esercizi, gesti col corpo, respirazioni o autotest da fare a casa. Di' in una o due frasi ${angolo ? "la cosa da sapere dell'angolo di questo script (in «Azione da far provare» qui sotto): i referti o l'elenco dei farmaci solo se l'angolo parla di questo (gli altri script del lotto hanno ognuno la sua cosa)" : "come si svolge e cosa portare (i referti e gli esami già fatti, l'elenco dei farmaci che prendi)"}, usando solo i Fatti del Kit e quello che vale per ogni visita. Durata, costi, digiuno, farmaci da sospendere e ogni altra preparazione si dicono solo se sono nei Fatti del Kit: altrimenti di' di chiederli in segreteria quando si prenota. Niente frase di cautela.` : `4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}`}
+${visitaEsame ? `4. AZIONE (in questo script la casella si chiama «${nomeAzione}»): il tema è una visita o un esame, quindi NIENTE esercizi, gesti col corpo, respirazioni o autotest da fare a casa. Di' in una o due frasi ${angolo ? "la cosa da sapere dell'angolo di questo script (in «Azione da far provare» qui sotto): i referti o l'elenco dei farmaci solo se l'angolo parla di questo (gli altri script del lotto hanno ognuno la sua cosa)" : "come si svolge e cosa portare (i referti e gli esami già fatti, l'elenco dei farmaci che prendi)"}, usando solo i Fatti del Kit e quello che vale per ogni visita. Durata, costi, digiuno, farmaci da sospendere e ogni altra preparazione si dicono solo se sono nei Fatti del Kit: altrimenti di' di chiederli in segreteria quando si prenota. Niente frase di cautela, e dopo l'elenco dei farmaci da portare niente «Se te l'ha indicato il medico…». Mai dire che non serve una cosa che il medico può chiedere durante l'esame (trattenere il respiro, cambiare posizione, stare fermi). Mai inventare cose ${delLuogo(prof.profile)} (un'app, una bacheca, strumenti speciali, il referto pronto subito) che i Fatti del Kit non dicono.` : `4. AZIONE: UNA cosa concreta che la persona può fare o provare da sola, oggi o domattina, con quando e come (es. «${E.azione}»). Deve essere sicura per chiunque: ${E.azioneSicura}, mai un esercizio rischioso o una cura. Non vale «${E.azioneVaga}»: serve ${movimento ? "un gesto da fare" : "una cosa da fare"}.${sanitario ? ` Se l'azione è un gesto col corpo, un esercizio o un autotest, o nomina un sintomo, chiudila, con qualunque tono, con: «${FRASE_CAUTELA}». Se è annotare, osservare, scrivere o prenotare, niente frase di cautela.` : ""}`}
 5. CTA: una sola, sul TEMA del video, con una parola chiave da scrivere nei commenti legata al tema (es. «Se ti riconosci, scrivi${isPlural ? "ci" : "mi"} ${E.parolaCta} nei commenti e ti ${isPlural ? "diciamo" : "dico"} cosa guardare»). Niente link, niente «contattaci ora», niente servizi ${delLuogo(prof.profile)} che c'entrano con un altro tema.${altraProfessione ? ` Il tema è di un'altra professione: la parola chiave è sul TUO lavoro (${campoMio}), ${fisioDiSempre ? "mai DIETA, FARMACI o simili" : "mai una parola del campo di un altro (DIETA, FARMACI e simili, se non sono il tuo lavoro)"}, e niente invito a iniziare un percorso ${inLuogo} per quella parte.` : ""}
 
 TESTO A SCHERMO: la maggior parte guarda senza audio. Per ogni sezione scrivi il testo in sovrimpressione: massimo 7 parole, dice la stessa cosa del parlato (il gancio a schermo deve fermare anche senza audio).
@@ -444,7 +449,7 @@ INQUADRATURA: per ogni sezione cosa si vede (${E.inquadratura}). Senza secondi: 
 
 HASHTAG: 5-8, come nei post: sul TEMA del video (${movimento ? "zona, sintomo, gesto di cui parla" : "l'argomento, il problema o l'abitudine di cui parla"})${citta ? ` e sulla città ${delLuogo(prof.profile)} (${citta})` : ""}. Puoi partire da questo elenco: ${nicchia.join(", ") || (prof.source !== "default" ? prof.label : "le parole del tema")}. Al massimo due sulla professione o sui servizi ${delLuogo(prof.profile)}, e solo se c'entrano col tema${fuoriRegole && !esteticaSua ? "; su questo tema NESSUN hashtag della professione (niente #fisioterapia, #osteopatia, #medicinadellosport)" : ""}. Mai parole prese dal titolo, mai generici come «salute», «benessere», «trattamento», «dolori», «terapia» o «manuale».
 
-RILETTURA: prima di rispondere rileggi ogni frase come un correttore. Nessuna parola storpiata, niente «del eco» al posto di «dell'eco» o «visita dermatologa» al posto di «visita dermatologica», nessuna parola o verbo ripetuto nella stessa frase («non sfrutta… ma sfrutta»), nessuna frase detta due volte.
+RILETTURA: prima di rispondere rileggi ogni frase come un correttore. Nessuna parola storpiata, niente «del eco» o «dell ecografia» al posto di «dell'eco» e «dell'ecografia», niente «gia» al posto di «già», niente «visita dermatologa» al posto di «visita dermatologica», nessuna parola o verbo ripetuto nella stessa frase («non sfrutta… ma sfrutta»), nessuna frase detta due volte.
 ${brandContext}
 
 ${regoleComuni}
@@ -587,17 +592,19 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       if (sanitario) caption = captionConRimandoMedico(captionCautelaSoloSeServe(caption, { conAzione }));
       // Prova del 10/12/2026: «Come riconoscere un melanoma da soli» restava
       // nel titolo 10 volte su 10.
-      const titolo = String(detto.titolo || p?.titolo_reel || "");
+      // Prova degli 80 script (16/12/2026): «Le due fasi principali dell ecografia».
+      const titolo = senzaRefusi(String(detto.titolo || p?.titolo_reel || ""));
       return { ...p, titolo_reel: sanitario ? senzaDiagnosiDaSoli(titolo) : titolo, sezioni, caption_instagram: caption };
     };
     parsed = finalizza(parsed);
 
     // I numeri dell'AZIONE (es. «per un minuto») sono dosi del gesto, non fatti
-    // sullo studio: stanno fra le fonti come il Kit. Rev8 (note v6): la
+    // sullo studio: si passano a parte (`dosi`). Prova degli 80 script
+    // (16/12/2026): prima l'AZIONE stava fra le fonti, e quello che lo script si
+    // era inventato lì passava per «scritto nel Kit». Rev8 (note v6): la
     // richiesta non sta più fra le fonti, ma a parte, così parcheggio,
     // indirizzo e frasi «in studio…» si confrontano col Kit sul testo finito
     // (un parcheggio inventato passava perché il tema lo nominava).
-    const fontiDi = (p: any) => [testoKit, pezziDelloScript(sezioniDi(p)).azione].join("\n");
     // `completo` aggiunge i dati chiesti che i Fatti dello studio non hanno
     // (costo, parcheggio): vanno detti a chi registra, non fatti correggere al
     // modello, che li inventerebbe.
@@ -609,7 +616,8 @@ Rispondi con questo JSON (i valori sono esempi della forma, non da copiare):
       return avvisiSemaforo(testoScript(p), {
         sanitario,
         coseDaNonDire,
-        fonti: fontiDi(p),
+        fonti: testoKit,
+        dosi: pezzi.azione,
         oggi,
         ultimi,
         nuovo: { titolo: p?.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta, formato: "reel" as const },

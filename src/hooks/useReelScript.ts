@@ -8,15 +8,22 @@ import { messaggioErrore } from '@/lib/errors';
 import { fraseScriptInArchivio, fraseScriptNonUsciti, fraseScriptNonUscitiBreve } from '@/lib/frasiScript';
 import { archiveContent } from '@/services/archiveService';
 import {
-  avvisiConRichiesta, contraddizioniCon, daRiscrivereNelLotto, doppioneDi, pezziDelloScript, scriptDaRiprovare, testoReelPerArchivio,
+  avvisiConRichiesta, pezziDelloScript, scriptDaRiprovare, temaDiVisitaOEsame, testoReelPerArchivio,
   titoliDiversi, type AngoloReel, type PezziScript,
 } from '@/lib/brand/copioneReel';
+import { avvisiRipetizioni, lottoRiscritto, lottoSenzaRipetizioni } from '@/lib/brand/lottoReel';
 import { brandSanitario } from '@/lib/semaforoBrand';
 import type { ContenutoPrecedente } from '@/lib/brand/semaforo';
 import type { DomandaReel, ReelScript } from '@/types/reel';
 
 type Durata = 30 | 45 | 60;
 export type FaseReel = 'angoli' | 'script' | 'riprova' | 'doppioni' | 'salvataggio' | null;
+
+/**
+ * Le chiamate di un lotto, angoli e nuovi tentativi compresi: la funzione ne
+ * accetta 25 al minuto, e oltre risponde «troppe richieste».
+ */
+const CHIAMATE_PER_LOTTO = 24;
 
 interface Richiesta { topic: string; qty: number; durata: Durata }
 
@@ -27,11 +34,6 @@ interface Richiesta { topic: string; qty: number; durata: Durata }
  */
 function pezziDaAngolo(a: AngoloReel): PezziScript {
   return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '', perche: a.perche || '', titolo: a.titolo || '' };
-}
-
-/** Il parlato intero di uno script, per confrontare le tesi del lotto. */
-function parlatoDi(s: ReelScript): string {
-  return (Array.isArray(s?.sezioni) ? s.sezioni : []).map((x) => String(x?.testo || '')).join(' ');
 }
 
 export const useReelScript = () => {
@@ -83,7 +85,9 @@ export const useReelScript = () => {
 
     // Angoli e copioni sono una generazione sola nella coda della scheda.
     const gruppoReel = nuovoGruppo('reel');
+    let chiamate = 0;
     const chiama = async (body: Record<string, unknown>) => {
+      chiamate++;
       const { data, error } = await invocaFunzione('generate-reel-script', {
         body: { topic: tema, brandId: activeBrandId, durata, ...body },
       }, { gruppo: gruppoReel, nome: 'Copione del reel' });
@@ -167,34 +171,31 @@ export const useReelScript = () => {
       // riscrive una volta, con le tesi degli altri da non contraddire.
       // Prova delle dieci generazioni (10/12/2026): anche il titolo e la cosa
       // da portare alla visita («Come si svolge l'ecografia» tre volte).
-      const daRifare = daRiscrivereNelLotto(lotto.map((x) => pezziDelloScript(x.s.sezioni, x.s.titolo_reel)), lotto.map((x) => parlatoDi(x.s)));
-      if (daRifare.length > 0) {
-        setFase('doppioni');
-        await Promise.all(daRifare.map(async ({ indice }) => {
-          const altriScript = lotto.filter((_, k) => k !== indice);
+      // Prova degli 80 script (16/12/2026): in 5 lotti su 10 restava un
+      // doppione. Ora i giri sono due, e una riscrittura si tiene se ripete
+      // meno cose di prima (lottoRiscritto).
+      const riscritti = await lottoRiscritto(lotto.map((x) => x.s), {
+        restano: () => CHIAMATE_PER_LOTTO - chiamate,
+        suInizio: () => setFase('doppioni'),
+        riscrivi: (indice, altri) => chiama({
+          variante: lotto[indice].i,
+          totale: count,
+          angolo: angoli[lotto[indice].i],
           // Con il «perché» del loro angolo: la riscrittura non spiega come loro.
-          const altri = altriScript.map((x) => ({ ...pezziDelloScript(x.s.sezioni, x.s.titolo_reel), perche: angoli[x.i]?.perche || '' }));
-          try {
-            const nuovo = await chiama({
-              variante: lotto[indice].i,
-              totale: count,
-              angolo: angoli[lotto[indice].i],
-              altri,
-              confermaTema: true,
-              rifai: true,
-            }) as ReelScript;
-            if (
-              Array.isArray(nuovo?.sezioni) &&
-              doppioneDi(pezziDelloScript(nuovo.sezioni, nuovo.titolo_reel), altri).length === 0 &&
-              contraddizioniCon(parlatoDi(nuovo), altriScript.map((x) => ({ testo: parlatoDi(x.s) }))).length === 0
-            ) {
-              lotto[indice] = { ...lotto[indice], s: nuovo };
-            }
-          } catch (e) {
-            console.warn('[reel] riscrittura nel lotto non riuscita:', e);
-          }
-        }));
-      }
+          altri: altri.map((x) => ({ ...pezziDelloScript(x.script.sezioni, x.script.titolo_reel), perche: angoli[lotto[x.indice].i]?.perche || '' })),
+          confermaTema: true,
+          rifai: true,
+        }) as Promise<ReelScript>,
+      });
+
+      // Parola da commentare e cosa da portare ancora doppie: si sistemano
+      // qui, senza il modello. Quello che resta si dice a chi registra.
+      const senzaRipetizioni = lottoSenzaRipetizioni(riscritti, {
+        parole: lotto.map((x) => angoli[x.i]?.parola_cta),
+        visita: temaDiVisitaOEsame(tema),
+        durata,
+      });
+      lotto.forEach((x, k) => { x.s = senzaRipetizioni[k]; });
 
       // Titoli diversi anche in Archivio: un titolo quasi uguale a uno di
       // prima prende la prima frase del suo gancio.
@@ -209,6 +210,7 @@ export const useReelScript = () => {
       setAvvisi(avvisiConRichiesta([
         ...avvisiLotto,
         ...finiti.flatMap((s) => s.avvisi || []),
+        ...avvisiRipetizioni(finiti),
         ...(falliti > 0 ? [fraseScriptNonUsciti(falliti, count)] : []),
       ], tema, brandSanitario(activeBrand)));
 

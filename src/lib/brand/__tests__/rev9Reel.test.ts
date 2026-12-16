@@ -267,7 +267,8 @@ describe('v7 · 5. lotto: tesi che non si contraddicono, script falliti, durata'
     expect(f).toMatch(/for \(let giro = 1; giro <= 2/);
     const h = leggi('src/hooks/useReelScript.ts');
     expect(h).toContain("tesi: a.idea || a.titolo || ''");
-    expect(h).toContain('daRiscrivereNelLotto(');
+    expect(h).toContain('await lottoRiscritto(');
+    expect(leggi('src/lib/brand/lottoReel.ts')).toContain('daRiscrivereNelLotto(');
   });
 });
 

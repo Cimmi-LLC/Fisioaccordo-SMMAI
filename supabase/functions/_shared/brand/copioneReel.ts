@@ -22,8 +22,8 @@
 // (pluraleConIo, dal 09/12/2026), specchiati anche loro.
 
 import {
-  FRASE_CAUTELA, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, refusiDelTesto, rimandoConSoggetto, senzaRefusi, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
-  promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, toccaFarmaci, type ContenutoPrecedente, type Voce,
+  FRASE_CAUTELA, FRASE_MEDICO_CON_SOGGETTO, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, refusiDelTesto, rimandoConSoggetto, senzaRefusi, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
+  promozioniSanitarie, regolaAltraProfessione, richiestaRiscritta, semaforo, storieConEsito, farmaciDaRimandare, fraseDelRimando, senzaRimandoFuoriPosto, type ContenutoPrecedente, type Voce,
   avvisoDiagnosiDaSoli, chiFaLaDiagnosi, diagnosiDaSoli, fraseChiValuta, fraseChiediDato, fraseCheRimanda, istruzioneDiagnosiDaSoli, nominaChiValuta,
   senzaDatiChiestiInventati, senzaDiagnosiDaSoli,
 } from './semaforo.ts';
@@ -270,7 +270,7 @@ const RIMANDO_AL_MEDICO = /(?:^|[^\p{L}])(?:medic[oi]|professionist\p{L}*|specia
 
 /** Il gesto dell'azione, senza le frasi di cautela (quella fissa e quelle scritte dal modello che rimandano al medico). */
 export function gestoDellAzione(azione: unknown): string {
-  const t = String(azione ?? '').split(FRASE_CAUTELA).join(' ').split(FRASE_MEDICO_FARMACI).join(' ');
+  const t = String(azione ?? '').split(FRASE_CAUTELA).join(' ').split(FRASE_MEDICO_FARMACI).join(' ').split(FRASE_MEDICO_CON_SOGGETTO).join(' ');
   return (t.match(/[^.!?\n]+[.!?]*/gu) || [])
     .filter((f) => !RIMANDO_AL_MEDICO.test(f))
     .join(' ').replace(/\s+/g, ' ').trim();
@@ -746,7 +746,7 @@ export function azionePerIlPaziente(testo: unknown): boolean {
 
 /** Il testo senza la frase di cautela e quella sul medico (sono fisse, non dicono cosa chiede lo script). */
 function senzaFrasiFisse(t: string): string {
-  return t.split(FRASE_CAUTELA).join(' ').split(FRASE_MEDICO_FARMACI).join(' ');
+  return t.split(FRASE_CAUTELA).join(' ').split(FRASE_MEDICO_FARMACI).join(' ').split(FRASE_MEDICO_CON_SOGGETTO).join(' ');
 }
 
 /** La cautela serve? Un gesto nell'AZIONE o un autotest che il semaforo vede, senza contare la cautela già scritta. */
@@ -835,19 +835,22 @@ export function captionConCautela(caption: string, opz: { conAzione?: boolean } 
 export function rimandoMedicoNelloScript<T extends { nome: string; testo: string }>(sezioniArrivate: T[]): T[] {
   // Revisione 16 (note v9): «Se te li ha indicati, continua a seguire le sue
   // indicazioni» prende il soggetto, e non si aggiunge la frase una seconda volta.
-  const sezioni = sezioniArrivate.map((s) => { const testo = rimandoConSoggetto(s.testo); return testo === s.testo ? s : { ...s, testo }; });
+  // Prova degli 80 script (16/12/2026): dopo «porta l'elenco dei farmaci» la
+  // frase non c'entra, e se l'ha scritta il modello si toglie.
+  const arrivato = sezioniArrivate.map((s) => s.testo).join(' ');
+  const sezioni = sezioniArrivate.map((s) => { const testo = senzaRimandoFuoriPosto(rimandoConSoggetto(s.testo), arrivato); return testo === s.testo ? s : { ...s, testo }; });
   const tutto = sezioni.map((s) => s.testo).join(' ').trim();
-  if (!toccaFarmaci(tutto) || conRimandoMedico(tutto) === tutto) return sezioni;
-  const i = sezioni.findIndex((s) => toccaFarmaci(s.testo));
+  if (!farmaciDaRimandare(tutto) || conRimandoMedico(tutto) === tutto) return sezioni;
+  const i = sezioni.findIndex((s) => farmaciDaRimandare(s.testo));
   if (i < 0) return sezioni;
   return sezioni.map((s, k) => (k === i ? { ...s, testo: conRimandoMedico(s.testo) } : s));
 }
 
-/** Lo stesso rimando al medico nella caption, prima della riga della CTA. */
+/** Lo stesso rimando al medico nella caption, prima della riga della CTA; via se i farmaci sono solo l'elenco da portare. */
 export function captionConRimandoMedico(caption: string): string {
-  const c = String(caption || '');
-  if (!toccaFarmaci(c) || conRimandoMedico(c.trim()) === c.trim()) return c;
-  return fraseNellaCaption(c, FRASE_MEDICO_FARMACI);
+  const c = senzaRimandoFuoriPosto(String(caption || ''));
+  if (!farmaciDaRimandare(c) || conRimandoMedico(c.trim()) === c.trim()) return c;
+  return fraseNellaCaption(c, fraseDelRimando(c));
 }
 
 // ── Diagnosi da soli e dati inventati nello script finito (prova del 10/12/2026) ──

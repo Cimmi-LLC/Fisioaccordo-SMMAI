@@ -12,7 +12,7 @@
 import { claimSanitari } from './metodoCopy.ts';
 import { distrettiIn } from './fotoStorie.ts';
 import {
-  alSingolare, applicaVoce, calendarioPerPrompt, farmaciSenzaMedico, formuleDaVenditore, giorniSbagliati, promozioniSanitarie, toccaFarmaci,
+  alSingolare, applicaVoce, calendarioPerPrompt, farmaciDaRimandare, farmaciSenzaMedico, formuleDaVenditore, giorniSbagliati, promozioniSanitarie, toccaFarmaci,
   FRASE_MEDICO_CON_SOGGETTO, FRASE_MEDICO_FARMACI, haRimandoMedico, type ContenutoPrecedente, type RigaSemaforo, type Voce,
 } from './semaforo.ts';
 
@@ -873,7 +873,9 @@ export function captionConFraseMedico(caption: string, testoIntero: string): str
   const c = String(caption || '').trim();
   // Revisione 16 (note v9): se la didascalia dice già di seguire il medico,
   // con qualunque formula, la frase non si aggiunge una seconda volta.
-  if (!toccaFarmaci(testoIntero) || senzaAccenti(c).includes(senzaAccenti(FRASE_MEDICO_FARMACI)) || haRimandoMedico(c)) return c;
+  // Prova degli 80 script (16/12/2026): l'elenco dei farmaci da portare alla
+  // visita non chiede la frase.
+  if (!farmaciDaRimandare(testoIntero) || senzaAccenti(c).includes(senzaAccenti(FRASE_MEDICO_FARMACI)) || haRimandoMedico(c)) return c;
   // Dove il farmaco non è nominato «te l'ha indicato» resta senza soggetto.
   const frase = toccaFarmaci(c) ? FRASE_MEDICO_FARMACI : FRASE_MEDICO_CON_SOGGETTO;
   if (!c) return frase;
@@ -892,7 +894,7 @@ export function captionConFraseMedico(caption: string, testoIntero: string): str
  */
 export function ultimaSlideConFraseMedico<T extends CopiaConCta>(c: T, testoIntero: string): T {
   const slides = Array.isArray(c.slides) ? c.slides : [];
-  if (slides.length < 2 || !toccaFarmaci(testoIntero)) return c;
+  if (slides.length < 2 || !farmaciDaRimandare(testoIntero)) return c;
   const ultima = slides[slides.length - 1];
   const testoDi = (s: Record<string, unknown>): string => ['titolo', 'testo', 'testo_cta', 'sottotitolo'].map((k) => (typeof s[k] === 'string' ? s[k] as string : '')).join('\n');
   const gia = testoDi(ultima);
