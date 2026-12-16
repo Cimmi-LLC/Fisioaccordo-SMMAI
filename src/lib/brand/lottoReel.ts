@@ -1,6 +1,6 @@
 // Gli script di un lotto non si ripetono: quello che si sistema senza il modello.
 // File PURO, specchiato in supabase/functions/_shared/brand/lottoReel.ts
-// (vedi mirrorSync.test): importa solo copioneReel.ts.
+// (vedi mirrorSync.test): importa solo copioneReel.ts e chiusuraReel.ts.
 //
 // Prova degli 80 script (16/12/2026): in 5 lotti su 10 restavano due script
 // con la stessa parola da commentare («ECO», «SONDA») o con «porta i referti»
@@ -17,6 +17,7 @@ import {
   contaParole, contraddizioniCon, coseDaPortare, ctaSulCampoAltrui, daRiscrivereNelLotto, doppioneDi, doppioniNelLotto, eSezione, parolaDellaCta, pezziDelloScript, tempiDaParole,
   type AngoloReel, type PezziScript,
 } from './copioneReel.ts';
+import { scriptConChiusuraNuova, stessaChiusura } from './chiusuraReel.ts';
 
 interface SezioneDelLotto { nome: string; testo: string; testo_a_schermo?: string; timing?: string; etichetta?: string }
 interface ScriptDelLotto {
@@ -192,7 +193,7 @@ function conSezioni<T extends ScriptDelLotto>(s: T, sezioni: SezioneDelLotto[], 
  */
 export function lottoSenzaRipetizioni<T extends ScriptDelLotto>(
   lotto: T[],
-  opz: { parole?: Array<string | null | undefined>; visita?: boolean; durata?: number } = {},
+  opz: { parole?: Array<string | null | undefined>; visita?: boolean; durata?: number; io?: boolean; ultime?: Array<string | null | undefined> } = {},
 ): T[] {
   const out = [...(Array.isArray(lotto) ? lotto : [])];
 
@@ -210,6 +211,16 @@ export function lottoSenzaRipetizioni<T extends ScriptDelLotto>(
     // «scrivi eco» in minuscolo non si è cambiato: resta com'è, lo dice l'avviso.
     if (parolaDellaCta(pezziDelloScript(sezioni).cta) === parola) continue;
     out[j] = conSezioni(out[j], sezioni, cambiaParola(String(out[j].caption_instagram || ''), parola, nuova));
+  }
+
+  // Prova dal vivo del 16/12/2026: la stessa chiusura in tutti e cinque gli
+  // script, con una parola diversa ogni volta.
+  for (let j = 1; j < out.length; j++) {
+    const nuovo = scriptConChiusuraNuova(
+      { sezioni: out[j].sezioni || [], caption: String(out[j].caption_instagram || '') },
+      { variante: j, altre: out.filter((_, i) => i !== j).map((s) => pezziDi(s).cta), ultime: opz.ultime, io: opz.io, visita: opz.visita },
+    );
+    if (nuovo.cambiata && out.slice(0, j).some((s) => stessaChiusura(pezziDi(s).cta, pezziDi(out[j]).cta))) out[j] = conSezioni(out[j], nuovo.sezioni, nuovo.caption);
   }
 
   for (let j = 1; j < out.length; j++) {

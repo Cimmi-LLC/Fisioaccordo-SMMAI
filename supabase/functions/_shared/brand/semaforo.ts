@@ -600,7 +600,7 @@ const RIMANDO_MEDICO = /\bindicazion\p{L}*\s+del\s+(?:tuo\s+)?medic|\bte\s+(?:l'
 const FARMACI_IN_ELENCO = String.raw`(?:farmac[oi]|medicin[ae]|medicinal[ei]|pastigli[ae]|pillol[ae])`;
 const CHE_PRENDI = String.raw`(?:\s+(?:che\s+)?(?:(?:già|ora|adesso)\s+)?(?:prendi|assumi|usi|stai\s+(?:prendendo|assumendo|usando))(?:\s+(?:abitualmente|regolarmente|di\s+solito|ogni\s+giorno|tutti\s+i\s+giorni|attualmente|adesso|ora|già))?)`;
 const ELENCO_DEI_FARMACI = new RegExp(
-  String.raw`(?:^|[^\p{L}])(?:elenco|lista|nota|foglio|nomi?)(?:\s+(?:complet|aggiornat|scritt|precis)\p{L}*)?\s+(?:de[il]|delle|della|di|con\s+(?:i|le))\s+(?:(?:tutti\s+i|tutte\s+le|tuoi|tue|eventuali|vari)\s+)*${FARMACI_IN_ELENCO}(?![\p{L}])${CHE_PRENDI}?`
+  String.raw`(?:^|[^\p{L}])(?:elenco|lista|nota|foglio|nomi?)(?:\s+(?:complet|aggiornat|scritt|precis)\p{L}*)?\s+(?:de[il]|delle|della|di|con(?=\s+tutt)|con\s+(?:i|le))\s+(?:(?:tutti\s+i|tutte\s+le|tuoi|tue|eventuali|vari)\s+)*${FARMACI_IN_ELENCO}(?![\p{L}])${CHE_PRENDI}?`
   + String.raw`|(?:^|[^\p{L}])(?:porta(?:re|ti)?|annota(?:re)?|scrivi(?:ti)?|scrivere|segna(?:re|ti)?|segnala(?:re)?|comunica(?:re)?|riferisci|riferire|elenca(?:re)?|di['’]|dire|ricordat?i)(?![\p{L}])[^.!?\n]{0,60}?[^\p{L}](?:i|le|quali|eventuali)\s+(?:tuoi\s+|tue\s+)?${FARMACI_IN_ELENCO}(?:${CHE_PRENDI}|\s+in\s+uso)`,
   'giu',
 );
@@ -618,9 +618,10 @@ export function farmaciDaRimandare(testo: unknown): boolean {
 // La frase fissa, come la scrive lo strumento o come la riscrive il modello.
 const FRASE_DEL_RIMANDO = /^\s*se\s+te\s+(?:l['’]\s*|l[ioae]\s+)ha(?:nno)?\s+(?:indicat|prescritt|consigliat)\p{L}*\s+(?:il|un|i)\s+(?:tuo\s+)?medic[oi]\s*,\s*(?:continua\s+a\s+seguire|segui)\s+le\s+(?:sue|loro)\s+indicazioni\s*[.!]*\s*$/iu;
 
-// «Per ogni dubbio sulla gestione dei farmaci…»: «te l'ha indicato» non ha a
-// cosa riferirsi, la frase prende il soggetto.
-const FARMACI_IN_GENERALE = /(?:^|[^\p{L}])(?:(?:gestion|assunzion|sospension|interruzion|uso)\p{L}*\s+(?:de[il]|delle|della|di)\s+(?:(?:tuoi|tue|eventuali)\s+)?(?:farmac|medicin)\p{L}*|(?:farmac|medicin)\p{L}*\s+da\s+(?:sospendere|interrompere|prendere|assumere|evitare))(?![\p{L}])/iu;
+// «Per ogni dubbio sulla gestione dei farmaci…», «puoi evitare questo errore
+// con i farmaci»: «te l'ha indicato» non ha a cosa riferirsi, la frase prende
+// il soggetto.
+const FARMACI_IN_GENERALE = /(?:^|[^\p{L}])(?:(?:gestion|assunzion|sospension|interruzion|uso)\p{L}*\s+(?:de[il]|delle|della|di)\s+(?:(?:tuoi|tue|eventuali)\s+)?(?:farmac|medicin)\p{L}*|(?:farmac|medicin)\p{L}*\s+da\s+(?:sospendere|interrompere|prendere|assumere|evitare|indicare|segnalare)|(?:error[ei]|attenzion[ei]|dubbi[o]?|informazion[ei]|domand[ae])\s+(?:\p{L}+\s+){0,2}(?:con\s+(?:i|le)|su(?:i|lle)|riguard\p{L}*\s+(?:i|le|ai|alle))\s+(?:(?:tuoi|tue)\s+)?(?:farmac|medicin)\p{L}*)(?![\p{L}])/iu;
 
 /** La frase sul medico giusta per il testo: quella fissa, o quella col soggetto se parla dei farmaci in generale. */
 export function fraseDelRimando(testo: unknown): string {
@@ -819,6 +820,11 @@ const PAROLE_SENZA_ACCENTO = new RegExp(
   'gu',
 );
 
+// Prova dal vivo del 16/12/2026: «lo specialista spenge le luci» nel titolo.
+// «Spengo» e «spengono» sono giusti e restano.
+const VERBI_REGIONALI: Record<string, string> = { spenge: 'spegne', spengi: 'spegni', spengere: 'spegnere', spengiamo: 'spegniamo', spengete: 'spegnete', spengendo: 'spegnendo', spengerà: 'spegnerà' };
+const PAROLE_REGIONALI = new RegExp(String.raw`(^|[^\p{L}\p{N}#@/._-])(${Object.keys(VERBI_REGIONALI).map((w) => `[${w[0]}${w[0].toLocaleUpperCase('it')}]${w.slice(1)}`).join('|')})(?![\p{L}\p{N}_@/])`, 'gu');
+
 interface Refuso { indice: number; da: string; a: string }
 
 /** I refusi sicuri del testo, nell'ordine, con la parola giusta. */
@@ -840,6 +846,9 @@ function refusiSicuri(testo: string): Refuso[] {
   }
   for (const m of testo.matchAll(PAROLE_SENZA_ACCENTO)) {
     metti((m.index ?? 0) + m[1].length, m[0].slice(m[1].length), conMaiuscolaCome(m[2], SENZA_ACCENTO[m[2].toLocaleLowerCase('it')]));
+  }
+  for (const m of testo.matchAll(PAROLE_REGIONALI)) {
+    metti((m.index ?? 0) + m[1].length, m[2], conMaiuscolaCome(m[2], VERBI_REGIONALI[m[2].toLocaleLowerCase('it')]));
   }
   return out.sort((a, b) => a.indice - b.indice);
 }
@@ -1367,6 +1376,25 @@ function coseDelCentroInventate(testo: string, kit: string, chi: Chi, richiesta:
 // «spieghiamo sempre che ogni esame…»: un invito o un consiglio, non un fatto.
 const INVITO_O_CONSIGLIO = /^(?:puoi\s+(?:sempre\s+|anche\s+)?(?:chieder|domandar|prenotar|telefonar|chiamar|scriver)\p{L}*|chiedi|(?:ti\s+|vi\s+)?(?:consigli|invit|ricord|sugger|raccomand)\p{L}*\s|(?:ti\s+)?spieg(?:o|hiamo)\s+(?:sempre\s+)?che\s)/iu;
 
+// Prova dal vivo del 16/12/2026: «Quando arrivi da noi, ti fermi qualche minuto
+// sul lettino», «Quando arrivi nel centro per un'ecografia, controlliamo subito
+// i tuoi vecchi esami»: racconta il centro come «Nel nostro centro…», ma la
+// frase comincia in un altro modo e l'avviso non usciva. Conta solo se dopo la
+// virgola si dice cosa succede lì; «Quando arrivi da noi, porta i referti» è un
+// consiglio, «ti spieghiamo ogni passaggio» è cortesia.
+const DA_NOI = String.raw`(?:da\s+(?:noi|me)|in\s+(?:studio|ambulatorio|palestra|poliambulatorio)|(?:nel|al|in)\s+(?:(?:nostro|mio|questo)\s+)?(?:centro|studio|ambulatorio|poliambulatorio)(?!\s+(?:d(?:i|el|ello|ella|ei|egli|elle)\s|dell['’]|storic|citt|commercial|esatt|sportiv))|nella\s+(?:nostra|mia)\s+palestra)(?![\p{L}])`;
+const QUANDO_ARRIVI = new RegExp(String.raw`^\s*[«"“(]?\s*(?:e\s+|ma\s+|poi\s+)?(?:(?:quando|appena|una\s+volta\s+che)\s+(?:arriv|entr|vien|ti\s+present)\p{L}*\s+|prima\s+d(?:i|ell['’]|ella|el)\s*)[^,.!?\n]{0,60}?${DA_NOI}[^,.!?\n]{0,60},\s*`, 'iu');
+const COSA_SUCCEDE = new RegExp(String.raw`^(?:la\s+prima\s+cosa\s+che\s+facc(?:iamo|io)\s+è\s+(?!spieg)|(?:(?:ti|lo|la|li|le|subito|sempre|per\s+prima\s+cosa)\s+){0,2}(?!${DI_CORTESIA})\p{L}{3,}iamo(?![\p{L}])|(?:ti\s+(?:fermi|stendi|sdrai|siedi|accomodi|aspetta|aspettano|accoglie|trovi)|trovi|troverai|aspetti|resti|rimani)(?![\p{L}]))`, 'iu');
+
+/** La parte di frase che racconta cosa succede da chi pubblica, altrimenti ''. */
+function cosaSuccedeDaNoi(frase: string): string {
+  if (/\?\s*$/u.test(frase)) return '';
+  const inizio = frase.match(QUANDO_ARRIVI)?.[0];
+  if (!inizio) return '';
+  const resto = frase.slice(inizio.length);
+  return COSA_SUCCEDE.test(resto) ? resto.replace(/^la\s+prima\s+cosa\s+che\s+facc(?:iamo|io)\s+è\s+/iu, '') : '';
+}
+
 /**
  * Le frasi che raccontano lo studio con fatti che nel Brand Kit non ci sono:
  * quelle che cominciano con «In studio…» e quelle che nominano cose, strumenti
@@ -1379,8 +1407,9 @@ export function fattiSulloStudio(testo: string, kit: string, chiDato?: Chi, rich
   const K = new Set(String(kit || '').split('\n').flatMap((r) => paroleEDiNumeri(r)));
   const voci: Voce[] = [];
   for (const f of frasiDi(String(testo || ''))) {
-    if (!inizio.test(f)) continue;
-    const corpo = f.replace(inizio, '').replace(SCOPO_IN_CODA, '');
+    const succede = inizio.test(f) ? '' : cosaSuccedeDaNoi(f);
+    if (!succede && !inizio.test(f)) continue;
+    const corpo = (succede || f.replace(inizio, '')).replace(SCOPO_IN_CODA, '');
     const w = [...new Set(paroleEDiNumeri(corpo).filter((r) => !GENERICHE_STUDIO.has(r)))];
     // Un numero in lettere che il Kit non ha («dura novanta minuti» col Kit
     // che dice 50) è un fatto inventato anche se le altre parole ci sono.
@@ -2066,10 +2095,22 @@ export function causeOpposte(testoNuovo: string, ultimi: ContenutoPrecedente[] |
 }
 
 /** Blocco per i prompt: gli ultimi contenuti, da non ripetere e non smentire. */
-export function regolaUltimiContenuti(ultimi: ContenutoPrecedente[], massimo = 12): string {
+// Prova dal vivo del 16/12/2026: la stessa chiusura («Se vuoi conoscere ogni
+// dettaglio del percorso, scrivi X nei commenti e ti spieghiamo tutto») andava
+// da 0 script su 5 nel primo lotto a 5 su 5 nell'ultimo. Il modello la copiava
+// da questo elenco, dove la trovava sempre più volte. Con `soloParolaCta` (i
+// reel) della chiusura si dà solo la parola da commentare.
+const parolaInMaiuscolo = (cta: string): string => cta.match(/(?:^|[^\p{L}])([A-ZÀÈÉÌÒÙ]{3,})(?![\p{L}])/u)?.[1] || '';
+
+export function regolaUltimiContenuti(ultimi: ContenutoPrecedente[], massimo = 12, opz: { soloParolaCta?: boolean } = {}): string {
+  const chiusura = (cta?: string): string => {
+    if (!cta) return '';
+    const parola = opz.soloParolaCta ? parolaInMaiuscolo(cta) : '';
+    return parola ? `parola della chiusura: ${parola}` : opz.soloParolaCta ? '' : `chiusura: ${cta}`;
+  };
   const righe = (Array.isArray(ultimi) ? ultimi : [])
     .slice(0, massimo)
-    .map((u) => [u.formato && `[${u.formato}]`, u.titolo, u.tesi && `tesi: ${u.tesi}`, u.gancio && `gancio: ${u.gancio}`, u.cta && `chiusura: ${u.cta}`].filter(Boolean).join(' · '))
+    .map((u) => [u.formato && `[${u.formato}]`, u.titolo, u.tesi && `tesi: ${u.tesi}`, u.gancio && `gancio: ${u.gancio}`, chiusura(u.cta)].filter(Boolean).join(' · '))
     .filter(Boolean);
   if (righe.length === 0) return '';
   return `=== ULTIMI CONTENUTI DI QUESTO BRAND (post, storie, reel e copioni: non smentirli) ===
@@ -2753,6 +2794,7 @@ const NOMI_CLAIM: Record<string, string> = {
   'esito dato per certo': 'l\'esito dato per certo',
   'risultato con numero e tempo': 'i chili o i centimetri in un tempo',
   'nessun dolore promesso': '«senza dolore»',
+  'certezza promessa': 'la certezza assoluta',
 };
 
 /**

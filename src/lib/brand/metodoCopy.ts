@@ -368,6 +368,10 @@ const CLAIM_SANITARI: [RegExp, string][] = [
   // senza alcun fastidio per te»); con «alcun», «nessun», «il minimo» è una
   // promessa in qualunque frase, come «non sentirai dolore».
   [/(?:\b(?:muov\p{L}*|moviment[oi]|cammin\p{L}*|corr(?:i|ere|erai)|dorm\p{L}*|allen\p{L}*|vivere|vivi|vivrai|vita|giornat[ae]|nott[ei]|alzarti|piegarti|girarti|gioc\p{L}*|lavor\p{L}*|sport|sedut[ae]|trattament[oi]|terapi[ae]|metodo|percors[oi]|eserciz\p{L}*|guid(?:are|i)|esam[ei]|visit[ae]|ecografi\p{L}*|preliev[oi]|controll[oi]|procedur[ae]|manovr[ae]|massaggi\p{L}*|agopuntur\p{L}*|infiltrazion\p{L}*|iniezion\p{L}*|si\s+fa|si\s+fanno|si\s+svolg\p{L}*)\s+(?:[\p{L}']+\s+){0,2}senza\s+(?:più\s+|piu\s+)?(?:(?:il|i|alcun[oa]?|nessun[oa]?|il\s+minimo|troppo|troppi)\s+)?(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bindolor[ei]\b|\bsenza\s+(?:alcun[oa]?|nessun[oa]?|il\s+minimo|il\s+benché\s+minimo)\s+(?:dolor[ei]|male|fastidi[oi]?)(?![\p{L}])|\bnon\s+(?:sentirai|sentirete|proverai|avvertirai)\s+(?:(?:alcun[oa]?|nessun[oa]?|il\s+minimo)\s+)?(?:dolor[ei]|male|fastidi[oi]?|niente|nulla)(?![\p{L}]))/giu, 'nessun dolore promesso'],
+  // Prova dal vivo del 16/12/2026: «permette al medico di distinguere ogni
+  // struttura senza lasciare spazio a dubbi interpretativi». Nessun esame
+  // toglie ogni dubbio. «È senza dubbio il momento giusto» è un modo di dire.
+  [/\bsenza\s+(?:lasciar\p{L}*\s+)?(?:alcuno?\s+|nessuno?\s+)?(?:spazio|margin[ei]|possibilità)\s+(?:a|ad|ai|agli|per|di|d['’])\s*(?:(?:alcuno?|nessuno?|ogni|eventuali|i|gli)\s+)?(?:dubb|error|incertezz|equivoc|interpretazion)\p{L}*(?:\s+interpretativ\p{L}*)?|\b(?:togli|elimin|cancell|scart)\p{L}*\s+(?:ogni|qualsiasi|tutti\s+i)\s+dubb\p{L}*|\b(?:certezza|precisione|sicurezza)\s+assoluta\b|\bassoluta\s+(?:certezza|precisione|sicurezza)\b|\bdiagnosi\s+(?:cert|sicur|infallibil)\p{L}*|\binfallibil\p{L}*/giu, 'certezza promessa'],
 ];
 
 // Rev8: le regole nuove non ripetono un pezzo già preso da un'altra.

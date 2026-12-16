@@ -194,6 +194,9 @@ export const useReelScript = () => {
         parole: lotto.map((x) => angoli[x.i]?.parola_cta),
         visita: temaDiVisitaOEsame(tema),
         durata,
+        // Prova dal vivo del 16/12/2026: la stessa chiusura in tutto il lotto.
+        io: activeBrand?.persona_scrittura !== 'noi',
+        ultime: riscritti.find((s) => Array.isArray(s.ultimi))?.ultimi?.map((u) => u.cta),
       });
       lotto.forEach((x, k) => { x.s = senzaRipetizioni[k]; });
 

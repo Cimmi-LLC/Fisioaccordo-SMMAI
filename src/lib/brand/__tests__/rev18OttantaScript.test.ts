@@ -44,7 +44,7 @@ describe('Apostrofi e accenti mancanti', () => {
     expect('Un filo giallo e i dati gia emersi.'.replace(v.frase, v.sostituzione || '')).toBe('Un filo giallo e i dati già emersi.');
   });
   it('vale anche per il titolo del reel', () => {
-    expect(leggi('supabase/functions/generate-reel-script/index.ts')).toContain('const titolo = senzaRefusi(String(detto.titolo');
+    expect(leggi('supabase/functions/generate-reel-script/index.ts')).toContain('const titolo = corretto(String(detto.titolo');
   });
 });
 
@@ -152,14 +152,16 @@ describe('«Già detto»: il gel che non serve a scivolare non sconsiglia l\'eco
 });
 
 // ── I lotti ──
+// Le chiusure sono diverse: dalla prova del 16/12/2026 sera la stessa frase
+// con un'altra parola è un doppione (rev19ProvaDalVivo.test.ts).
 
-const script = (titolo: string, gancio: string, azione: string, parola: string, schermo = 'Prima di venire') => ({
+const script = (titolo: string, gancio: string, azione: string, parola: string, schermo = 'Prima di venire', chiusura = 'Se vuoi saperne di più, scrivici PAROLA nei commenti.') => ({
   titolo_reel: titolo,
   sezioni: [
     { nome: 'GANCIO', testo: gancio, testo_a_schermo: gancio, timing: '0-4 s', inquadratura: 'Primo piano' },
     { nome: 'RISPOSTA', testo: `La risposta su ${titolo.toLowerCase()} arriva qui.`, testo_a_schermo: 'La risposta', timing: '4-9 s', inquadratura: 'Primo piano' },
     { nome: 'AZIONE', testo: azione, testo_a_schermo: schermo, timing: '9-20 s', inquadratura: 'Mezzo busto' },
-    { nome: 'CTA', testo: `Se vuoi saperne di più, scrivici ${parola} nei commenti.`, testo_a_schermo: `Scrivi ${parola} nei commenti`, timing: '20-25 s', inquadratura: 'Primo piano' },
+    { nome: 'CTA', testo: chiusura.replace('PAROLA', parola), testo_a_schermo: `Scrivi ${parola} nei commenti`, timing: '20-25 s', inquadratura: 'Primo piano' },
   ],
   caption_instagram: `${gancio}\n\n${azione}\n\n👉 Scrivici ${parola} nei commenti.`,
   script_completo: '',
@@ -172,8 +174,8 @@ const problemi = (l: ReturnType<typeof script>[]) =>
 const parola = (s: ReturnType<typeof script>) => parolaDellaCta(pezziDelloScript(s.sezioni).cta);
 
 const GEL = script('A cosa serve il gel', 'Il gel freddo sulla pancia ti dà fastidio?', 'Chiedi al medico di scaldarlo un momento prima di iniziare la scansione.', 'SONDA');
-const SONDA = script('Come si muove la sonda', 'Perché la sonda cambia sempre posizione?', 'Resta fermo e lascia lavorare il medico con i suoi tempi, senza fretta.', 'SONDA');
-const REFERTI = script('Cosa portare con te', 'Stai lasciando a casa i vecchi referti?', 'Porta con te tutti i referti precedenti in una cartellina ordinata.', 'REFERTI', 'Porta i vecchi referti');
+const SONDA = script('Come si muove la sonda', 'Perché la sonda cambia sempre posizione?', 'Resta fermo e lascia lavorare il medico con i suoi tempi, senza fretta.', 'SONDA', undefined, 'Hai una domanda? Scrivici PAROLA nei commenti.');
+const REFERTI = script('Cosa portare con te', 'Stai lasciando a casa i vecchi referti?', 'Porta con te tutti i referti precedenti in una cartellina ordinata.', 'REFERTI', 'Porta i vecchi referti', 'Vuoi la lista completa? Scrivici PAROLA nei commenti.');
 const LUCI = script('Perché si abbassano le luci', 'Ti sei mai chiesto il motivo della stanza buia?', 'Indossa abiti comodi e porta con te i referti precedenti.', 'LUCI', 'Porta i vecchi referti');
 
 describe('Lotti: parola da commentare e cosa da portare una volta sola', () => {
@@ -206,7 +208,7 @@ describe('Lotti: parola da commentare e cosa da portare una volta sola', () => {
     }
   });
   it('se ne parlano tutti e due non tocca niente e lo dice', () => {
-    const altro = script('I vecchi referti servono', 'I vecchi referti ti sembrano inutili?', 'Porta i referti anche se sono di molti anni fa, il medico li confronta.', 'CONFRONTO');
+    const altro = script('I vecchi referti servono', 'I vecchi referti ti sembrano inutili?', 'Porta i referti anche se sono di molti anni fa, il medico li confronta.', 'CONFRONTO', undefined, 'Hai una domanda? Scrivici PAROLA nei commenti.');
     const out = lottoSenzaRipetizioni([REFERTI, altro], { visita: true });
     expect(out[1]).toBe(altro);
     expect(avvisiRipetizioni(out)[0]).toContain('Lo script 2 ripete');
