@@ -9,8 +9,11 @@
 
 import { archivioDiConfronto } from "./brand/archivioConfronto.ts";
 import { creaConBrand, filtroDelBrand, type ErroreDb } from "./brand/archivioBrand.ts";
+import { reelInArchivio, type ReelInArchivio } from "./brand/ripetizioniReel.ts";
 import type { ContenutoPrecedente } from "./brand/semaforo.ts";
 
+// deno-lint-ignore no-explicit-any
+type Banca = any;
 const conBrand = creaConBrand();
 
 type Righe = Record<string, unknown>[];
@@ -30,10 +33,26 @@ async function righe(lettura: () => PromiseLike<{ data: unknown; error: unknown 
  * Gli ultimi contenuti di tutti i formati del brand, nella forma di giaDetto e
  * regolaUltimiContenuti. Senza brand si leggono solo i reel dell'utente.
  */
-// deno-lint-ignore no-explicit-any
-export async function leggiArchivioDiConfronto(supabase: any, opz: { userId: string | null; brandId: string | null; massimo?: number; primo?: ContenutoPrecedente["formato"] }): Promise<ContenutoPrecedente[]> {
+export async function leggiArchivioDiConfronto(supabase: Banca, opz: OpzioniArchivio): Promise<ContenutoPrecedente[]> {
+  return (await leggiTutto(supabase, opz, 12)).ultimi;
+}
+
+/**
+ * Lo stesso archivio, più gli ultimi 40 reel con quello che raccontano. Prova
+ * dal vivo del 16/12/2026, PR #61: con 12 reel letti e 8 confrontati, dal
+ * terzo lotto sullo stesso tema il primo non si vedeva più, e le stesse
+ * spiegazioni tornavano.
+ */
+export async function leggiArchivioPerReel(supabase: Banca, opz: OpzioniArchivio): Promise<{ ultimi: ContenutoPrecedente[]; reel: ReelInArchivio[] }> {
+  const { ultimi, righeReel } = await leggiTutto(supabase, { ...opz, primo: "reel" }, 40);
+  return { ultimi, reel: reelInArchivio(righeReel) };
+}
+
+interface OpzioniArchivio { userId: string | null; brandId: string | null; massimo?: number; primo?: ContenutoPrecedente["formato"] }
+
+async function leggiTutto(supabase: Banca, opz: OpzioniArchivio, quantiReel: number): Promise<{ ultimi: ContenutoPrecedente[]; righeReel: Righe }> {
   const { userId, brandId } = opz;
-  if (!userId) return [];
+  if (!userId) return { ultimi: [], righeReel: [] };
   const [storico, storie, reel, copioni] = await Promise.all([
     brandId
       ? righe(() => supabase.from("generation_history")
@@ -50,10 +69,10 @@ export async function leggiArchivioDiConfronto(supabase: any, opz: { userId: str
       : Promise.resolve([] as Righe),
     righe(() => conBrand<{ data: unknown; error: ErroreDb | null }>(brandId, (perBrand) => {
       let q = supabase.from("generated_contents")
-        .select("title, content_text, created_at")
+        .select("title, topic, content_text, created_at")
         .eq("user_id", userId).eq("post_type", "reel");
       if (perBrand) q = q.or(filtroDelBrand(perBrand));
-      return q.order("created_at", { ascending: false }).limit(12);
+      return q.order("created_at", { ascending: false }).limit(quantiReel);
     }), "reel"),
     brandId
       ? righe(() => supabase.from("virali_copioni")
@@ -62,5 +81,7 @@ export async function leggiArchivioDiConfronto(supabase: any, opz: { userId: str
         .order("creato_il", { ascending: false }).limit(4), "copioni")
       : Promise.resolve([] as Righe),
   ]);
-  return archivioDiConfronto({ storico, storie, reel, copioni }, { massimo: opz.massimo, primo: opz.primo });
+  // `ultimi` guarda sempre i reel di prima (12), così post e storie non cambiano.
+  const ultimi = archivioDiConfronto({ storico, storie, reel: reel.slice(0, 12), copioni }, { massimo: opz.massimo, primo: opz.primo });
+  return { ultimi, righeReel: reel };
 }

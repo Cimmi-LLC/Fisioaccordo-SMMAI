@@ -4,9 +4,11 @@
 // e parcheggio perché non sono nei Fatti dello studio: aggiungili»), cautele,
 // già detto negli ultimi script in Archivio.
 
-import { contraddizioniCon, frasiGiaDette, pezziDelloScript, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
+import { contraddizioniCon, frasiGiaDette, pezziDelloScript, temaDiVisitaOEsame, testoDelloScript, vociDurataEForma } from '@/lib/brand/copioneReel';
 import { testoDelKit } from '@/lib/brand/ideeSicure';
-import type { ContenutoPrecedente, RigaSemaforo } from '@/lib/brand/semaforo';
+import { giaRaccontato, paragoneCorto, paragoniGiaUsati } from '@/lib/brand/ripetizioniReel';
+import { pazienteComeOperatore } from '@/lib/brand/ritocchiReel';
+import type { ContenutoPrecedente, RigaSemaforo, Voce } from '@/lib/brand/semaforo';
 import { chiDelBrand, semaforoDelBrand } from '@/lib/semaforoBrand';
 import type { BrandProfile } from '@/types/brand';
 import type { ReelScript } from '@/types/reel';
@@ -24,6 +26,27 @@ function ripeteIlParlato(frase: string, sezioni: ReelScript['sezioni']): boolean
   const parlato = String(sez.testo || '').toLocaleLowerCase('it');
   const numeri = f.match(/\d+(?:[.,]\d+)?/g) || [];
   return numeri.length > 0 ? numeri.every((n) => parlato.includes(n)) : parlato.includes(f);
+}
+
+/** Il paragone già usato e la stessa cosa già raccontata in un reel dell'Archivio, sul testo di adesso. */
+function ripresiDaiReel(s: ReelScript, pezzi: ReturnType<typeof pezziDelloScript>, parlato: string, tema: string): Voce[] {
+  const fatti = s.reel_fatti || [];
+  if (!fatti.length) return [];
+  const uguale = giaRaccontato({ titolo: s.titolo_reel, racconto: `${pezzi.gancio} ${pezzi.tesi}` }, fatti, { tema, massimo: 1 })[0];
+  return [
+    ...(uguale ? [{
+      tipo: 'gia_detto' as const,
+      frase: '',
+      perche: `Racconta la stessa cosa del reel «${uguale.titolo}» ${uguale.quando}.`,
+      proposta: 'Cambia argomento, oppure ripubblica quello.',
+    }] : []),
+    ...paragoniGiaUsati(parlato, fatti).slice(0, 2).map((x) => ({
+      tipo: 'gia_detto' as const,
+      frase: x.paragone,
+      perche: `Il paragone «${paragoneCorto(x.paragone)}» c'è già ${x.dove}.`,
+      proposta: 'Usane un altro che regge, oppure toglilo.',
+    })),
+  ];
 }
 
 /**
@@ -62,8 +85,24 @@ export function righeDelloScript(
   const inContrasto = contraddizioniCon(parlato, opz.lotto || []);
   // Prova dal vivo del 16/12/2026, PR #60: la stessa spiegazione in 4 visite su 5.
   const ripetute = frasiGiaDette(s.sezioni || [], opz.ultimi || []);
+  // Prova dal vivo del 16/12/2026, PR #61: lo stesso paragone in quattro script
+  // e le luci spente in tre, in lotti diversi, senza che nessuno lo dicesse.
+  const ripresi = ripresiDaiReel(s, pezzi, parlato, opz.tema);
+  // Chi ascolta è il paziente: «Non tieni mai lo strumento fermo».
+  const comeOperatore = temaDiVisitaOEsame(opz.tema)
+    ? [...new Set((s.sezioni || []).flatMap((x) => [x.testo, x.testo_a_schermo]).flatMap((t) => pazienteComeOperatore(t)))]
+    : [];
   return righe.map((r) => {
-    if (r.id === 'gia_detto' && (inContrasto.length || ripetute.length)) {
+    if (r.id === 'forma' && comeOperatore.length) {
+      const voci = [...r.voci, ...comeOperatore.slice(0, 2).map((f) => ({
+        tipo: 'forma' as const,
+        frase: f,
+        perche: 'Parla a chi ascolta come se facesse lui l\'esame.',
+        proposta: 'Di\' cosa fa il medico, oppure cosa succede al paziente.',
+      }))];
+      return { ...r, voci, verde: false };
+    }
+    if (r.id === 'gia_detto' && (inContrasto.length || ripetute.length || ripresi.length)) {
       const voci = [
         ...r.voci,
         ...inContrasto.slice(0, 2).map((c) => ({
@@ -78,6 +117,7 @@ export function righeDelloScript(
           perche: `Questa frase c'è già, quasi uguale, nel reel «${x.titolo}».`,
           proposta: 'Dilla in un altro modo, oppure spiega un\'altra cosa.',
         })),
+        ...ripresi,
       ];
       return { ...r, voci, verde: false };
     }

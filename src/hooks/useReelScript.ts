@@ -33,7 +33,7 @@ interface Richiesta { topic: string; qty: number; durata: Durata }
  * «perché succede», da non usare negli altri script.
  */
 function pezziDaAngolo(a: AngoloReel): PezziScript {
-  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '', perche: a.perche || '', titolo: a.titolo || '' };
+  return { gancio: a.gancio, azione: a.azione, cta: a.parola_cta ? `scrivi ${a.parola_cta} nei commenti` : '', tesi: a.idea || a.titolo || '', perche: a.perche || '', titolo: a.titolo || '', paragone: a.immagine || '' };
 }
 
 export const useReelScript = () => {

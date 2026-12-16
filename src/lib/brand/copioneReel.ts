@@ -18,8 +18,8 @@
 // lo diceva; la cautela mancava nel reel col tono Tecnico e in quello
 // sull'anno nuovo; gli hashtag restavano generici (#trattamento, #dolori,
 // #terapia, #manuale); la dieta chiudeva con «scrivimi DIETA».
-// Importa solo semaforo.ts, metodoCopy.ts, parlato.ts e postCaroselli.ts
-// (pluraleConIo, dal 09/12/2026), specchiati anche loro.
+// Importa solo semaforo.ts, metodoCopy.ts, parlato.ts, postCaroselli.ts
+// (pluraleConIo, dal 09/12/2026) e ripetizioniReel.ts, specchiati anche loro.
 
 import {
   FRASE_CAUTELA, FRASE_MEDICO_CON_SOGGETTO, FRASE_MEDICO_FARMACI, autotestSenzaCautela, conRimandoMedico, giaDetto, refusiDelTesto, rimandoConSoggetto, senzaRefusi, haAzionePerIlPaziente, hashtagGenerico, hashtagSicuri,
@@ -32,6 +32,7 @@ import type { ChiPubblica, ProfessionEsempi } from './profession.ts';
 import { senzaModiDiDire, specialistaPerTema, specialistiDelKit } from './specialisti.ts';
 import { alPluraleDelloStudio, alTu, civiciInCifre, correggiForme, femminileATu, parlaDiDonne, primaPersonaSingolare, senzaTelefonoDetto, telefoniInCifre, telefonoDalKit, vociAlVoi } from './parlato.ts';
 import { pluraleConIo } from './postCaroselli.ts';
+import { paragoneCorto, paragoniDi, stessoParagone } from './ripetizioniReel.ts';
 
 /** Ritmo del parlato in camera, misurato dal reparto social. */
 export const PAROLE_AL_SECONDO = 2.5;
@@ -311,6 +312,13 @@ export interface AngoloReel {
    * seduta» usciva senza dire quali: 4 script su 25.
    */
   elenco?: string[];
+  /**
+   * Prova dal vivo del 16/12/2026, PR #61: il paragone della SPIEGAZIONE,
+   * scelto qui perché ogni script abbia il suo e nessuno riprenda quello di un
+   * reel recente. Vuoto se il modello non ne ha trovato uno che regge: allora
+   * lo script spiega senza paragone.
+   */
+  immagine?: string;
 }
 
 function testo(v: unknown, max = 300): string {
@@ -349,13 +357,19 @@ export function sistemaAngoli(raw: unknown, quanti: number): AngoloReel[] {
     if (out.some((o) => somiglianzaParole(o.gancio, gancio) >= 0.7 || somiglianzaParole(o.azione, azione) >= 0.7)) continue;
     if (tipiUsati.size >= TIPI_GANCIO.length) tipiUsati = new Set();
     let tipo = TIPI_GANCIO.find((t) => t.id === a.tipo_gancio)?.id;
-    if (!tipo || tipiUsati.has(tipo)) tipo = (TIPI_GANCIO.find((t) => !tipiUsati.has(t.id)) || TIPI_GANCIO[0]).id;
+    if (!tipo || tipiUsati.has(tipo)) {
+      // Un angolo di riserva non diventa una «Lista» senza le cose da elencare
+      // né un «Errore da evitare» senza l'errore.
+      const adatto = (t: TipoGancio) => !tipiUsati.has(t.id) && (t.id !== 'lista' || Array.isArray(a.elenco) && a.elenco.length > 1) && (t.id !== 'negativo' || !!testo(a.errore));
+      tipo = (TIPI_GANCIO.find(adatto) || TIPI_GANCIO.find((t) => !tipiUsati.has(t.id)) || TIPI_GANCIO[0]).id;
+    }
     tipiUsati.add(tipo);
     let parola = parolaMaiuscola(a.parola_cta);
     if (paroleUsate.has(parola)) parola = '';
     if (parola) paroleUsate.add(parola);
     let perche = testo(a.perche);
     if (perche && out.some((o) => o.perche && somiglianzaParole(o.perche, perche) >= 0.6)) perche = '';
+    const immagine = testo(a.immagine, 160).replace(/^(?:è\s+)?come\s+/iu, '');
     // Le cose promesse dal gancio «Lista». Se non ci sono tutte, il numero si
     // toglie dal gancio e dal titolo: lo script non può mantenerlo.
     const elenco = tipo === 'lista' && Array.isArray(a.elenco) ? a.elenco.map((x) => testo(x, 120)).filter((x) => contaParole(x) >= 2).slice(0, 4) : [];
@@ -376,6 +390,7 @@ export function sistemaAngoli(raw: unknown, quanti: number): AngoloReel[] {
       azione,
       parola_cta: parola,
       ...(mantenute && promesse > 0 ? { elenco: elenco.slice(0, promesse) } : {}),
+      ...(immagine && !out.some((o) => o.immagine && stessoParagone(o.immagine, immagine)) ? { immagine } : {}),
     });
   }
   return out;
@@ -405,6 +420,8 @@ export interface PezziScript {
    * parole ha in comune due parole su nove, quanto due perché diversi.
    */
   perche?: string;
+  /** Il paragone scelto con l'angolo: negli altri script non si riusa. */
+  paragone?: string;
 }
 
 interface SezioneTesto { nome?: unknown; testo?: unknown }
@@ -630,8 +647,11 @@ export function doppioneDi(nuovo: PezziScript, altri: PezziScript[]): string[] {
   const perche: string[] = [];
   const mieDaPortare = coseDaPortare(nuovo.azione);
   for (const a of raccontaLaStessaCosa(nuovo, altri)) perche.push(`${RACCONTA_LA_STESSA_COSA} di «${a.titolo || a.gancio}»`);
+  const mieiParagoni = paragoniDi(nuovo.tesi);
   for (const a of Array.isArray(altri) ? altri : []) {
     if (!a) continue;
+    const paragone = mieiParagoni.find((p) => [a.paragone || '', ...paragoniDi(a.tesi)].some((q) => q && stessoParagone(p, q)));
+    if (paragone) perche.push(`usa lo stesso paragone di «${a.titolo || a.gancio}» («${paragoneCorto(paragone)}»)`);
     if (nuovo.titolo && a.titolo && titoliQuasiUguali(nuovo.titolo, a.titolo)) {
       perche.push(`il titolo è quasi uguale a «${a.titolo}»`);
     }
