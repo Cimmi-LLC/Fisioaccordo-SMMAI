@@ -13,7 +13,7 @@ import {
   type ContestoMetodo, type Giudizio,
 } from "../_shared/brand/metodoCopy.ts";
 import {
-  avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, causeEscluse, anniSbagliati, hashtagSicuri, alSingolare,
+  avvisiSemaforo, promozioniSanitarie, consigliAssoluti, autotestSenzaCautela, causeEscluse, controChiVisita, anniSbagliati, hashtagSicuri, alSingolare,
   giaDetto, regolaUltimiContenuti, regolaSemaforo, figureDentro, regolaData, regolaFattiStudio, regolaTono, type ContenutoPrecedente,
   farmaciSenzaMedico, formuleDaVenditore, esempioToCopiato, fattiNonNelKit, giorniSbagliati, regolaAltraProfessione,
   linguaggioCheAllarma, storieConEsito, datiNelTesto, fattiSulloStudio,
@@ -600,7 +600,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       if (metodo.sanitario) {
         // Rev8: anche il linguaggio che allarma e la storia di un paziente
         // raccontata col risultato.
-        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t, chi), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t, chi), ...formuleDaVenditore(t), ...linguaggioCheAllarma(t), ...storieConEsito(t), ...minacceDaPrenotazione(t)]) {
+        for (const v of [...consigliAssoluti(t), ...autotestSenzaCautela(t), ...causeEscluse(t, chi), ...controChiVisita(t), ...promozioniSanitarie(t), ...farmaciSenzaMedico(t, chi), ...formuleDaVenditore(t), ...linguaggioCheAllarma(t), ...storieConEsito(t), ...minacceDaPrenotazione(t)]) {
           out.push(`${v.perche} Frase: «${v.frase}».${v.proposta ? ` ${v.proposta}` : ""}`);
         }
       }
@@ -609,7 +609,7 @@ Regole di forma: la slide 1 è "cover", l'ultima è "cta", quelle in mezzo sono 
       // di riapertura inventata, «45 minuti» della prima visita usati per ogni
       // appuntamento). Tono: l'esempio del Kit copiato parola per parola.
       // Rev8: parcheggio, indirizzo e frasi «in studio…» col solo Kit.
-      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...datiNelTesto(t, fontiKit), ...fattiSulloStudio(t, fontiKit, chi), ...esempioToCopiato(t, chi)]) {
+      for (const v of [...anniSbagliati(t, oggi), ...giorniSbagliati(t, oggi), ...fattiNonNelKit(t, fonti), ...datiNelTesto(t, fontiKit), ...fattiSulloStudio(t, fontiKit, chi, `${topic || ""} ${tema || ""}`), ...esempioToCopiato(t, chi)]) {
         out.push(`${v.perche} Frase: «${v.frase}». ${v.proposta || ""}`.trim());
       }
       if (personaIo && !fornitore) {

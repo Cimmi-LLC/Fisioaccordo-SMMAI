@@ -29,8 +29,9 @@ function ripeteIlParlato(frase: string, sezioni: ReelScript['sezioni']): boolean
 /**
  * Le righe del semaforo per uno script (rev8: anche «Durata e forma»). I numeri del gesto proposto
  * (AZIONE: «per cinque secondi», «due minuti») sono dosi, non fatti sullo
- * studio, e quelli della richiesta li ha scritti chi chiede: stanno fra le
- * fonti come fa il server.
+ * studio, e quelli della richiesta li ha scritti chi chiede: si passano a
+ * parte (`dosi`), come fa il server, perché il resto dell'AZIONE non conta
+ * come scritto nel Kit.
  */
 export function righeDelloScript(
   s: ReelScript,
@@ -47,7 +48,8 @@ export function righeDelloScript(
 ): RigaSemaforo[] {
   const pezzi = pezziDelloScript(s.sezioni || []);
   const righe = semaforoDelBrand(testoDelloScript(s), brand, {
-    fonti: [testoDelKit(brand as never), pezzi.azione].filter(Boolean).join('\n'),
+    fonti: testoDelKit(brand as never),
+    dosi: pezzi.azione,
     richiesta: opz.tema,
     ultimi: opz.ultimi,
     nuovo: { titolo: s.titolo_reel, gancio: pezzi.gancio, cta: pezzi.cta, formato: 'reel' },

@@ -251,8 +251,9 @@ describe('Collegamenti nella funzione dei reel e nella pagina', () => {
     expect(server).toContain('titolo: str(x?.titolo, 200)');
     expect(server).toContain('pezziDelloScript(sezioniDi(p), p?.titolo_reel)');
     expect(server).toContain('Titolo del reel: parti da');
-    expect(pagina).toContain('pezziDelloScript(x.s.sezioni, x.s.titolo_reel)');
-    expect(pagina).toContain('pezziDelloScript(nuovo.sezioni, nuovo.titolo_reel)');
+    // Dalla rev18 i confronti stanno in lottoReel.ts: qui il titolo degli altri script che va al server.
+    expect(pagina).toContain('pezziDelloScript(x.script.sezioni, x.script.titolo_reel)');
+    expect(leggi('src/lib/brand/lottoReel.ts')).toContain('pezziDelloScript(s.sezioni || [], s.titolo_reel)');
     expect(pagina).toContain("titolo: a.titolo || ''");
   });
 });
