@@ -98,14 +98,16 @@ Allo script mancano circa ${opz.mancano} parole per durare il tempo scelto. In �
 ` : ''}
 La frase nuova: lunga più o meno come la vecchia, detta ad alta voce a una persona sola («tu»), con parole semplici, che si lega a quella prima e a quella dopo. Niente virgolette dentro le frasi.${opz.paragoni.length ? ` Paragoni già usati, da non riprendere: ${opz.paragoni.map((p) => `«${p}»`).join(', ')}.` : ''}
 
+Per ogni frase cambiata scrivi anche «schermo»: il testo che si legge mentre la dici, rifatto sulla frase nuova, al massimo 7 parole.
+
 Rispondi SOLO con questo JSON:
-{"cambia":[{"frase":"la frase di adesso, copiata identica","nuova":"la frase nuova","difetto":"il difetto in poche parole"}],"aggiungi":{"sezione":"SPIEGAZIONE","testo":""}}`;
+{"cambia":[{"frase":"la frase di adesso, copiata identica","nuova":"la frase nuova","schermo":"il testo a schermo per la frase nuova","difetto":"il difetto in poche parole"}],"aggiungi":{"sezione":"SPIEGAZIONE","testo":""}}`;
 }
 
 // ── Applicare i ritocchi ──
 
 export interface Ritocchi {
-  cambia: { frase: string; nuova: string; difetto: string }[];
+  cambia: { frase: string; nuova: string; difetto: string; schermo?: string }[];
   aggiungi: { sezione: string; testo: string } | null;
 }
 
@@ -116,7 +118,12 @@ export function ritocchiLetti(valore: unknown): Ritocchi {
   const senzaVirgolette = (t: string) => t.replace(/^[«"“]+|[»"”]+$/g, '').trim();
   const cambia = (Array.isArray(o.cambia) ? o.cambia : []).map((x) => {
     const r = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
-    return { frase: senzaVirgolette(testo(r.frase, 400)), nuova: senzaVirgolette(testo(r.nuova, 400)), difetto: testo(r.difetto, 120) };
+    const schermo = senzaVirgolette(testo(r.schermo, 90));
+    const quante = contaParole(schermo);
+    return {
+      frase: senzaVirgolette(testo(r.frase, 400)), nuova: senzaVirgolette(testo(r.nuova, 400)), difetto: testo(r.difetto, 120),
+      ...(quante >= 2 && quante <= 8 ? { schermo } : {}),
+    };
   }).filter((x) => {
     const prima = contaParole(x.frase);
     const dopo = contaParole(x.nuova);
@@ -140,6 +147,20 @@ function cambiaFrase(testo: string, da: string, a: string): string | null {
   const i = testo.indexOf(da);
   if (i >= 0 && da.length >= 20) return `${testo.slice(0, i)}${/[.!?…]$/.test(da) ? punteggiata : a.replace(/[.]$/, '')}${testo.slice(i + da.length)}`;
   return null;
+}
+
+// Prova dal vivo del 17/12/2026, PR #62: il revisore cambiava la frase detta e
+// il testo a schermo restava quello di prima («Lo specialista annota ogni
+// sintomo» detto, «Misuriamo pressione e ritmo» scritto).
+/**
+ * Il testo a schermo dopo che la sezione è passata da `prima` a `dopo`: resta
+ * se parla ancora di quello che si dice, altrimenti quello nuovo del
+ * revisore, o vuoto (lo riempie schermiPieni col parlato).
+ */
+function schermoDopo(schermo: string, prima: string, dopo: string, nuovo: string | undefined): string {
+  const adesso = somiglianzaParole(schermo, dopo);
+  if (adesso >= 0.5 || adesso >= somiglianzaParole(schermo, prima)) return schermo;
+  return nuovo && somiglianzaParole(nuovo, dopo) >= 0.3 ? nuovo : '';
 }
 
 export interface Ritoccato<T> {
@@ -169,7 +190,7 @@ export function scriptRitoccato<T extends Sezione>(
       const nuovo = cambiaFrase(x.testo, c.frase, c.nuova);
       if (nuovo === null) return x;
       fatto = true;
-      return { ...x, testo: nuovo };
+      return { ...x, testo: nuovo, ...(x.testo_a_schermo ? { testo_a_schermo: schermoDopo(x.testo_a_schermo, x.testo, nuovo, c.schermo) } : {}) };
     });
     // La stessa frase nella didascalia, o una frase che sta solo lì.
     const righe = caption.split('\n').map((riga) => (riga.trim().startsWith('👉') ? riga : cambiaFrase(riga, c.frase, c.nuova) ?? riga));

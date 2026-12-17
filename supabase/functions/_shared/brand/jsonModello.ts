@@ -22,6 +22,15 @@ export interface LetturaJson {
 const CHIAVE = /^"[a-zA-Z_][a-zA-Z0-9_ ]{0,40}"\s*:/;
 const SPAZI = /\s/;
 
+// Prova dal vivo del 17/12/2026, PR #62: il nome del campo scritto senza una o
+// tutte e due le virgolette («"Chiedi tutto", inquadratura": "Primo piano"»),
+// cinque volte su cinque lo stesso campo. Il lettore non lo riconosceva come
+// nome, e a schermo finiva «Chiedi tutto", inquadratura": "Primo piano».
+const NOMI_NOTI = ['titolo_reel', 'sezioni', 'nome', 'testo', 'testo_a_schermo', 'inquadratura', 'caption_instagram', 'hashtag_suggeriti', 'angoli', 'titolo', 'gancio', 'idea', 'perche', 'immagine', 'azione', 'parola_cta', 'tipo_gancio', 'cambia', 'frase', 'nuova', 'schermo', 'difetto', 'aggiungi', 'sezione'];
+const CHIAVE_ROTTA = /^("?)([a-zA-Z_][a-zA-Z0-9_]{1,40})("?)\s*:(?=\s*["[{\d])/;
+/** Un nome di campo con le sue virgolette dentro una frase: la risposta è stata letta male. */
+const CODICE_NELLA_FRASE = new RegExp(`["”]\\s*,?\\s*"?(?:${NOMI_NOTI.join('|')})"?\\s*:|(?:^|[^a-zA-Z_])(?:testo_a_schermo|titolo_reel|caption_instagram|hashtag_suggeriti|parola_cta|tipo_gancio)(?![a-zA-Z_])`, 'i');
+
 /** Il testo attorno al punto in cui JSON.parse si ferma («…position 1843…»), su una riga. */
 export function puntoDiRottura(testo: string, errore: unknown): string {
   const messaggio = errore instanceof Error ? errore.message : String(errore ?? '');
@@ -34,12 +43,24 @@ class Lettore {
   i = 0;
   riparazioni = new Set<string>();
   t: string;
-  constructor(t: string) { this.t = t; }
+  /** I nomi dei campi: quelli che conosciamo e quelli scritti bene altrove nello stesso testo. */
+  private nomi: Set<string>;
+  constructor(t: string) {
+    this.t = t;
+    this.nomi = new Set(NOMI_NOTI);
+    for (const m of t.matchAll(/"([a-zA-Z_][a-zA-Z0-9_]{1,40})"\s*:/g)) this.nomi.add(m[1]);
+  }
 
   private salta(): void { while (this.i < this.t.length && SPAZI.test(this.t[this.i])) this.i++; }
   /** La prima lettera non vuota da `da` in poi, e dov'è. */
   private dopo(da: number): number { let k = da; while (k < this.t.length && SPAZI.test(this.t[k])) k++; return k; }
-  private chiaveDa(k: number): boolean { return this.t[k] === '"' && CHIAVE.test(this.t.slice(k, k + 60)); }
+  private chiaveDa(k: number): boolean { return this.t[k] === '"' && CHIAVE.test(this.t.slice(k, k + 60)) || !!this.chiaveRottaDa(k); }
+  /** A `k` comincia il nome di un campo senza una o tutte e due le virgolette? Il nome e quanto è lungo, fino ai due punti. */
+  private chiaveRottaDa(k: number): { nome: string; lungo: number } | null {
+    const m = CHIAVE_ROTTA.exec(this.t.slice(k, k + 60));
+    if (!m || (m[1] && m[3]) || !this.nomi.has(m[2])) return null;
+    return { nome: m[2], lungo: m[0].length - 1 };
+  }
 
   valore(profondita: number, inElenco: boolean): unknown {
     this.salta();
@@ -63,7 +84,8 @@ class Lettore {
       // Un'altra sezione comincia, o l'elenco finisce, e questa non è chiusa.
       if (c === '{' || c === ']') { this.riparazioni.add('parentesi } mancante'); return o; }
       let k: string;
-      if (c === '"') { this.i++; k = this.frase('chiave'); } else {
+      const rotta = this.chiaveRottaDa(this.i);
+      if (rotta) { k = rotta.nome; this.i += rotta.lungo; this.riparazioni.add('nome senza virgolette'); } else if (c === '"') { this.i++; k = this.frase('chiave'); } else {
         const m = /^[a-zA-Z_][a-zA-Z0-9_]*(?=\s*:)/.exec(this.t.slice(this.i, this.i + 60));
         if (!m) { this.riparazioni.add('lettere fuori posto'); this.i++; continue; }
         k = m[0]; this.i += k.length; this.riparazioni.add('nome senza virgolette');
@@ -141,6 +163,13 @@ class Lettore {
         if (dove === 'valore' && this.chiaveDa(this.i) && /[,\n]\s*$/.test(s)) {
           this.riparazioni.add('virgolette di chiusura mancanti');
           return s.replace(/[\s,]+$/, '');
+        }
+        // «"testo_a_schermo": "Chiedi tutto, inquadratura": …»: mancano la chiusura e l'apertura.
+        const nome = dove === 'valore' && this.t[this.dopo(this.i + 1)] === ':' ? /,\s*([a-zA-Z_][a-zA-Z0-9_]{1,40})$/.exec(s) : null;
+        if (nome && this.nomi.has(nome[1])) {
+          this.riparazioni.add('virgolette di chiusura mancanti');
+          this.i -= nome[1].length;
+          return s.slice(0, nome.index).trim();
         }
         if (this.chiude(this.i, dove)) { this.i++; return s; }
         this.riparazioni.add('virgolette dentro una frase');
@@ -250,14 +279,19 @@ export function oggettoConElenco(testo: string, chiave = 'sezioni'): RispostaLet
   return { ...l, oggetto: null };
 }
 
+/** Nella frase è rimasto un pezzo del JSON («Chiedi tutto", inquadratura": "Primo piano»). */
+export const conCodice = (v: unknown): boolean => typeof v === 'string' && CODICE_NELLA_FRASE.test(v);
+
 /**
  * Uno script riparato si tiene solo se c'è tutto: almeno quattro sezioni col
- * loro parlato e la didascalia. A uno troncato mancherebbe la fine.
+ * loro parlato e la didascalia, senza pezzi di JSON nelle frasi. A uno
+ * troncato mancherebbe la fine.
  */
 export function scriptIntero(o: Record<string, unknown> | null): boolean {
   const sezioni = Array.isArray(o?.sezioni) ? o.sezioni as unknown[] : [];
   return sezioni.length >= 4
-    && sezioni.every((x) => eOggetto(x) && typeof x.testo === 'string' && x.testo.trim().length > 0)
+    && sezioni.every((x) => eOggetto(x) && typeof x.testo === 'string' && x.testo.trim().length > 0 && !conCodice(x.testo) && !conCodice(x.testo_a_schermo))
+    && !conCodice(o?.titolo_reel) && !conCodice(o?.caption_instagram)
     && typeof o?.caption_instagram === 'string' && o.caption_instagram.trim().length > 0;
 }
 
