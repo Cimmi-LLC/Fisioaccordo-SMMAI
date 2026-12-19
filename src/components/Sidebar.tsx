@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { LayoutGrid, BookImage, TrendingUp, Users, BarChart3, Settings, LogOut, Building2, Video, Shield, CalendarClock, Briefcase, Menu, X, Activity, Archive, GraduationCap, Flame } from 'lucide-react';
 import logo from '@/assets/logo-full.png';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
+import { VOCE_MIEI_BRAND } from '@/lib/mieiBrand';
 import BrandSwitcher from './BrandSwitcher';
 import SaldoInAlto from './SaldoInAlto';
 
@@ -21,9 +22,9 @@ const NAV_ITEMS = [
   { to: '/virale', label: 'Analisi post', icon: BarChart3 },
 ];
 
-const ADMIN_NAV_ITEMS = [
-  { to: '/brands', label: 'I miei Brand', icon: Briefcase },
-];
+// «I miei Brand» lo vedono tutti gli account (19/12/2026): una catena ha un
+// abbonamento solo e un brand per ogni centro. Prima era solo per gli admin.
+const BRAND_ITEM = { ...VOCE_MIEI_BRAND, icon: Briefcase };
 
 // Il corso lo vedono tutti gli account (Attilio, 15/11/2026: «fai vedere
 // quella sezione a tutti gli account, esattamente come la vedo io»): stesso
@@ -177,16 +178,14 @@ const Sidebar: React.FC = () => {
         <SaldoInAlto />
       </div>
 
-      {/* Brand switcher (admin only) */}
-      {isAdmin && (
-        <div style={{ padding: '12px 8px 0' }}>
-          <BrandSwitcher />
-        </div>
-      )}
+      {/* Selettore del brand: gli admin sempre, gli altri con più di un brand */}
+      <div style={{ padding: '12px 8px 0' }} className="empty:hidden">
+        <BrandSwitcher soloConPiuBrand={!isAdmin} />
+      </div>
 
       {/* Main nav */}
       <nav style={{ flex: 1, padding: '12px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {[...(isAdmin ? ADMIN_NAV_ITEMS : []), CORSO_ITEM].map(({ to, label, icon: Icon }) => (
+        {[BRAND_ITEM, CORSO_ITEM].map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
