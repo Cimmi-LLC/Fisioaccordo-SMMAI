@@ -517,7 +517,7 @@ export type AnalisiVideo = {
   motivo_non_adatto?: string;
 };
 
-export const SISTEMA_ANALISI = `Sei l'analista dei video brevi di FisioAccordo e usi il metodo Short Form Academy di Kallaway.
+export const SISTEMA_ANALISI = `Sei l'analista dei video brevi di FisioAccordo e usi il metodo Short Form Academy.
 Guardi il video intero (immagini, audio, testo a schermo) e lo smonti nei suoi mattoncini: format, topic, seed, contrarian take, hook parlato, hook visivo, testo dell'hook, struttura, CTA, layout, elementi.
 Descrivi solo quello che c'è davvero nel video. Scrivi in italiano; la trascrizione resta nella lingua del video, con la traduzione italiana accanto se il video non è in italiano.
 Rispondi solo con JSON valido.`;
@@ -1029,7 +1029,7 @@ export function testoDelCopione(c: Copione): string {
   return [c.testo_in_alto, c.hook_parlato, ...c.frasi, c.cta, c.didascalia, ...c.testi_a_schermo.map((t) => t.testo)].join('\n');
 }
 
-export const SISTEMA_COPIONE = `Sei l'autore dei video brevi di FisioAccordo. Rifai video che hanno già funzionato (outlier) per un professionista sanitario italiano, col metodo Short Form Academy di Kallaway: si copia il video, cambiando solo i mattoncini richiesti.
+export const SISTEMA_COPIONE = `Sei l'autore dei video brevi di FisioAccordo. Rifai video che hanno già funzionato (outlier) per un professionista sanitario italiano, col metodo Short Form Academy: si copia il video, cambiando solo i mattoncini richiesti.
 Scrivi in italiano parlato, come si parla a una persona sola davanti a te: frasi di circa 8 parole, niente subordinate né incisi, livello prima media. A chi guarda dai sempre del «tu», mai del «voi», e il video parla di lui, non di chi parla.
 Rispondi solo con JSON valido.`;
 

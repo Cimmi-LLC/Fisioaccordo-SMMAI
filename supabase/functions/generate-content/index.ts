@@ -435,7 +435,7 @@ Descrizione e mission vengono dal sito: servono per CAPIRE chi parla, MAI da ris
 Scegli il format che porta il topic al contrasto più forte, e segui le sue parti in ordine (slide 1 = copertina, ultima = CTA):
 ${elencoFormati()}`;
 
-    const systemPrompt = `Sei il copywriter di "${brandName}"${prof.source === "default" ? "" : ` (${prof.label})`}. Scrivi caroselli Instagram che si salvano e portano contatti, con il metodo della Short Form Academy di Kallaway.
+    const systemPrompt = `Sei il copywriter di "${brandName}"${prof.source === "default" ? "" : ` (${prof.label})`}. Scrivi caroselli Instagram che si salvano e portano contatti, con il metodo della Short Form Academy.
 ${brandContext}
 
 ${bloccoChiPubblica(prof, { tema, servizi: serviziKit, io: personaIo })}
