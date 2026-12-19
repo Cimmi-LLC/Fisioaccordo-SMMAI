@@ -3,11 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Briefcase, Check, ChevronDown, Plus, Loader2 } from 'lucide-react';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
+import { mostraSelettoreBrand } from '@/lib/mieiBrand';
 
-const BrandSwitcher: React.FC = () => {
+interface Props {
+  /** Per chi non è admin: il selettore compare solo con più di un brand. */
+  soloConPiuBrand?: boolean;
+}
+
+const BrandSwitcher: React.FC<Props> = ({ soloConPiuBrand = false }) => {
   const navigate = useNavigate();
   const { brands, activeBrand, activeBrandId, loading, setActiveBrand } = useActiveBrand();
   const [open, setOpen] = useState(false);
+
+  if (!mostraSelettoreBrand(!soloConPiuBrand, brands.length, loading)) return null;
 
   if (loading) {
     return (

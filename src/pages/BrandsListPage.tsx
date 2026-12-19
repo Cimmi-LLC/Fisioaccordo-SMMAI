@@ -19,12 +19,12 @@ import {
   Check,
   Pencil,
   Trash2,
-  ShieldAlert,
   MapPin,
   Users as UsersIcon,
 } from 'lucide-react';
 import { useActiveBrand } from '@/hooks/useActiveBrand';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
+import { puoEliminareBrand, testiMieiBrand } from '@/lib/mieiBrand';
 import BrandInstagramConnect from '@/components/BrandInstagramConnect';
 import InstagramConnectResult from '@/components/InstagramConnectResult';
 import { MetaService, type ConnectResult, type MetaConnectionData } from '@/services/metaService';
@@ -55,38 +55,30 @@ const BrandsListPage: React.FC = () => {
 
   const goToCreateBrand = () => navigate('/onboarding?new=1');
 
-  if (!isAdmin) {
-    return (
-      <div className="max-w-3xl mx-auto p-6">
-        <Card className="panel-card">
-          <CardContent style={{ padding: '48px 32px', textAlign: 'center' }}>
-            <ShieldAlert className="h-10 w-10 mx-auto mb-4" style={{ color: 'var(--rosa)' }} />
-            <h2 className="text-[18px] font-bold mb-2" style={{ color: 'var(--ink)' }}>
-              Funzione admin
-            </h2>
-            <p className="text-[13px]" style={{ color: 'var(--ink3)' }}>
-              La gestione di più brand è disponibile solo per gli account admin.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
+  // Per tutti gli account dal 19/12/2026 (prima solo admin): una catena ha un
+  // abbonamento solo e un brand per ogni centro.
+  const testi = testiMieiBrand(isAdmin);
+  const eliminabile = puoEliminareBrand(isAdmin, brands.length);
 
   return (
     <div className="max-w-5xl mx-auto p-6">
-      <div className="flex items-start justify-between mb-6">
+      <div className="flex items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="text-xl font-black mb-1" style={{ color: 'var(--ink)', letterSpacing: '-0.5px' }}>
             I miei Brand
           </h1>
-          <p className="text-[12px]" style={{ color: 'var(--ink3)' }}>
-            Gestisci i brand dei tuoi clienti. Seleziona quello attivo per generare contenuti dedicati.
+          <p className="text-[12px]" style={{ color: 'var(--ink3)', maxWidth: 560 }}>
+            {testi.sottotitolo}
           </p>
+          {testi.nota && (
+            <p className="text-[12px] mt-1 font-semibold" style={{ color: 'var(--ink2)' }} data-testid="nota-abbonamento">
+              {testi.nota}
+            </p>
+          )}
         </div>
         <Button
           onClick={goToCreateBrand}
-          className="text-white font-bold"
+          className="text-white font-bold flex-shrink-0"
           style={{ backgroundColor: 'var(--rosa)' }}
         >
           <Plus className="h-4 w-4 mr-1.5" />
@@ -259,14 +251,17 @@ const BrandsListPage: React.FC = () => {
                         <Pencil className="h-3 w-3 mr-1" /> Modifica
                       </Button>
                     )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => b.id && setConfirmDelete(b.id)}
-                      style={{ color: '#ef4444' }}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
+                    {eliminabile && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Elimina ${b.nome_business || 'questo brand'}`}
+                        onClick={() => b.id && setConfirmDelete(b.id)}
+                        style={{ color: '#ef4444' }}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
