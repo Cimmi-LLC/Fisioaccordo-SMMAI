@@ -41,10 +41,13 @@ const CAUSA_STORICA = 'il collo (o la zona che tratti) può essere una delle cau
  * vale `null`: i messaggi e le regole restano quelli di sempre, parola per
  * parola (revisione della PR #54: «Per i fisioterapisti secondo me ci siamo»).
  * Resta `chi` quando la professione non è indicata: lì i testi sono neutri.
+ * Resta anche per il fisioterapista che si chiama «centro» (19/12/2026,
+ * catene e centri con più sedi): i testi di sempre dicono «studio», i suoi
+ * devono dire «centro».
  */
 function diChi(chi: Chi): Chi {
   if (!chi || !chi.professione) return null;
-  return chi.professione === 'fisioterapista' && chi.indicata !== false ? null : chi;
+  return chi.professione === 'fisioterapista' && chi.indicata !== false && luogoDi(chi) === 'studio' ? null : chi;
 }
 /** Chi pubblica fa un altro mestiere: solo per lui valgono i controlli in più della revisione 15. */
 const altroMestiere = (chi: Chi): boolean => !!chi?.professione && chi.professione !== 'fisioterapista';

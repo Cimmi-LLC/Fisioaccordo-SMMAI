@@ -10,7 +10,7 @@
 //   interi) con le note gialle;
 // - le modifiche da portare nel modulo per le voci spuntate.
 import { kitSenzaPromesse, frasiDaRiscrivere, CAMPI_TESTO, CAMPI_LISTA, ETICHETTE_CAMPI, type CampoKit, type FraseRiscritta } from '@/lib/brand/kitPulito';
-import { contattiDalSito, fattiDalSito, unisciFatti, personaDalTesto, alPlurale, testoDelSito, type ContattiSito, type DatiGrezziSito } from '@/lib/brand/datiDelSito';
+import { contattiDalSito, fattiDalSito, unisciFatti, personaDalTesto, alPlurale, testoDelSito, sediDelSito, sedeIndicata, contattiPerSede, fattiSenzaAltreSedi, type ContattiSito, type DatiGrezziSito, type SedeSito } from '@/lib/brand/datiDelSito';
 import { stessaSostanza } from '@/lib/brand/analisiStabile';
 import { logoDaProporre } from '@/lib/brand/logoDaSito';
 import { siteGroundedColors } from '@/lib/siteColors';
@@ -38,6 +38,16 @@ export interface SiteAnalysis {
   note: Partial<Record<ChiaveVoce, string[]>>;
   /** Testi con frasi da riscrivere: se si portano nel Kit compare il riquadro giallo. */
   testiDaRiscrivere: CampoKit[];
+  /**
+   * Le sedi dichiarate dal sito, solo quando sono più d'una (catene, centri
+   * con più sedi): allora città, indirizzo, telefono e orari sono quelli
+   * della sede scelta, e senza scelta restano vuoti.
+   */
+  sedi?: SedeSito[];
+  /** La sede scelta (posto nell'elenco), o null se non è stata scelta. */
+  sedeScelta?: number | null;
+  /** I contatti letti dal sito prima di scegliere la sede. */
+  contattiSito?: ContattiSito;
 }
 
 export type ChiaveVoce = 'logo' | 'colori' | 'nome_business' | 'persona' | 'citta' | 'fatti_studio' | 'descrizione'
@@ -123,10 +133,15 @@ export function risultatoAnalisi(a: {
     aggiungi(v.campo as ChiaveVoce, `Da riscrivere: «${v.frase}» (${v.motivi[0]}). Se la porti nel Brand Kit, te la riscrivo nel riquadro giallo.`);
   }
 
-  // Contatti e fatti dello studio.
-  const contatti = contattiDalSito(a.scrape, {
+  // Contatti e fatti dello studio. Con più sedi sul sito valgono quelli della
+  // sede indicata dalla pagina (titolo o indirizzo), altrimenti si sceglie.
+  const contattiSito = contattiDalSito(a.scrape, {
     citta: grezzo.citta, indirizzo: grezzo.indirizzo, telefono: grezzo.telefono, whatsapp: grezzo.whatsapp, orari: grezzo.orari,
   });
+  const lette = sediDelSito(a.scrape);
+  const sedi = lette.length > 1 ? lette : [];
+  const sedeScelta = sedi.length ? sedeIndicata(sedi, { titolo: a.scrape?.title, url: a.url }) : null;
+  const contatti = contattiPerSede(contattiSito, sedi, sedeScelta);
   grezzo.citta = contatti.citta;
   const fatti = fattiDalSito(contatti);
 
@@ -138,7 +153,32 @@ export function risultatoAnalisi(a: {
   // un'immagine collegata da un altro sito.
   grezzo.logo_url = logoDaProporre(grezzo.logo_url, a.scrape);
 
-  return { url: a.url, profile: grezzo, siteColors, contatti, fatti, persona, professionisti: daTesto.professionisti, note, testiDaRiscrivere };
+  return {
+    url: a.url, profile: grezzo, siteColors, contatti, fatti, persona, professionisti: daTesto.professionisti, note, testiDaRiscrivere,
+    ...(sedi.length ? { sedi, sedeScelta, contattiSito } : {}),
+  };
+}
+
+/** Vero se il sito dichiara più sedi: c'è una sede da scegliere. */
+export function haPiuSedi(r: SiteAnalysis | null | undefined): boolean {
+  return !!r && Array.isArray(r.sedi) && r.sedi.length > 1;
+}
+
+/**
+ * La stessa analisi con i contatti di un'altra sede (o di nessuna, con null):
+ * cambiano città, contatti e «Fatti dello studio», il resto resta com'è.
+ */
+export function conLaSede(r: SiteAnalysis, indice: number | null): SiteAnalysis {
+  if (!haPiuSedi(r) || !r.contattiSito) return r;
+  const sedeScelta = indice != null && indice >= 0 && indice < r.sedi!.length ? indice : null;
+  const contatti = contattiPerSede(r.contattiSito, r.sedi!, sedeScelta);
+  return { ...r, sedeScelta, contatti, fatti: fattiDalSito(contatti), profile: { ...r.profile, citta: contatti.citta } };
+}
+
+/** La sede da proporre per un Kit che ha già la sua città: quella della città del Kit. */
+export function sedeDelKit(r: SiteAnalysis | null | undefined, citta: unknown): number | null {
+  if (!haPiuSedi(r)) return null;
+  return r!.sedeScelta ?? sedeIndicata(r!.sedi!, { citta });
 }
 
 export interface VoceConfronto {
@@ -157,9 +197,19 @@ function valoreDalSito(r: SiteAnalysis, current: BrandProfile, k: ChiaveVoce): s
     case 'logo': return String(p.logo_url || '');
     case 'colori': return [p.colore_primario, p.colore_secondario, p.colore_terziario].map((c) => String(c || ''));
     case 'persona': return r.persona ? r.persona.valore : '';
-    case 'fatti_studio': return r.fatti ? unisciFatti(current.fatti_studio, r.fatti) : '';
+    case 'fatti_studio': return r.fatti ? unisciFatti(fattiDelKit(r, current).testo, r.fatti) : '';
     default: return Array.isArray(p[k]) ? lista(p[k]) : String(p[k] ?? '').trim();
   }
+}
+
+/**
+ * I fatti già nel Kit, senza le righe con indirizzo o telefono di un'altra
+ * sede quando la sede è stata scelta (un Kit fatto quando si prendeva la
+ * prima sede scritta sul sito).
+ */
+function fattiDelKit(r: SiteAnalysis, current: BrandProfile): { testo: string; tolte: string[] } {
+  if (!haPiuSedi(r) || r.sedeScelta == null) return { testo: String(current.fatti_studio ?? ''), tolte: [] };
+  return fattiSenzaAltreSedi(current.fatti_studio, r.sedi!, r.sedeScelta);
 }
 
 function valoreOra(current: BrandProfile, k: ChiaveVoce): string | string[] {
@@ -205,7 +255,12 @@ export function vociDelConfronto(r: SiteAnalysis | null, current: BrandProfile):
     if (soloRiformulata(chiave, dalSito, ora)) continue;
     const note = [...(r.note[chiave] || [])];
     if (chiave === 'persona' && r.persona) note.unshift(r.persona.motivo);
-    if (chiave === 'fatti_studio' && !vuoto(current.fatti_studio)) note.unshift('Quello che hai già scritto resta: aggiungo solo le righe nuove.');
+    if (chiave === 'fatti_studio' && !vuoto(current.fatti_studio)) {
+      const tolte = fattiDelKit(r, current).tolte;
+      note.unshift(tolte.length
+        ? `Tolgo ${tolte.length === 1 ? 'la riga' : 'le righe'} di un'altra sede: ${tolte.map((x) => `«${x}»`).join(', ')}. Il resto che hai scritto resta.`
+        : 'Quello che hai già scritto resta: aggiungo solo le righe nuove.');
+    }
     out.push({ chiave, etichetta, ora, dalSito, note });
   }
   return out;

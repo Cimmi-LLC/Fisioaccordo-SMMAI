@@ -17,7 +17,9 @@ import { Loader2, Globe, Instagram, X, Plus, CheckCircle2 } from 'lucide-react';
 import { BrandProfile, EMPTY_BRAND, TONO_OPTIONS, PERSONA_OPTIONS, categorieOptionsFor } from '@/types/brand';
 import { detectProfession, getProfession, isProfessionId } from '@/lib/brand/profession';
 import { kitSenzaPromesse } from '@/lib/brand/kitPulito';
-import { risultatoAnalisi, ETICHETTA_PERSONA } from '@/lib/analisiSito';
+import { risultatoAnalisi, haPiuSedi, ETICHETTA_PERSONA } from '@/lib/analisiSito';
+import { contattiPerSede, fattiDalSito, fattiCambiandoSede, type ContattiSito, type SedeSito } from '@/lib/brand/datiDelSito';
+import SceltaSede from '@/components/brand/SceltaSede';
 import { analizzaIlBrand } from '@/services/siteAnalysis';
 import logo from '@/assets/logo-fisioaccordo.png';
 import SinglePhotoUpload from '@/components/brand/SinglePhotoUpload';
@@ -142,6 +144,9 @@ const Onboarding = () => {
   // Professionisti con nome sul sito: con più professioni vicine (fisioterapia e
   // osteopatia) dicono che lo studio ne ha più d'una (avviso, note v6 priorità 3).
   const [professionistiSito, setProfessionistiSito] = useState(0);
+  // Catene e centri con più sedi (19/12/2026): le sedi lette dal sito, quella
+  // scelta e i contatti del sito da cui si ricavano quelli della sede.
+  const [sediSito, setSediSito] = useState<{ sedi: SedeSito[]; scelta: number | null; contatti: ContattiSito } | null>(null);
 
   // ?new=1 → adding a secondary brand (skip "already has brand" redirect)
   const isNewBrandMode = typeof window !== 'undefined'
@@ -218,18 +223,19 @@ const Onboarding = () => {
       }
       const raw = localStorage.getItem(draftKey);
       if (!raw) return;
-      const d = JSON.parse(raw) as { brand: BrandProfile; url: string; savedAt: number };
+      const d = JSON.parse(raw) as { brand: BrandProfile; url: string; savedAt: number; sedi?: { sedi: SedeSito[]; scelta: number | null; contatti: ContattiSito } | null };
       if (!d?.brand || Date.now() - (d.savedAt || 0) > 7 * 86400000) { localStorage.removeItem(draftKey); return; }
       setBrand({ ...EMPTY_BRAND, ...d.brand });
       setUrl(d.url || '');
+      if (d.sedi && Array.isArray(d.sedi.sedi) && d.sedi.sedi.length > 1 && d.sedi.contatti) setSediSito(d.sedi);
       setStep(2);
       toast({ title: 'Ho ripreso il profilo che avevi analizzato', description: 'Controllalo e premi "Tutto corretto, iniziamo!".' });
     } catch { /* bozza illeggibile: si riparte da zero */ }
   }, [draftKey, draftChecked, toast]);
   useEffect(() => {
     if (!draftKey || step !== 2) return;
-    try { localStorage.setItem(draftKey, JSON.stringify({ brand, url, savedAt: Date.now() })); } catch { /* quota piena: pazienza */ }
-  }, [draftKey, step, brand, url]);
+    try { localStorage.setItem(draftKey, JSON.stringify({ brand, url, sedi: sediSito, savedAt: Date.now() })); } catch { /* quota piena: pazienza */ }
+  }, [draftKey, step, brand, url, sediSito]);
 
   // Loading messages rotation
   useEffect(() => {
@@ -342,6 +348,7 @@ const Onboarding = () => {
       setNoteAnalisi([]);
       setMotivoPersona('');
       setProfessionistiSito(0);
+      setSediSito(null);
       setStep(2);
       return;
     }
@@ -373,6 +380,7 @@ const Onboarding = () => {
     ]);
     setMotivoPersona(analisi.persona ? `${ETICHETTA_PERSONA[analisi.persona.valore]}: ${analisi.persona.motivo}` : '');
     setProfessionistiSito(analisi.professionisti || 0);
+    setSediSito(haPiuSedi(analisi) && analisi.contattiSito ? { sedi: analisi.sedi!, scelta: analisi.sedeScelta ?? null, contatti: analisi.contattiSito } : null);
     // Process logo: if it has a white background, strip it and re-upload as PNG
     // Da Instagram il logo e la foto profilo (data URL: i link del CDN scadono).
     let processedLogo = daInstagram ? (logoDataUrl || '') : (profile.logo_url || '');
@@ -427,6 +435,21 @@ const Onboarding = () => {
       raw_analysis: profile,
     });
     setStep(2);
+  };
+
+  // La sede scelta fra quelle del sito: città e «Fatti dello studio» passano a
+  // quelli della sede nuova; le righe scritte a mano restano.
+  const scegliSede = (indice: number | null) => {
+    if (!sediSito) return;
+    const prima = contattiPerSede(sediSito.contatti, sediSito.sedi, sediSito.scelta);
+    const dopo = contattiPerSede(sediSito.contatti, sediSito.sedi, indice);
+    setSediSito({ ...sediSito, scelta: indice });
+    setBrand((b) => ({
+      ...b,
+      // «Nessuna di queste» non cancella una città scritta a mano.
+      citta: indice == null && (b.citta || '') !== prima.citta ? b.citta : dopo.citta,
+      fatti_studio: fattiCambiandoSede(b.fatti_studio, fattiDalSito(prima), fattiDalSito(dopo)),
+    }));
   };
 
   // Step 3: Save brand
@@ -782,7 +805,7 @@ const Onboarding = () => {
                   Abbiamo analizzato il tuo sito e trovato queste informazioni. Puoi modificare qualsiasi campo.
                 </p>
                 <button
-                  onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setProfessionistiSito(0); setStep(0); }}
+                  onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setProfessionistiSito(0); setSediSito(null); setStep(0); }}
                   className="text-[11px] font-bold flex-shrink-0"
                   style={{ color: 'var(--viola)', background: 'transparent', border: '1px solid var(--viola)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer' }}
                 >
@@ -974,6 +997,9 @@ const Onboarding = () => {
                 </div>
               </div>
 
+              {/* Più sedi sul sito: quale sei (catene, 19/12/2026) */}
+              {sediSito && <SceltaSede sedi={sediSito.sedi} scelta={sediSito.scelta} onScelta={scegliSede} />}
+
               {/* Città e fatti dello studio, letti dal sito (revisione v6) */}
               <div>
                 <label htmlFor="onb-citta" className="block text-[10px] font-black uppercase mb-1.5" style={{ color: 'var(--ink2)', letterSpacing: '0.8px' }}>
@@ -1049,7 +1075,7 @@ const Onboarding = () => {
             {/* Actions */}
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setProfessionistiSito(0); setStep(0); }}
+                onClick={() => { clearDraft(); setBrand({ ...EMPTY_BRAND }); setNoteAnalisi([]); setMotivoPersona(''); setProfessionistiSito(0); setSediSito(null); setStep(0); }}
                 className="flex-shrink-0 text-[12px] font-semibold py-3 px-5 rounded-xl"
                 style={{ border: '1px solid var(--line)', color: 'var(--ink3)', background: 'transparent', cursor: 'pointer' }}
               >

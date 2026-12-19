@@ -10,7 +10,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { ArrowRight } from 'lucide-react';
 import type { BrandProfile } from '@/types/brand';
-import { vociDelConfronto, vociSoloRiformulate, modificheDalleVoci, ETICHETTA_PERSONA, type SiteAnalysis, type ChiaveVoce, type VoceConfronto } from '@/lib/analisiSito';
+import { vociDelConfronto, vociSoloRiformulate, modificheDalleVoci, conLaSede, sedeDelKit, ETICHETTA_PERSONA, type SiteAnalysis, type ChiaveVoce, type VoceConfronto } from '@/lib/analisiSito';
+import SceltaSede from '@/components/brand/SceltaSede';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -65,7 +66,14 @@ const ConfrontoVoce: React.FC<{ voce: VoceConfronto }> = ({ voce }) => {
   );
 };
 
-const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onApply, avviso }) => {
+const SiteAnalysisDialog: React.FC<Props> = ({ result: letto, current, onCancel, onApply, avviso }) => {
+  // Catene e centri con più sedi (19/12/2026): si parte dalla sede della città
+  // già nel Kit, o da quella che la pagina indica; poi vale la scelta fatta qui.
+  const proposta = useMemo(() => sedeDelKit(letto, current.citta), [letto, current.citta]);
+  const [sceltaSede, setSceltaSede] = useState<{ valore: number | null } | null>(null);
+  const sede = sceltaSede ? sceltaSede.valore : proposta;
+  const result = useMemo(() => (letto ? conLaSede(letto, sede) : null), [letto, sede]);
+
   const available = useMemo(() => vociDelConfronto(result, current), [result, current]);
   // Revisione v7: voci che il sito dice come il Kit, con altre parole.
   const riformulate = useMemo(() => vociSoloRiformulate(result, current), [result, current]);
@@ -76,7 +84,8 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
     // preselezionato chi confermava senza leggere si ritrovava la palette
     // cambiata. Si sceglie voce per voce, oppure «Seleziona tutto».
     setChecked({});
-  }, [result]);
+    setSceltaSede(null);
+  }, [letto]);
 
   if (!result) return null;
   const chosen = available.filter(({ chiave }) => checked[chiave]);
@@ -98,6 +107,8 @@ const SiteAnalysisDialog: React.FC<Props> = ({ result, current, onCancel, onAppl
         </DialogHeader>
 
         {avviso}
+
+        <SceltaSede sedi={result.sedi} scelta={sede} onScelta={(i) => setSceltaSede({ valore: i })} nome="sede-nella-finestra" />
 
         {result.siteColors.length === 0 && (
           <p className="text-[11px] p-2 rounded-lg" style={{ backgroundColor: 'rgba(245,158,11,0.1)', color: '#b45309' }}>

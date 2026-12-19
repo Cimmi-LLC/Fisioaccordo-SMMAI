@@ -2182,7 +2182,7 @@ function kickerFromLabel(label: string, fallback: string): string {
  * rileva dai campi del brand e dal topic; in mancanza di indizi resta il
  * default storico (fisioterapista), cosi i brand esistenti non cambiano.
  */
-export function resolveProfession(
+function professioneDelBrand(
   brand: ProfessionBrandLike | null | undefined,
   topic?: string | null,
 ): ResolvedProfession {
@@ -2231,6 +2231,55 @@ export function resolveProfession(
 
   const profile = getProfession(DEFAULT_PROFESSION_ID);
   return { id: DEFAULT_PROFESSION_ID, profile, label: profile.label, kicker: profile.kicker, source: 'default', detectedFrom: null, detection: null };
+}
+
+// «Centro» o «studio»: vale come si chiama da solo chi pubblica (19/12/2026,
+// catene e centri con piu sedi). Il luogo era solo quello della professione:
+// i «Centri Podologici» di una catena o un «Centro Fisioterapico» venivano
+// scritti «lo studio». Qui si legge il nome, e solo se il nome non dice ne
+// l'uno ne l'altro la descrizione. «In centro», «centro storico» e simili
+// dicono dove si trova, non che cos'e.
+const DOVE_SI_TROVA = /\b(?:in|al|del|dal|nel|sul|vicino\s+al)\s+centro\b|\bcentro\s+(?:storico|citt[aà](?![a-zA-ZÀ-ÖØ-öø-ɏ])|commerciale|direzionale|sportivo|congressi)/gi;
+const DICE_CENTRO = /\bcentr[oi]\b|\bpoliambulator/i;
+const DICE_STUDIO = /\bstudi[oi]?\b/i;
+const DISCIPLINE = '(?:podologia|fisioterapia|osteopatia|riabilitazione|logopedia|nutrizione|psicologia|psicoterapia|odontoiatria|chiropratica|ostetricia|medicina\\s+estetica)';
+const DISCIPLINA_AGG = '(?:podologic|fisioterapic|osteopatic|riabilitativ|logopedic|odontoiatric|dentistic|chiropratic|ostetric)[oi]';
+const NOSTRO_CENTRO = new RegExp(
+  '\\b(?:il|nel|al|del|presso\\s+il)\\s+nostro\\s+centro\\b|\\b(?:i|nei|ai|dei)\\s+nostri\\s+centri\\b'
+  + '|\\bcentr[oi]\\s+(?:di|per\\s+la)\\s+' + DISCIPLINE + '\\b|\\bcentr[oi]\\s+' + DISCIPLINA_AGG + '\\b',
+  'i',
+);
+const NOSTRO_STUDIO = new RegExp(
+  '\\b(?:il|lo|nel|nello|al|allo|del|dello|presso\\s+lo)\\s+(?:nostro|mio)\\s+studio\\b|\\b(?:i|nei|ai|dei)\\s+nostri\\s+studi\\b'
+  + '|\\bstudi[oi]?\\s+(?:di|per\\s+la)\\s+' + DISCIPLINE + '\\b|\\bstudi[oi]?\\s+' + DISCIPLINA_AGG + '\\b',
+  'i',
+);
+
+/**
+ * Come chiamare il luogo di QUESTO brand: «centro» quando la professione dice
+ * «studio» ma chi pubblica si chiama centro. Negli altri casi resta il luogo
+ * della professione (la palestra resta palestra, il centro resta centro).
+ */
+export function luogoDelBrand(brand: ProfessionBrandLike | null | undefined, luogo: string): string {
+  if (luogo !== 'studio' || !brand) return luogo;
+  const nome = signalText(brand.nome_business).replace(DOVE_SI_TROVA, ' ');
+  if (DICE_STUDIO.test(nome)) return luogo;
+  if (DICE_CENTRO.test(nome)) return 'centro';
+  const testo = signalText(brand.descrizione);
+  return NOSTRO_CENTRO.test(testo) && !NOSTRO_STUDIO.test(testo) ? 'centro' : luogo;
+}
+
+/**
+ * La professione di un brand (vedi professioneDelBrand), con il luogo come lo
+ * chiama il brand: un «Centro Podologico» scrive «nel centro», non «in studio».
+ */
+export function resolveProfession(
+  brand: ProfessionBrandLike | null | undefined,
+  topic?: string | null,
+): ResolvedProfession {
+  const r = professioneDelBrand(brand, topic);
+  const luogo = luogoDelBrand(brand, r.profile.luogo);
+  return luogo === r.profile.luogo ? r : { ...r, profile: { ...r.profile, luogo } };
 }
 
 /** "dello studio", "del centro", "della palestra". */
@@ -2319,7 +2368,11 @@ const CON_MEDICI: ProfessionId[] = ['medico', 'medico_estetico', 'dentista', 'po
  * lo fa diventare un nutrizionista; revisione della PR #54).
  */
 export function soloDalBrand(resolved: ResolvedProfession): ResolvedProfession {
-  return resolved.detectedFrom === 'topic' ? resolveProfession(null) : resolved;
+  if (resolved.detectedFrom !== 'topic') return resolved;
+  const base = resolveProfession(null);
+  // Il luogo che il brand si e dato col nome («centro») resta anche qui.
+  const delBrand = resolved.profile.luogo !== getProfession(resolved.id).luogo;
+  return delBrand ? { ...base, profile: { ...base.profile, luogo: resolved.profile.luogo } } : base;
 }
 
 /** Chi pubblica in forma di testo, dal profilo risolto. */
