@@ -185,7 +185,7 @@ export function regoleMetodo(c: ContestoMetodo): string {
   const terapista = c.sanitario && c.pubblico === 'B2C'
     ? `\n- Il post non deve MAI dire o far capire che si può fare a meno del professionista o ${c.luogo === 'centro' ? 'del centro' : c.luogo === 'palestra' ? 'della palestra' : 'dello studio'} (esercizi, app o video «al posto» della terapia). Criticare una pratica va bene; il professionista resta la persona giusta a cui chiedere.\n- La contrarian take non smentisce mai una causa medica («non è l'orecchio», «la pressione non c'entra»): allarga le cause («non è solo l'orecchio: ${c.unaCausa && c.unaCausa !== 'il collo (o la zona che tratti) può essere una delle cause' ? c.unaCausa : 'anche il collo può contare'}, e si valuta in visita»).\n- Linguaggio da benessere e vita quotidiana, non da cartella clinica.`
     : '';
-  return `=== METODO (Short Form Academy di Kallaway): ORDINE DI LAVORO ===
+  return `=== METODO (Short Form Academy): ORDINE DI LAVORO ===
 1. FORMAT per primo: il modo in cui l'informazione è organizzata (errore, lista, confronto…). Si riconosce in 3 secondi.
 2. IDEA prima di scrivere: un seed di una riga, la CONVINZIONE COMUNE del lettore (A) e la tua CONTRARIAN TAKE (B), 2-3 fatti veri che la provano, un esempio con una persona normale.
 3. HOOK (copertina) solo quando l'idea c'è.
@@ -632,7 +632,7 @@ export const CRITERI_GIUDICE: [string, string][] = [
 ];
 
 export function promptGiudice(copy: unknown, c: ContestoMetodo, topic: string, datiBrand = ''): string {
-  return `Sei un editor severo che applica il metodo Short Form Academy di Kallaway. Valuta questo carosello Instagram.
+  return `Sei un editor severo che applica il metodo Short Form Academy. Valuta questo carosello Instagram.
 Pubblico: ${c.pubblico === 'B2B' ? `titolari e professionisti (${c.lettori})` : `le persone con il problema (${c.lettori})`}.
 Topic: «${topic}».
 ${datiBrand ? `
