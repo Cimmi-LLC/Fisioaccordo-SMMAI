@@ -210,7 +210,9 @@ function whatsappDalTesto(testo: string): string {
 }
 
 const GIORNO = String.raw`(?:luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|lun|mar|mer|gio|ven|sab|dom)\.?(?![a-zA-ZÀ-ÖØ-öø-ɏ])`;
-const ORA = String.raw`(?:[01]?\d|2[0-4])(?:[:.][0-5]\d)?`;
+// Prima le ore da 20 a 24: con «[01]?\d» davanti, «20:00» si fermava a «2» e
+// «8:00-20:00» finiva nei fatti dello studio come «8:00-2» (trovato il 19/12/2026).
+const ORA = String.raw`(?:2[0-4]|[01]?\d)(?:[:.][0-5]\d)?`;
 const FASCIA = String.raw`(?:dalle\s+(?:ore\s+)?)?${ORA}\s*(?:-|–|—|alle(?:\s+ore)?|a)\s*${ORA}`;
 const ORARIO = new RegExp(
   String.raw`(?:(?:dal|da)\s+)?${GIORNO}(?:\s*(?:-|–|—|al|a|e|,)\s*${GIORNO})*\s*:?\s*(?:ore\s+)?${FASCIA}(?:\s*(?:e|,|\/|;)\s*(?:${FASCIA}))?`,
@@ -302,6 +304,200 @@ export function unisciFatti(attuali: unknown, nuovi: unknown): string {
   const inizi = new Set(a.split('\n').map((r) => INIZIO_RIGA(r.trim())));
   const daAggiungere = righeNuove.filter((r) => !basso.includes(r.toLocaleLowerCase('it')) && !inizi.has(INIZIO_RIGA(r)));
   return daAggiungere.length ? `${a}\n${daAggiungere.join('\n')}` : a;
+}
+
+// ── Più sedi: catene e centri con più sedi ──
+//
+// 19/12/2026: «Mi serve che il singolo centro possa fare i post come singolo
+// centro». Con il sito di una catena si prendeva la prima sede scritta:
+// indirizzo, città e telefono di un altro centro finivano nel Kit e nei post.
+// Qui si leggono tutte le sedi che il sito dichiara. Se sono più d'una sceglie
+// chi usa l'app, e nel Kit entrano solo i dati della sua.
+
+/** Una sede dichiarata dal sito: un indirizzo, con quello che gli sta vicino. */
+export interface SedeSito {
+  citta: string;
+  indirizzo: string;
+  telefono: string;
+  orari: string;
+}
+
+const INDIRIZZI = new RegExp(INDIRIZZO.source, 'gu');
+// La sede legale o amministrativa non riceve pazienti: non è una sede da scegliere.
+const NON_RICEVE = /sede\s+(?:legale|amministrativa)\s*[:\-–,]?\s*$/iu;
+const CITTA_PRIMA = new RegExp(String.raw`(${PAROLA_MAIUSCOLA}(?:\s+${PAROLA_MAIUSCOLA}){0,2})\s*[:\-–]\s*$`, 'u');
+const MAX_SEDI = 20;
+
+/** L'indirizzo ridotto a strada e numero, per riconoscere la stessa sede scritta in due modi. */
+function chiaveSede(indirizzo: string): string {
+  const strada = indirizzo.split(/\s*[,\-–]?\s*\d{5}(?!\d)/u)[0] || indirizzo;
+  return strada.toLocaleLowerCase('it')
+    .replace(/v\.le/g, 'viale').replace(/c\.so/g, 'corso').replace(/p\.zza/g, 'piazza')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function sediJsonLd(jsonLd: unknown): SedeSito[] {
+  const out: SedeSito[] = [];
+  for (const o of oggettiJsonLd(jsonLd)) {
+    const indirizzi = Array.isArray(o.address) ? o.address : [o.address];
+    for (const a of indirizzi) {
+      if (!a || typeof a !== 'object' || Array.isArray(a)) continue;
+      const ad = a as Record<string, unknown>;
+      const via = s(ad.streetAddress); const cap = s(ad.postalCode); const citta = s(ad.addressLocality);
+      if (!via || !/\d/.test(via)) continue;
+      out.push({
+        citta: senzaProvincia(citta),
+        indirizzo: [via, [cap, citta].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+        telefono: typeof o.telephone === 'string' ? telefonoPulito(o.telephone) : '',
+        orari: orariJsonLd(o),
+      });
+    }
+  }
+  return out;
+}
+
+function sediDalTesto(testo: string): SedeSito[] {
+  const trovati = [...testo.matchAll(INDIRIZZI)];
+  const out: SedeSito[] = [];
+  for (let i = 0; i < trovati.length && out.length < MAX_SEDI * 4; i++) {
+    const inizio = trovati[i].index ?? 0;
+    const prima = testo.slice(Math.max(0, inizio - 60), inizio);
+    if (NON_RICEVE.test(prima)) continue;
+    const indirizzo = trovati[i][0].replace(/[\s,]+$/, '');
+    const fine = inizio + trovati[i][0].length;
+    // Telefono e orari di una sede stanno fra il suo indirizzo e quello dopo.
+    const dopo = testo.slice(fine, Math.min(trovati[i + 1]?.index ?? testo.length, fine + 240));
+    const vicino = dopo.slice(0, 60);
+    const citta = senzaProvincia(indirizzo.match(CAP_CITTA)?.[1] || '')
+      || senzaProvincia(vicino.match(CAP_CITTA)?.[1] || vicino.match(CITTA_PROVINCIA)?.[1] || '')
+      || (prima.match(CITTA_PRIMA)?.[1] || '');
+    out.push({
+      citta: NON_CITTA.has(citta.toLocaleLowerCase('it')) ? '' : citta,
+      indirizzo,
+      telefono: telefonoDalTesto(dopo),
+      orari: orariDalTesto(dopo),
+    });
+  }
+  return out;
+}
+
+/**
+ * Le sedi che il sito dichiara, una per indirizzo diverso (la stessa sede
+ * ripetuta in testata, piè di pagina e pagine dei servizi conta una volta).
+ * Con una sede sola, o nessuna, non c'è niente da scegliere.
+ */
+export function sediDelSito(d: DatiGrezziSito | null | undefined): SedeSito[] {
+  if (!d) return [];
+  const viste = new Map<string, SedeSito>();
+  for (const sede of [...sediJsonLd(d.jsonLd), ...sediDalTesto(`${s(d.address)}\n${testoDelSito(d)}`)]) {
+    const k = chiaveSede(sede.indirizzo);
+    if (!k) continue;
+    const gia = viste.get(k);
+    if (!gia) { if (viste.size < MAX_SEDI) viste.set(k, { ...sede }); continue; }
+    if (!gia.citta) gia.citta = sede.citta;
+    if (!gia.telefono) gia.telefono = sede.telefono;
+    if (!gia.orari) gia.orari = sede.orari;
+    if (!/\d{5}/.test(gia.indirizzo) && /\d{5}/.test(sede.indirizzo)) gia.indirizzo = sede.indirizzo;
+  }
+  return [...viste.values()];
+}
+
+const parolePiane = (v: unknown): string => s(v).toLocaleLowerCase('it').normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * La sede che si può proporre senza chiedere: quella della città già scritta
+ * nel Kit, o l'unica nominata nel titolo della pagina o nel suo indirizzo
+ * (la pagina «…/sedi/parma» di una catena). Con più sedi nella stessa città, o
+ * più città nominate insieme, non si propone niente: sceglie la persona.
+ */
+export function sedeIndicata(sedi: SedeSito[], dove: { citta?: unknown; titolo?: unknown; url?: unknown }): number | null {
+  if (!Array.isArray(sedi) || sedi.length < 2) return null;
+  const citta = sedi.map((x) => parolePiane(x.citta));
+  const unica = (vale: (c: string) => boolean): number | null => {
+    const trovate = citta.map((c, i) => (c && vale(c) ? i : -1)).filter((i) => i >= 0);
+    return trovate.length === 1 ? trovate[0] : null;
+  };
+  const delKit = parolePiane(dove.citta);
+  if (delKit) {
+    const i = unica((c) => c === delKit);
+    if (i != null) return i;
+    // Il Kit ha già una città che non è fra le sedi lette: non si indovina.
+    if (!citta.includes(delKit)) return null;
+  }
+  for (const testo of [parolePiane(dove.titolo), parolePiane(s(dove.url).replace(/^https?:\/\//i, ''))]) {
+    if (!testo) continue;
+    const i = unica((c) => ` ${testo} `.includes(` ${c} `));
+    if (i != null) return i;
+  }
+  return null;
+}
+
+/**
+ * I contatti per la sede scelta. Senza scelta (`indice` null) città e
+ * indirizzo restano vuoti: meglio un Kit senza indirizzo che con quello di un
+ * altro centro. Il telefono e gli orari generali del sito valgono solo se non
+ * sono quelli di un'altra sede.
+ */
+export function contattiPerSede(c: ContattiSito, sedi: SedeSito[], indice: number | null): ContattiSito {
+  if (!Array.isArray(sedi) || sedi.length < 2) return c;
+  const sede = indice != null && indice >= 0 ? sedi[indice] : undefined;
+  const altre = sedi.filter((x) => x !== sede);
+  const diUnAltra = (numero: string) => !!numero && altre.some((x) => x.telefono === numero);
+  return {
+    ...c,
+    citta: sede?.citta || '',
+    indirizzo: sede?.indirizzo || '',
+    telefono: sede?.telefono || (diUnAltra(c.telefono) ? '' : c.telefono),
+    whatsapp: diUnAltra(c.whatsapp) ? '' : c.whatsapp,
+    orari: sede?.orari || (altre.some((x) => x.orari) ? '' : c.orari),
+  };
+}
+
+/** «Parma · Corso Prova 7, 43121 Parma»: la sede come si legge nell'elenco da scegliere. */
+export function nomeSede(sede: SedeSito): string {
+  const basso = sede.indirizzo.toLocaleLowerCase('it');
+  return sede.citta && !basso.startsWith(sede.citta.toLocaleLowerCase('it')) ? `${sede.citta} · ${sede.indirizzo}` : sede.indirizzo;
+}
+
+/**
+ * I «Fatti dello studio» del modulo quando si cambia sede: escono le righe
+ * scritte per la sede di prima, entrano quelle della nuova. Le righe scritte
+ * a mano restano dove sono.
+ */
+export function fattiCambiandoSede(attuali: unknown, prima: unknown, dopo: unknown): string {
+  const righe = (v: unknown) => String(v ?? '').split('\n').map((r) => r.trim()).filter(Boolean);
+  const vecchie = new Set(righe(prima));
+  const tenute = righe(attuali).filter((r) => !vecchie.has(r));
+  const nuove = righe(dopo).filter((r) => !tenute.includes(r));
+  return [...nuove, ...tenute].join('\n');
+}
+
+/**
+ * I «Fatti dello studio» già nel Kit senza le righe che portano l'indirizzo o
+ * il telefono di un'altra sede (il Kit fatto prima, quando si prendeva la
+ * prima sede del sito). `tolte` dice quali righe escono.
+ */
+export function fattiSenzaAltreSedi(attuali: unknown, sedi: SedeSito[], indice: number | null): { testo: string; tolte: string[] } {
+  const righe = String(attuali ?? '').split('\n').map((r) => r.trim()).filter(Boolean);
+  const sede = indice != null && indice >= 0 ? sedi[indice] : undefined;
+  if (!sede || sedi.length < 2) return { testo: righe.join('\n'), tolte: [] };
+  const sua = chiaveSede(sede.indirizzo);
+  const altre = sedi.filter((x) => x !== sede);
+  const tolte: string[] = [];
+  const tenute = righe.filter((r) => {
+    const piana = chiaveSede(r);
+    const numeri = cifre(r);
+    const diAltra = altre.some((x) => {
+      const k = chiaveSede(x.indirizzo);
+      const tel = cifre(x.telefono);
+      return (k.length >= 6 && k !== sua && piana.includes(k)) || (tel.length >= 9 && tel !== cifre(sede.telefono) && numeri.includes(tel));
+    });
+    if (diAltra) tolte.push(r);
+    return !diAltra;
+  });
+  return { testo: tenute.join('\n'), tolte };
 }
 
 // ── Persona di scrittura: come parla il sito ──

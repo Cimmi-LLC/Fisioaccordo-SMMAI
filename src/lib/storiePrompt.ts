@@ -342,8 +342,9 @@ export function regoleDelloStudio(c: ClienteStorie | null | undefined, tema = ''
   const L = chiDelleStorie(c, tema);
   // Revisione 15: con la professione risolta, chi scrive per sé lo sa il
   // semaforo (da chi pubblica); senza, e per il fisioterapista, vale la regola
-  // di prima, parola per parola.
-  const diSempre = L.chi?.professione === 'fisioterapista' && L.chi.indicata !== false;
+  // di prima, parola per parola. Il fisioterapista che si chiama «centro»
+  // (19/12/2026) prende le regole col suo luogo.
+  const diSempre = L.chi?.professione === 'fisioterapista' && L.chi.indicata !== false && L.luogo === 'studio';
   if (L.resolved && !diSempre) {
     return [
       regolaCampoDelloStudio(tema, testoDelKit(c), servizi, L.chi),
