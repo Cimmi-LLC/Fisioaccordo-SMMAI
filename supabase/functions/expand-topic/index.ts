@@ -115,7 +115,7 @@ ${vantaggi.length ? `- Prove e vantaggi veri (le uniche prove ammesse): ${vantag
 
     const E = profiloDelTema(prof, { tema: topic, servizi: serviziKit }).esempi;
     const movimento = delMovimento(prof, { tema: topic, servizi: serviziKit });
-    const systemPrompt = `Sei il content strategist di ${prof.source === "default" ? "professionisti della salute" : prof.profile.labelPlural} su Instagram e usi il metodo della Short Form Academy di Kallaway. Proponi idee di carosello che costruiscono fiducia.
+    const systemPrompt = `Sei il content strategist di ${prof.source === "default" ? "professionisti della salute" : prof.profile.labelPlural} su Instagram e usi il metodo della Short Form Academy. Proponi idee di carosello che costruiscono fiducia.
 
 ${bloccoChiPubblica(prof, { tema: topic, servizi: serviziKit })}
 
