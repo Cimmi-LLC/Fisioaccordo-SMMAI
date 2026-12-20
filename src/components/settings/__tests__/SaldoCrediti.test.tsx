@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke: vi.fn() }, from: vi.fn() } }));
 const brandAttivo = vi.hoisted(() => ({ valore: { image_model: 'nano-pro', genome: { stile_pilota: 'x' } } as Record<string, unknown> }));
 vi.mock('@/hooks/useActiveBrand', () => ({ useActiveBrand: () => ({ activeBrand: brandAttivo.valore }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: '00000000-0000-4000-8000-000000000001', email: 'studio-prova@esempio.invalid' } }) }));
 
 import SaldoCrediti, { SaldoCreditiVista } from '../SaldoCrediti';
 import { costoStimato, fraseCostoPost, immaginiAPagamento, immaginiDeiPost } from '@/lib/costiImmagini';
@@ -50,34 +51,73 @@ describe('una fonte sola per i costi (revisione dei revisori, 03/12/2026)', () =
   });
 });
 
-describe('saldo vero (revisione v7)', () => {
-  it('col tetto: «Saldo: X crediti» e quanto resta', () => {
-    const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={{ stato: 'pronto', speso: 13, tetto: 50 }} />);
-    expect(html).toContain('Saldo: 37 crediti');
-    expect(html).toContain('Questo mese hai usato 13 crediti su un tetto di 50: te ne restano 37 crediti.');
+describe('saldo vero (revisione v7; riquadro rifatto il 20/12/2026)', () => {
+  const vista = (saldo: Parameters<typeof SaldoCreditiVista>[0]['saldo'], altro: Partial<Parameters<typeof SaldoCreditiVista>[0]> = {}) =>
+    renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={saldo} rinnovo="1° gennaio" {...altro} />);
+
+  it('col limite: tre numeri (usati, rimasti, compresi), la barra e la frase', () => {
+    const html = vista({ stato: 'pronto', speso: 13, tetto: 50 });
+    expect(html).toContain('id="crediti"');
+    expect(html).toContain('>I tuoi crediti<');
+    expect(html).toMatch(/Usati questo mese<\/p><p[^>]*>13<\/p><p[^>]*>su 50</);
+    expect(html).toMatch(/Te ne restano<\/p><p[^>]*>37</);
+    expect(html).toMatch(/Compresi ogni mese<\/p><p[^>]*>50<\/p><p[^>]*>ripartono il 1° gennaio</);
+    expect(html).toMatch(/role="progressbar"[^>]*aria-valuenow="26"/);
+    expect(html).toContain('Hai usato 13 crediti su 50: te ne restano 37. I crediti del mese ripartono il 1° gennaio.');
     expect(html).not.toContain('arriverà con il conteggio');
     // Il listino resta.
     expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 € (6 crediti)</strong>');
   });
 
-  it('senza tetto: «Speso questo mese: X crediti»', () => {
-    const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={{ stato: 'pronto', speso: 1, tetto: null }} />);
-    expect(html).toContain('Speso questo mese: 1 credito');
-    expect(html).toContain('Non c&#x27;è un tetto mensile');
+  it('senza limite (account amministratore): gli usati e «Limite del mese: Nessuno»', () => {
+    const html = vista({ stato: 'pronto', speso: 1, tetto: null });
+    expect(html).toMatch(/Usati questo mese<\/p><p[^>]*>1</);
+    expect(html).toMatch(/Limite del mese<\/p><p[^>]*>Nessuno<\/p><p[^>]*>account amministratore</);
+    expect(html).toContain('Dal 1° del mese hai usato 1 credito. Il tuo è un account amministratore: non ha un limite mensile.');
+    expect(html).not.toContain('progressbar');
+    expect(html).not.toContain('Speso questo mese');
   });
 
-  it('oltre il tetto lo dice e lascia generare', () => {
-    const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={{ stato: 'pronto', speso: 55, tetto: 50 }} />);
-    expect(html).toContain('Saldo: 0 crediti');
-    expect(html).toContain('sei oltre di 5 crediti. Puoi continuare a generare');
+  it('crediti finiti: lo dice e manda ai pacchetti, senza dire che si può continuare', () => {
+    const html = vista({ stato: 'pronto', speso: 55, tetto: 50 });
+    expect(html).toMatch(/Te ne restano<\/p><p[^>]*>0</);
+    expect(html).toContain('Hai usato tutti i 50 crediti del mese. I testi restano gratis; per generare altre immagini compra dei crediti qui sotto');
+    expect(html).not.toContain('Puoi continuare a generare');
+  });
+
+  it('i pacchetti per comprare altri crediti stanno qui, col link che porta l\'utente', () => {
+    const pacchetti = [{ crediti: 100, euro: 10, href: 'https://esempio.invalid/100' }, { crediti: 1000, euro: 80, href: 'https://esempio.invalid/1000' }];
+    const html = vista({ stato: 'pronto', speso: 13, tetto: 50 }, { pacchetti });
+    expect(html).toContain('Ti servono più crediti?');
+    expect(html).toContain('<a href="https://esempio.invalid/100"');
+    expect(html).toContain('100 crediti a 10 €');
+    expect(html).toContain('1000 crediti a 80 €');
+    expect(vista({ stato: 'pronto', speso: 13, tetto: 50 })).not.toContain('Ti servono più crediti?');
+    // Collegato: i tre pacchetti veri, con l'utente nel link.
+    const collegato = renderToStaticMarkup(<SaldoCrediti />);
+    expect(collegato.match(/client_reference_id=00000000-0000-4000-8000-000000000001/g)).toHaveLength(3);
+  });
+
+  it('al ritorno dal pagamento lo dice in alto', () => {
+    expect(vista({ stato: 'pronto', speso: 13, tetto: 50 }, { avviso: 'Pagamento ricevuto: i crediti arrivano in pochi secondi.' }))
+      .toContain('Pagamento ricevuto: i crediti arrivano in pochi secondi.');
   });
 
   it('senza migrazione (o mentre carica) il messaggio di prima', () => {
     for (const saldo of [{ stato: 'non_disponibile' }, { stato: 'caricamento' }] as const) {
-      const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} saldo={saldo} />);
+      const html = vista(saldo);
       expect(html).toContain('Saldo crediti: arriverà con il conteggio dei crediti');
       expect(html).toContain('Oggi lo strumento non tiene ancora il conto dei crediti usati');
     }
+  });
+
+  it('nelle Impostazioni i crediti vengono prima dell\'abbonamento, e la pagina va al riquadro chiesto', async () => {
+    const { readFileSync } = await import('node:fs');
+    const path = await import('node:path');
+    const f = readFileSync(path.resolve(__dirname, '../../../pages/Settings.tsx'), 'utf8');
+    expect(f.indexOf('<SaldoCrediti />')).toBeGreaterThan(0);
+    expect(f.indexOf('<SaldoCrediti />')).toBeLessThan(f.indexOf('<Abbonamento />'));
+    expect(f).toContain("document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView(");
   });
 });
 

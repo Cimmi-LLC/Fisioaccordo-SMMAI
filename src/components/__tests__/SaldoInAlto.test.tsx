@@ -19,18 +19,46 @@ import type { StatoSaldo } from '@/lib/crediti';
 const inAlto = (s: StatoSaldo, compatto = false) => renderToStaticMarkup(<MemoryRouter><SaldoInAltoVista saldo={s} compatto={compatto} /></MemoryRouter>);
 
 describe('saldo in alto', () => {
-  it('col tetto «Saldo: X crediti», senza «Speso questo mese: X crediti»', () => {
-    const conTetto = inAlto({ stato: 'pronto', speso: 13, tetto: 50 });
-    expect(conTetto).toContain('Saldo: 37 crediti');
-    expect(conTetto).toContain('>Su 50 questo mese<');
-    expect(conTetto).toContain('href="/settings"');
-    expect(inAlto({ stato: 'pronto', speso: 2, tetto: null })).toContain('Speso questo mese: 2 crediti');
+  it('col limite: usati su quanti, la barra e quanti ne restano; porta al riquadro dei crediti', () => {
+    const html = inAlto({ stato: 'pronto', speso: 13, tetto: 50 });
+    expect(html).toContain('>Crediti del mese<');
+    expect(html).toContain('>Usati 13 su 50<');
+    expect(html).toContain('>Te ne restano 37<');
+    expect(html).toMatch(/role="progressbar"[^>]*aria-valuenow="26"/);
+    expect(html).toContain('href="/settings#crediti"');
+    expect(html).toContain('aria-label="Crediti del mese. Usati 13 su 50 crediti. Te ne restano 37. Apri il dettaglio dei crediti"');
+  });
+
+  it('niente testo tagliato nel menu: le righe vanno a capo, senza puntini', () => {
+    const html = inAlto({ stato: 'pronto', speso: 10, tetto: null });
+    expect(html).not.toContain('text-overflow');
+    expect(html).not.toContain('nowrap');
+    expect(html).not.toContain('Speso questo mese');
+  });
+
+  it('senza limite (account amministratore): solo gli usati, senza barra', () => {
+    const html = inAlto({ stato: 'pronto', speso: 10, tetto: null });
+    expect(html).toContain('>Usati 10<');
+    expect(html).toContain('>Nessun limite mensile<');
+    expect(html).not.toContain('progressbar');
+  });
+
+  it('crediti finiti: lo dice, in colore di avviso', () => {
+    const html = inAlto({ stato: 'pronto', speso: 50, tetto: 50 });
+    expect(html).toContain('>Usati 50 su 50<');
+    expect(html).toMatch(/color:#b45309[^>]*>Crediti finiti</);
+  });
+
+  it('con i crediti comprati dice quanti sono', () => {
+    expect(inAlto({ stato: 'pronto', speso: 10, tetto: 200, acquistati: 500 })).toContain('>Te ne restano 690, di cui 500 comprati<');
   });
 
   it('sul telefono una riga sola', () => {
     const html = inAlto({ stato: 'pronto', speso: 13, tetto: 50 }, true);
-    expect(html).toContain('Saldo: 37 crediti');
-    expect(html).not.toContain('>Su 50 questo mese<');
+    expect(html).toContain('>Usati 13 su 50 crediti<');
+    expect(html).not.toContain('>Te ne restano 37<');
+    expect(html).not.toContain('progressbar');
+    expect(inAlto({ stato: 'pronto', speso: 1, tetto: null }, true)).toContain('>Usati 1 credito<');
   });
 
   it('senza migrazione non compare nulla, come prima', () => {
