@@ -3,22 +3,29 @@
 // pacchetti di crediti stanno nel riquadro dei crediti (SaldoCrediti).
 // Al ritorno da Stripe (?abbonamento=ok) si rilegge lo stato: il pagamento
 // arriva all'app pochi secondi dopo, dalla funzione stripe-webhook.
+// Dal 20/12/2026 si disdice da qui, con un pulsante (Disdetta.tsx); se il
+// server non è pronto resta la riga con l'email.
 import React, { useEffect, useState } from 'react';
 import { CreditCard } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAccesso } from '@/hooks/useAccesso';
 import { ricaricaSaldoCrediti } from '@/hooks/useSaldoCrediti';
+import { chiamaDisdetta, useDisdetta } from '@/hooks/useDisdetta';
 import {
   CREDITI_COMPRESI_MESE, GIORNI_PROVA, LINK_STRIPE, PREZZO_MESE_EURO,
-  EMAIL_DISDETTA, giorniDiProva, linkConUtente, linkPortale, type StatoAccesso,
+  giorniDiProva, linkConUtente, linkPortale, type StatoAccesso,
 } from '@/lib/abbonamento';
+import { testoFatto } from '@/lib/disdetta';
+import { FinestraDisdetta, RigaDisdetta } from '@/components/settings/Disdetta';
 
-function descrizione(s: StatoAccesso): string | null {
+/** `disdetto`: l'abbonamento è già disdetto e lo dice la riga della disdetta. */
+function descrizione(s: StatoAccesso, disdetto = false): string | null {
   if (s.stato !== 'pronto') return null;
   switch (s.motivo) {
     case 'admin': return 'Account amministratore: nessun abbonamento da pagare.';
     case 'esente': return 'Il tuo account non paga l\'abbonamento.';
     case 'abbonamento': {
+      if (disdetto) return null;
       const fine = s.periodoFine ? new Date(s.periodoFine).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }) : null;
       return `Abbonamento attivo${fine ? `, si rinnova il ${fine}` : ''}.`;
     }
@@ -38,6 +45,20 @@ const Abbonamento: React.FC = () => {
   const { user } = useAuth();
   const accesso = useAccesso();
   const [ritorno, setRitorno] = useState<string | null>(null);
+  const disdetta = useDisdetta(accesso.stato === 'pronto');
+  const [finestra, setFinestra] = useState(false);
+  const [riattivando, setRiattivando] = useState(false);
+  const [notaDisdetta, setNotaDisdetta] = useState<string | null>(null);
+
+  const rileggi = () => { disdetta.ricarica(); accesso.ricarica(); };
+  const riattiva = async () => {
+    setRiattivando(true);
+    setNotaDisdetta(null);
+    const r = await chiamaDisdetta({ azione: 'annulla' });
+    setRiattivando(false);
+    setNotaDisdetta(r.ok ? testoFatto({ esito: 'annullata' }).testo : r.messaggio);
+    rileggi();
+  };
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('abbonamento') !== 'ok') return;
@@ -48,7 +69,7 @@ const Abbonamento: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const testo = descrizione(accesso);
+  const testo = descrizione(accesso, Boolean(disdetta.disdettaDal));
   const attivo = accesso.stato === 'pronto' && (accesso.motivo === 'abbonamento' || accesso.motivo === 'pagamento_in_corso' || accesso.motivo === 'admin' || accesso.motivo === 'esente');
   const linkAbbonamento = linkConUtente(LINK_STRIPE.abbonamento, user?.id, user?.email);
   const fallito = accesso.stato === 'pronto' && accesso.motivo === 'pagamento_fallito';
@@ -105,21 +126,19 @@ const Abbonamento: React.FC = () => {
         </div>
       )}
 
-      {attivo && (
-        <p className="text-xs mt-3" style={{ color: 'var(--ink3)' }}>
-          {linkGestione && (
-            <>
-              <a href={linkGestione} className="underline" style={{ color: 'var(--ink3)' }}>
-                Carta e fatture dell'abbonamento
-              </a>
-              {' · '}
-            </>
-          )}
-          Per disdire scrivi a{' '}
-          <a href={`mailto:${EMAIL_DISDETTA}?subject=Disdetta%20Social%20Manager%20AI`} className="underline" style={{ color: 'var(--ink3)' }}>
-            {EMAIL_DISDETTA}
-          </a>
-        </p>
+      {(attivo || fallito) && (
+        <RigaDisdetta
+          stato={disdetta}
+          linkGestione={attivo ? linkGestione : null}
+          conEmail={attivo}
+          inCorso={riattivando}
+          messaggio={notaDisdetta}
+          onDisdici={() => { setNotaDisdetta(null); setFinestra(true); }}
+          onRiattiva={() => { void riattiva(); }}
+        />
+      )}
+      {finestra && (
+        <FinestraDisdetta aperta stato={disdetta} onChiudi={() => setFinestra(false)} onFatto={rileggi} />
       )}
     </section>
   );

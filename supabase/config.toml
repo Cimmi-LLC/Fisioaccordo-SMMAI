@@ -54,6 +54,10 @@ verify_jwt = false
 [functions.stripe-webhook]
 verify_jwt = false
 
+# Disdetta dell'abbonamento dall'app (20/12/2026): controlla il JWT nel codice.
+[functions.disdetta-abbonamento]
+verify_jwt = false
+
 [functions.meta-data-deletion]
 verify_jwt = false
 
