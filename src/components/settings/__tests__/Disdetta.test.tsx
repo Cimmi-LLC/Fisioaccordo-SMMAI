@@ -86,6 +86,9 @@ describe('la finestra della disdetta, passo per passo', () => {
     const errore = nellaFinestra(<PassiDisdetta passo="conferma" stato={{ ...abbonato, offerta: false }} motivo="altro" dettaglio="" errore="Riprova tra poco: non è cambiato nulla." />);
     expect(errore).toContain('role="alert"');
     expect(errore).toContain('Riprova tra poco: non è cambiato nulla.');
+    // Con un errore resta la strada di prima: l'email.
+    expect(errore).toContain('Se il problema continua, scrivi a');
+    expect(errore).toContain('mailto:teamcimmi@gmail.com');
     expect(errore).toContain('Confermi la disdetta?');
   });
 });

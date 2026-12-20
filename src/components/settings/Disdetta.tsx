@@ -123,9 +123,13 @@ export const PassiDisdetta: React.FC<PassiProps> = ({
   onMotivo, onDettaglio, onAvanti, onAccetta, onDisdici, onChiudi,
 }) => {
   const giro = inCorso && <Loader2 className="h-4 w-4 animate-spin" />;
+  // Se qualcosa non va, la strada di prima resta aperta: l'email.
   const avviso = errore && (
     <p role="alert" className="text-sm rounded-lg px-3 py-2" style={{ color: '#991b1b', background: 'rgba(220,38,38,0.08)', border: '1px solid rgba(220,38,38,0.35)' }}>
-      {errore}
+      {errore}{' '}
+      Se il problema continua, scrivi a{' '}
+      <a href={`mailto:${EMAIL_DISDETTA}?subject=Disdetta%20Social%20Manager%20AI`} className="underline" style={{ color: '#991b1b' }}>{EMAIL_DISDETTA}</a>
+      {' '}e ci pensiamo noi.
     </p>
   );
 
