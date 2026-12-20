@@ -1,7 +1,7 @@
 // Catene e centri con più sedi (19/12/2026): «Mi serve che il singolo centro
 // possa fare i post come singolo centro». Tutti i nomi sono inventati.
 import { describe, it, expect } from 'vitest';
-import { sediDelSito, sedeIndicata, contattiPerSede, contattiDalSito, fattiDalSito, fattiCambiandoSede, fattiSenzaAltreSedi, nomeSede, telefonoPulito } from '@/lib/brand/datiDelSito';
+import { sediDelSito, sedeIndicata, contattiPerSede, contattiDalSito, fattiDalSito, fattiCambiandoSede, fattiSenzaAltreSedi, nomeSede } from '@/lib/brand/datiDelSito';
 import { risultatoAnalisi, conLaSede, haPiuSedi, sedeDelKit, vociDelConfronto, modificheDalleVoci } from '../analisiSito';
 import { resolveProfession, luogoDelBrand, getProfession, chiPubblica, professionPromptBlock, soloDalBrand, delLuogo, nelLuogo } from '@/lib/brand/profession';
 import { EMPTY_BRAND, type BrandProfile } from '@/types/brand';
@@ -15,8 +15,8 @@ const TRE_SEDI = 'Piede Prova, centri di podologia. Le nostre sedi. '
 const CASA = { title: 'Piede Prova | Centri di podologia', bodyText: TRE_SEDI };
 const JSON_LD = [['Modena', 'Via Roma, 20', '41121', '059000001'], ['Reggio Emilia', 'V.le Prova 5', '42121', '0522000002'], ['Parma', 'Corso Prova 7', '43121', '0521000003']]
   .map(([citta, via, cap, tel]) => ({ '@type': 'MedicalBusiness', name: `Piede Prova ${citta}`, telephone: tel, address: { '@type': 'PostalAddress', streetAddress: via, postalCode: cap, addressLocality: citta } }));
-// Il numero come lo scrive l'app (gli spazi li mette telefonoPulito).
-const TEL = { modena: telefonoPulito('059 000001'), reggio: telefonoPulito('0522 000002'), parma: telefonoPulito('0521 000003') };
+// Il numero come lo deve scrivere l'app: Modena ha il prefisso di tre cifre, Reggio e Parma di quattro.
+const TEL = { modena: '059 000001', reggio: '0522 000002', parma: '0521 000003' };
 const PROFILO = { nome_business: 'Piede Prova', professione: 'podologo', servizi: ['Plantari su misura'], categorie: ['Podologia'], persona_scrittura: 'noi' };
 
 describe('sediDelSito: tutte le sedi che il sito dichiara', () => {
