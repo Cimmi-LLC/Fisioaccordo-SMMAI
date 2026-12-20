@@ -9,8 +9,9 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: vi.fn(), fro
 
 import {
   FASI_CON_IMMAGINI, IMMAGINI_MASSIME_PER_RIGA, USD_PER_IMMAGINE_REGISTRATA,
-  avvisoSaldo, creditiDellaGenerazione, creditiRimasti, dettaglioSaldo, fraseSaldoDopoCosto,
-  leggiElencoCrediti, leggiRispostaSaldo, leggiTetto, nCrediti, testoSaldo, type StatoSaldo,
+  avvisoSaldo, creditiDellaGenerazione, creditiRimasti, fraseSaldoDopoCosto,
+  leggiElencoCrediti, leggiRispostaSaldo, leggiTetto, nCrediti, prossimoRinnovoCrediti, quadroCrediti,
+  rigaCreditiCorta, rigaRimasti, rigaUsati, spiegazioneCrediti, type QuadroCrediti, type StatoSaldo,
 } from '@/lib/crediti';
 import { CREDITI_PER_IMMAGINE, MOTORE_PREDEFINITO, costoStimato, fraseCostoPost } from '@/lib/costiImmagini';
 import { azzeraSaldoPerProve, ricaricaSaldoCrediti, saldoAttuale } from '@/hooks/useSaldoCrediti';
@@ -106,25 +107,63 @@ describe('la regola, caso per caso', () => {
 const pronto = (speso: number, tetto: number | null): StatoSaldo => ({ stato: 'pronto', speso, tetto });
 
 describe('saldo', () => {
-  it('«Saldo: X crediti» col tetto, «Speso questo mese: X crediti» senza', () => {
-    expect(testoSaldo(pronto(13, 50))).toBe('Saldo: 37 crediti');
-    expect(testoSaldo(pronto(49, 50))).toBe('Saldo: 1 credito');
-    expect(testoSaldo(pronto(1, null))).toBe('Speso questo mese: 1 credito');
-    expect(testoSaldo(pronto(0, null))).toBe('Speso questo mese: 0 crediti');
-    expect(dettaglioSaldo(pronto(13, 50))).toBe('Su 50 questo mese');
-    expect(dettaglioSaldo(pronto(13, null))).toBe('Nessun tetto mensile');
+  // Il riquadro di prima diceva «Speso questo mese: 10 crediti» e basta:
+  // «10 crediti su quanti?» (titolare, 20/12/2026).
+  const quadro = (s: StatoSaldo): QuadroCrediti => quadroCrediti(s) as QuadroCrediti;
+
+  it('col limite si leggono sempre usati, compresi e rimasti', () => {
+    const q = quadro(pronto(10, 200));
+    expect(q).toEqual({ usati: 10, compresi: 200, comprati: 0, rimasti: 190, percentuale: 5, finiti: false, quasiFiniti: false });
+    expect(rigaUsati(q)).toBe('Usati 10 su 200');
+    expect(rigaRimasti(q)).toBe('Te ne restano 190');
+    expect(rigaCreditiCorta(q)).toBe('Usati 10 su 200 crediti');
+    expect(rigaRimasti(quadro(pronto(199, 200)))).toBe('Te ne resta 1');
   });
 
-  it('oltre il tetto il saldo è 0, mai negativo, e il dettaglio dice di quanto', () => {
+  it('senza limite (account amministratore) solo gli usati, e lo dice', () => {
+    const q = quadro(pronto(10, null));
+    expect(q).toMatchObject({ usati: 10, compresi: null, rimasti: null, finiti: false });
+    expect(rigaUsati(q)).toBe('Usati 10');
+    expect(rigaRimasti(q)).toBe('Nessun limite mensile');
+    expect(rigaCreditiCorta(q)).toBe('Usati 10 crediti');
+    expect(rigaCreditiCorta(quadro(pronto(1, null)))).toBe('Usati 1 credito');
+  });
+
+  it('finiti e quasi finiti', () => {
+    expect(quadro(pronto(200, 200))).toMatchObject({ usati: 200, rimasti: 0, percentuale: 100, finiti: true, quasiFiniti: false });
+    expect(rigaRimasti(quadro(pronto(200, 200)))).toBe('Crediti finiti');
+    expect(quadro(pronto(185, 200))).toMatchObject({ rimasti: 15, percentuale: 93, finiti: false, quasiFiniti: true });
+    expect(quadro(pronto(170, 200)).quasiFiniti).toBe(false);
+  });
+
+  it('oltre il limite gli usati del mese non superano i compresi e i rimasti non vanno sotto zero', () => {
     expect(creditiRimasti(pronto(55, 50))).toBe(0);
-    expect(testoSaldo(pronto(55, 50))).toBe('Saldo: 0 crediti');
-    expect(dettaglioSaldo(pronto(55, 50))).toBe('Tetto del mese superato di 5 crediti');
+    expect(quadro(pronto(55, 50))).toMatchObject({ usati: 50, compresi: 50, rimasti: 0, percentuale: 100, finiti: true });
+    expect(quadro(pronto(0, 0))).toMatchObject({ usati: 0, compresi: 0, rimasti: 0, percentuale: 100, finiti: true });
+  });
+
+  it('i crediti del mese ripartono il 1° del mese dopo, ora di Roma', () => {
+    expect(prossimoRinnovoCrediti(new Date('2026-12-20T10:00:00Z'))).toBe('1° gennaio');
+    expect(prossimoRinnovoCrediti(new Date('2027-01-15T10:00:00Z'))).toBe('1° febbraio');
+    // Il 31 gennaio alle 23:30 UTC a Roma è già febbraio.
+    expect(prossimoRinnovoCrediti(new Date('2027-01-31T23:30:00Z'))).toBe('1° marzo');
+    expect(prossimoRinnovoCrediti(new Date('2027-01-31T22:30:00Z'))).toBe('1° febbraio');
+  });
+
+  it('la frase delle Impostazioni dice i numeri a parole', () => {
+    expect(spiegazioneCrediti(quadro(pronto(10, 200)), '1° gennaio'))
+      .toBe('Hai usato 10 crediti su 200: te ne restano 190. I crediti del mese ripartono il 1° gennaio.');
+    expect(spiegazioneCrediti(quadro(pronto(10, null)), '1° gennaio'))
+      .toBe('Dal 1° del mese hai usato 10 crediti. Il tuo è un account amministratore: non ha un limite mensile. Il conteggio riparte il 1° gennaio.');
+    expect(spiegazioneCrediti(quadro(pronto(200, 200)), '1° gennaio'))
+      .toBe('Hai usato tutti i 200 crediti del mese. I testi restano gratis; per generare altre immagini compra dei crediti qui sotto, oppure aspetta il 1° gennaio, quando ripartono.');
+    // Dall'11/12/2026 senza crediti le immagini non si generano: non si dice più «puoi continuare a generare».
+    expect(spiegazioneCrediti(quadro(pronto(200, 200)), '1° gennaio')).not.toMatch(/continuare a generare/);
   });
 
   it('senza registro dei crediti non c\'è nessun numero', () => {
     for (const s of [{ stato: 'caricamento' }, { stato: 'non_disponibile' }] as StatoSaldo[]) {
-      expect(testoSaldo(s)).toBeNull();
-      expect(dettaglioSaldo(s)).toBeNull();
+      expect(quadroCrediti(s)).toBeNull();
       expect(fraseSaldoDopoCosto(s)).toBeNull();
       expect(avvisoSaldo(100, s)).toBeNull();
     }
@@ -156,8 +195,15 @@ describe('avviso prima di generare', () => {
   it('i crediti comprati si sommano a quelli del mese', () => {
     const conComprati: StatoSaldo = { stato: 'pronto', speso: 200, tetto: 200, acquistati: 500 };
     expect(creditiRimasti(conComprati)).toBe(500);
-    expect(testoSaldo(conComprati)).toBe('Saldo: 500 crediti');
-    expect(dettaglioSaldo(conComprati)).toBe('Su 200 questo mese, più 500 crediti comprati');
+    const q = quadroCrediti(conComprati) as QuadroCrediti;
+    expect(q).toMatchObject({ usati: 200, compresi: 200, comprati: 500, rimasti: 500, finiti: false, quasiFiniti: false });
+    expect(rigaRimasti(q)).toBe('Te ne restano 500, di cui 500 comprati');
+    expect(spiegazioneCrediti(q, '1° gennaio'))
+      .toBe('Hai usato tutti i 200 crediti del mese: ora usi quelli comprati, che non scadono. Te ne restano 500. I crediti del mese ripartono il 1° gennaio.');
+    const inParte = quadroCrediti({ stato: 'pronto', speso: 10, tetto: 200, acquistati: 500 }) as QuadroCrediti;
+    expect(rigaRimasti(inParte)).toBe('Te ne restano 690, di cui 500 comprati');
+    expect(spiegazioneCrediti(inParte, '1° gennaio'))
+      .toBe('Hai usato 10 crediti su 200 del mese: te ne restano 190. In più hai 500 crediti comprati, che non scadono: si usano quando finiscono quelli del mese. I crediti del mese ripartono il 1° gennaio.');
     expect(avvisoSaldo(6, conComprati)).toBeNull();
     expect(avvisoSaldo(6, { stato: 'pronto', speso: 50, tetto: 200, acquistati: 0 })).toBeNull();
     expect(leggiRispostaSaldo({ data: [{ speso_mese: 210, tetto_mensile: 200, acquistati_residui: 90, rimasti: 90 }] }))

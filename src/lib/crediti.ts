@@ -135,20 +135,93 @@ export function creditiRimasti(s: StatoSaldo): number | null {
   return Math.max(0, s.tetto - s.speso) + (s.acquistati ?? 0);
 }
 
-/** La riga in alto: «Saldo: 12 crediti» col tetto, «Speso questo mese: 3 crediti» senza. */
-export function testoSaldo(s: StatoSaldo): string | null {
-  if (s.stato !== 'pronto') return null;
-  const rimasti = creditiRimasti(s);
-  return rimasti === null ? `Speso questo mese: ${nCrediti(s.speso)}` : `Saldo: ${nCrediti(rimasti)}`;
+// ── Il riquadro dei crediti (menu e Impostazioni, 20/12/2026) ────────────
+// Prima il menu diceva «Speso questo mese: 10 crediti», tagliato, e non si
+// capiva «su quanti». Ora si leggono sempre tre numeri: usati, compresi nel
+// mese, rimasti.
+
+export interface QuadroCrediti {
+  /** Crediti del mese già usati (mai più di quelli compresi, quando c'è un limite). */
+  usati: number;
+  /** Crediti compresi nel mese; null = nessun limite (account amministratore senza tetto). */
+  compresi: number | null;
+  /** Crediti comprati che restano: non scadono, si usano quando finiscono quelli del mese. */
+  comprati: number;
+  /** Quanti ne restano in tutto (del mese più comprati); null senza limite. */
+  rimasti: number | null;
+  /** Da 0 a 100: quanta parte dei crediti del mese è già usata. */
+  percentuale: number;
+  /** Non ne resta nessuno: le immagini non si generano finché non si ricomincia o non si comprano crediti. */
+  finiti: boolean;
+  /** Ne resta meno di un decimo e non ci sono crediti comprati di scorta. */
+  quasiFiniti: boolean;
 }
 
-/** La riga piccola sotto il saldo: «su 50 questo mese» o il tetto superato. */
-export function dettaglioSaldo(s: StatoSaldo): string | null {
+/** I numeri del riquadro dei crediti, o null finché il saldo non c'è. */
+export function quadroCrediti(s: StatoSaldo): QuadroCrediti | null {
   if (s.stato !== 'pronto') return null;
-  if (s.tetto === null) return 'Nessun tetto mensile';
-  const comprati = s.acquistati ? `, più ${nCrediti(s.acquistati)} comprati` : '';
-  if (s.speso > s.tetto && !s.acquistati) return `Tetto del mese superato di ${nCrediti(s.speso - s.tetto)}`;
-  return `Su ${s.tetto} questo mese${comprati}`;
+  const comprati = s.acquistati ?? 0;
+  if (s.tetto === null) {
+    return { usati: s.speso, compresi: null, comprati, rimasti: null, percentuale: 0, finiti: false, quasiFiniti: false };
+  }
+  const usati = Math.min(s.speso, s.tetto);
+  const rimasti = Math.max(0, s.tetto - s.speso) + comprati;
+  const percentuale = s.tetto > 0 ? Math.round((usati / s.tetto) * 100) : 100;
+  return {
+    usati, compresi: s.tetto, comprati, rimasti, percentuale,
+    finiti: rimasti === 0,
+    quasiFiniti: rimasti > 0 && comprati === 0 && percentuale >= 90,
+  };
+}
+
+/** «Usati 10 su 200», oppure «Usati 10» quando non c'è un limite. */
+export function rigaUsati(q: QuadroCrediti): string {
+  return q.compresi === null ? `Usati ${q.usati}` : `Usati ${q.usati} su ${q.compresi}`;
+}
+
+/** «Te ne restano 190», «Te ne restano 690, di cui 500 comprati», «Crediti finiti», «Nessun limite mensile». */
+export function rigaRimasti(q: QuadroCrediti): string {
+  if (q.rimasti === null) return 'Nessun limite mensile';
+  if (q.finiti) return 'Crediti finiti';
+  const base = `Te ne ${q.rimasti === 1 ? 'resta' : 'restano'} ${q.rimasti}`;
+  return q.comprati > 0 ? `${base}, di cui ${q.comprati} ${q.comprati === 1 ? 'comprato' : 'comprati'}` : base;
+}
+
+/** Una riga sola, per il telefono: «Usati 10 su 200 crediti», «Usati 1 credito». */
+export function rigaCreditiCorta(q: QuadroCrediti): string {
+  return q.compresi === null ? `Usati ${nCrediti(q.usati)}` : `${rigaUsati(q)} crediti`;
+}
+
+/**
+ * Il giorno in cui ripartono i crediti del mese: il 1° del mese dopo, ora di
+ * Roma come nel database (crediti_inizio_mese). «1° gennaio».
+ */
+export function prossimoRinnovoCrediti(ora: Date = new Date()): string {
+  const parti = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit' }).formatToParts(ora);
+  const numero = (tipo: string) => Number(parti.find((x) => x.type === tipo)?.value);
+  const anno = numero('year');
+  const mese = numero('month'); // da 1 a 12
+  const primo = new Date(Date.UTC(mese === 12 ? anno + 1 : anno, mese % 12, 1, 12));
+  return `1° ${new Intl.DateTimeFormat('it-IT', { month: 'long', timeZone: 'UTC' }).format(primo)}`;
+}
+
+/** La frase sotto la barra, nelle Impostazioni: i tre numeri detti a parole e quando ripartono. */
+export function spiegazioneCrediti(q: QuadroCrediti, rinnovo: string): string {
+  if (q.compresi === null) {
+    return `Dal 1° del mese hai usato ${nCrediti(q.usati)}. Il tuo è un account amministratore: non ha un limite mensile. Il conteggio riparte il ${rinnovo}.`;
+  }
+  const riparte = `I crediti del mese ripartono il ${rinnovo}.`;
+  if (q.finiti) {
+    return `Hai usato tutti i ${q.compresi} crediti del mese. I testi restano gratis; per generare altre immagini compra dei crediti qui sotto, oppure aspetta il ${rinnovo}, quando ripartono.`;
+  }
+  if (q.comprati > 0 && q.usati >= q.compresi) {
+    return `Hai usato tutti i ${q.compresi} crediti del mese: ora usi quelli comprati, che non scadono. Te ne ${q.comprati === 1 ? 'resta' : 'restano'} ${q.comprati}. ${riparte}`;
+  }
+  if (q.comprati > 0) {
+    const delMese = q.compresi - q.usati;
+    return `Hai usato ${nCrediti(q.usati)} su ${q.compresi} del mese: te ne ${delMese === 1 ? 'resta' : 'restano'} ${delMese}. In più hai ${nCrediti(q.comprati)} ${q.comprati === 1 ? 'comprato, che non scade' : 'comprati, che non scadono'}: si usano quando finiscono quelli del mese. ${riparte}`;
+  }
+  return `Hai usato ${nCrediti(q.usati)} su ${q.compresi}: te ne ${q.rimasti === 1 ? 'resta' : 'restano'} ${q.rimasti}. ${riparte}`;
 }
 
 /** La frase dopo il costo stimato, sotto «Genera». */

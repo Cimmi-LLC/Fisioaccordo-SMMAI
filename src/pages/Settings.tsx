@@ -1,6 +1,6 @@
 
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Link2, User } from 'lucide-react';
@@ -14,6 +14,14 @@ import Abbonamento from '@/components/settings/Abbonamento';
 const Settings: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { hash } = useLocation();
+
+  // Dal riquadro dei crediti nel menu si arriva a /settings#crediti: la pagina
+  // si porta su quel riquadro (20/12/2026).
+  useEffect(() => {
+    if (!hash) return;
+    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' });
+  }, [hash]);
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--bg)' }}>
@@ -42,9 +50,10 @@ const Settings: React.FC = () => {
 
       {/* Content */}
       <div className="max-w-3xl mx-auto px-4 py-8">
-        {/* Revisione v5 (02/12/2026): il saldo in alto, con il costo di ogni generazione. */}
-        <Abbonamento />
+        {/* Revisione v5 (02/12/2026): il saldo in alto, con il costo di ogni generazione.
+            Dal 20/12/2026 prima i crediti (ci arriva il clic dal menu), poi l'abbonamento. */}
         <SaldoCrediti />
+        <Abbonamento />
         <Tabs defaultValue="social">
           <TabsList
             className="w-full justify-start rounded-none bg-transparent h-auto p-0 mb-6"

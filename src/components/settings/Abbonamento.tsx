@@ -1,14 +1,15 @@
-// Abbonamento e crediti nelle Impostazioni (11/12/2026): stato della prova o
-// dell'abbonamento, pulsante per attivarlo su Stripe, i pacchetti di crediti.
-// Al ritorno da Stripe (?abbonamento=ok o ?crediti=ok) si rilegge lo stato:
-// il pagamento arriva all'app pochi secondi dopo, dalla funzione stripe-webhook.
+// Abbonamento nelle Impostazioni (11/12/2026): stato della prova o
+// dell'abbonamento e pulsante per attivarlo su Stripe. Dal 20/12/2026 i
+// pacchetti di crediti stanno nel riquadro dei crediti (SaldoCrediti).
+// Al ritorno da Stripe (?abbonamento=ok) si rilegge lo stato: il pagamento
+// arriva all'app pochi secondi dopo, dalla funzione stripe-webhook.
 import React, { useEffect, useState } from 'react';
 import { CreditCard } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAccesso } from '@/hooks/useAccesso';
 import { ricaricaSaldoCrediti } from '@/hooks/useSaldoCrediti';
 import {
-  CREDITI_COMPRESI_MESE, GIORNI_PROVA, LINK_STRIPE, PACCHETTI_CREDITI, PREZZO_MESE_EURO,
+  CREDITI_COMPRESI_MESE, GIORNI_PROVA, LINK_STRIPE, PREZZO_MESE_EURO,
   EMAIL_DISDETTA, giorniDiProva, linkConUtente, linkPortale, type StatoAccesso,
 } from '@/lib/abbonamento';
 
@@ -39,14 +40,8 @@ const Abbonamento: React.FC = () => {
   const [ritorno, setRitorno] = useState<string | null>(null);
 
   useEffect(() => {
-    const p = new URLSearchParams(window.location.search);
-    const msg = p.get('abbonamento') === 'ok'
-      ? 'Pagamento ricevuto: l\'abbonamento si attiva in pochi secondi.'
-      : p.get('crediti') === 'ok'
-      ? 'Pagamento ricevuto: i crediti arrivano in pochi secondi.'
-      : null;
-    if (!msg) return;
-    setRitorno(msg);
+    if (new URLSearchParams(window.location.search).get('abbonamento') !== 'ok') return;
+    setRitorno('Pagamento ricevuto: l\'abbonamento si attiva in pochi secondi.');
     // Il pagamento arriva dalla funzione stripe-webhook: si rilegge un paio di volte.
     const giri = [3000, 8000, 20000].map((ms) => setTimeout(() => { accesso.ricarica(); void ricaricaSaldoCrediti(); }, ms));
     return () => giri.forEach(clearTimeout);
@@ -61,13 +56,13 @@ const Abbonamento: React.FC = () => {
 
   return (
     <section
-      aria-label="Abbonamento e crediti"
+      aria-label="Abbonamento"
       className="mb-6 rounded-xl p-4"
       style={{ border: '1.5px solid var(--line)', backgroundColor: 'var(--card, #fff)' }}
     >
       <div className="flex items-center gap-2 mb-2">
         <CreditCard className="h-4 w-4" style={{ color: 'hsl(var(--primary))' }} />
-        <h2 className="text-sm" style={{ fontWeight: 800, color: 'var(--ink)' }}>Abbonamento e crediti</h2>
+        <h2 className="text-sm" style={{ fontWeight: 800, color: 'var(--ink)' }}>Abbonamento</h2>
       </div>
 
       {ritorno && <p className="text-sm mb-2" style={{ fontWeight: 700, color: 'hsl(var(--primary))' }}>{ritorno}</p>}
@@ -107,30 +102,6 @@ const Abbonamento: React.FC = () => {
           <p className="text-xs mt-2" style={{ color: 'var(--ink3)' }}>
             Sei cliente FisioAccordo? Nella pagina di pagamento inserisci il codice che ti abbiamo dato: l'abbonamento base è compreso.
           </p>
-        </div>
-      )}
-
-      {PACCHETTI_CREDITI.some((p) => LINK_STRIPE[p.link]) && (
-        <div className="mb-1">
-          <p className="text-xs mb-2" style={{ fontWeight: 700, color: 'var(--ink)' }}>
-            Crediti in più (non scadono, si usano quando finiscono quelli del mese):
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {PACCHETTI_CREDITI.map((p) => {
-              const href = linkConUtente(LINK_STRIPE[p.link], user?.id, user?.email);
-              if (!href) return null;
-              return (
-                <a
-                  key={p.crediti}
-                  href={href}
-                  className="rounded-full px-3 py-1.5 text-xs font-bold"
-                  style={{ border: '1.5px solid hsl(var(--primary))', color: 'hsl(var(--primary))' }}
-                >
-                  {p.crediti.toLocaleString('it-IT')} crediti a {p.euro} €
-                </a>
-              );
-            })}
-          </div>
         </div>
       )}
 
