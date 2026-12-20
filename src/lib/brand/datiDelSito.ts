@@ -176,6 +176,17 @@ function cittaDalTesto(titolo: string, indirizzo: string, testo: string): string
 
 const cifre = (t: string) => t.replace(/\D/g, '');
 
+/**
+ * Quante cifre ha il prefisso di un fisso italiano: 2 per Milano e Roma (02,
+ * 06), 3 per i 28 distretti che finiscono per 0, 1, 5 o 9 (010, 051, 085…),
+ * 4 per tutti gli altri (0521, 0733, 0984…). Prima erano sempre 2 o 3, e
+ * «0521 000003» usciva «052 1000003» (trovato il 19/12/2026).
+ */
+function cifreDelPrefisso(c: string): number {
+  if (/^0[26]/.test(c)) return 2;
+  return /^0\d[0159]/.test(c) ? 3 : 4;
+}
+
 /** Un numero di telefono italiano credibile (9-11 cifre senza il +39), scritto pulito. */
 export function telefonoPulito(v: unknown): string {
   const t = decodeURIComponent(s(v).replace(/%(?![0-9a-f]{2})/gi, '')).replace(/^tel:/i, '').trim();
@@ -184,10 +195,11 @@ export function telefonoPulito(v: unknown): string {
   else if (c.startsWith('39') && c.length >= 11) c = c.slice(2);
   if (c.length < 9 || c.length > 11 || !/^[03]/.test(c)) return '';
   const piu = /^\s*(?:\+|00)39/.test(t) ? '+39 ' : '';
-  // Fisso: prefisso (02, 06, 085…) e resto; cellulare: 3xx xxx xxxx.
+  // Fisso: prefisso (02, 085, 0521…) e resto; cellulare: 3xx xxx xxxx.
+  const p = cifreDelPrefisso(c);
   const corpo = c.startsWith('3')
     ? `${c.slice(0, 3)} ${c.slice(3, 6)} ${c.slice(6)}`
-    : (() => { const p = /^0[26]/.test(c) ? 2 : 3; return `${c.slice(0, p)} ${c.slice(p)}`; })();
+    : `${c.slice(0, p)} ${c.slice(p)}`;
   return piu + corpo;
 }
 

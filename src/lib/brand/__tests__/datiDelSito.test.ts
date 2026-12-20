@@ -93,6 +93,35 @@ describe('telefonoPulito', () => {
     expect(telefonoPulito('333-123-4567')).toBe('333 123 4567');
     expect(telefonoPulito('tel:%2B390851234567')).toBe('+39 085 1234567');
   });
+  it('mette lo spazio dopo il prefisso giusto: due, tre o quattro cifre', () => {
+    // Milano e Roma: due cifre.
+    expect(telefonoPulito('0612345678')).toBe('06 12345678');
+    expect(telefonoPulito('02 000 0008')).toBe('02 0000008');
+    // Tre cifre: i distretti che finiscono per 0, 1, 5 o 9.
+    expect(telefonoPulito('051000004')).toBe('051 000004');
+    expect(telefonoPulito('0990000005')).toBe('099 0000005');
+    // Quattro cifre, tutti gli altri: prima usciva «052 1000003».
+    expect(telefonoPulito('0521 000003')).toBe('0521 000003');
+    expect(telefonoPulito('0522.000002')).toBe('0522 000002');
+    expect(telefonoPulito('+39 0984 000006')).toBe('+39 0984 000006');
+    expect(telefonoPulito('tel:+390733000007')).toBe('+39 0733 000007');
+  });
+  it('conosce i 28 prefissi a tre cifre e tratta gli altri come a quattro', () => {
+    const TRE = [
+      '010', '011', '015', '019', '030', '031', '035', '039', '040', '041', '045', '049', '050', '051',
+      '055', '059', '070', '071', '075', '079', '080', '081', '085', '089', '090', '091', '095', '099',
+    ];
+    expect(TRE).toHaveLength(28);
+    for (const p of TRE) expect(telefonoPulito(`${p}000001`)).toBe(`${p} 000001`);
+    const QUATTRO = ['0125', '0187', '0321', '0382', '0444', '0461', '0549', '0586', '0721', '0789', '0823', '0884', '0934', '0984'];
+    for (const p of QUATTRO) expect(telefonoPulito(`${p}000001`)).toBe(`${p} 000001`);
+  });
+  it('un fisso con prefisso di quattro cifre arriva giusto fino ai fatti dello studio', () => {
+    const c = contattiDalSito({ contattiTesto: 'Studio Prova, Via Roma 20, 43121 Parma. Tel. 0521 000003' });
+    expect(c.telefono).toBe('0521 000003');
+    expect(fattiDalSito(c)).toContain('(0521 000003)');
+    expect(fattiDalSito(c)).not.toContain('052 1000003');
+  });
   it('scarta quello che non è un telefono', () => {
     expect(telefonoPulito('12345')).toBe('');
     expect(telefonoPulito('01234567890123')).toBe('');
