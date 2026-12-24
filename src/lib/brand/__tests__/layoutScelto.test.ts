@@ -8,12 +8,20 @@ const ROOT = resolve(__dirname, '../../../..');
 const sorgente = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
 
 describe('layout delle slide scelto in Impostazioni (note revisione v6)', () => {
-  it('senza scelta vale come prima: template approvato, poi layout di base', () => {
+  it('senza scelta: il template approvato, poi il layout di partenza, che dal 24/12/2026 è la foto editoriale', () => {
     expect(layoutDelleSlideConMotivo({ genoma: { layout: 'carta_clinica' }, variante: 'carta_clinica', haFoto: false })).toEqual({ layout: 'carta_clinica', motivo: 'template' });
-    expect(layoutDelleSlideConMotivo({ genoma: null, variante: null, haFoto: false })).toEqual({ layout: 'brand_pieno', motivo: 'base' });
+    expect(layoutDelleSlideConMotivo({ genoma: null, variante: null, haFoto: false })).toEqual({ layout: 'foto_editoriale', motivo: 'base' });
+    expect(layoutDelleSlideConMotivo({ genoma: null, variante: null })).toEqual({ layout: 'foto_editoriale', motivo: 'base' });
     expect(layoutDelleSlide({ genoma: { layout: 'foto_editoriale' }, variante: null, haFoto: true })).toBe('foto_editoriale');
-    // B senza foto: copertina e chiusura resterebbero vuote.
-    expect(layoutDelleSlide({ genoma: { layout: 'foto_editoriale' }, variante: null, haFoto: false })).toBe('brand_pieno');
+    // Le foto dello studio non decidono più il layout: la copertina ha un'immagine comunque.
+    expect(layoutDelleSlide({ genoma: { layout: 'foto_editoriale' }, variante: null, haFoto: false })).toBe('foto_editoriale');
+  });
+
+  it('il layout scritto nel genoma dal wizard, senza template approvato, non è una scelta', () => {
+    // Era il caso di chi apriva il wizard e non sceglieva: restava sul fondo di solo colore.
+    expect(layoutDelleSlideConMotivo({ genoma: { layout: 'brand_pieno' }, variante: null, haFoto: false })).toEqual({ layout: 'foto_editoriale', motivo: 'base' });
+    // Un template vecchio (disegnato dal modello) non ha un layout: vale la partenza.
+    expect(layoutDelleSlideConMotivo({ genoma: { archetype: 'diagonal_band' }, variante: undefined, haFoto: false })).toEqual({ layout: 'foto_editoriale', motivo: 'base' });
   });
 
   it('la scelta in Impostazioni vince sul template approvato', () => {
@@ -21,17 +29,23 @@ describe('layout delle slide scelto in Impostazioni (note revisione v6)', () => 
     expect(layoutDelleSlideConMotivo({ genoma, variante: 'brand_pieno', haFoto: false })).toEqual({ layout: 'carta_clinica', motivo: 'scelto' });
   });
 
-  it('B scelto senza foto: si usa il template o la base, e si dice perché', () => {
+  it('B scelto vale anche senza foto dello studio (prima si ripiegava sul template o sul colore)', () => {
     const genoma = { layout_scelto: 'foto_editoriale' };
-    expect(layoutDelleSlideConMotivo({ genoma, variante: 'carta_clinica', haFoto: false })).toEqual({ layout: 'carta_clinica', motivo: 'scelto_senza_foto' });
-    expect(layoutDelleSlideConMotivo({ genoma, variante: null, haFoto: false })).toEqual({ layout: 'brand_pieno', motivo: 'scelto_senza_foto' });
+    expect(layoutDelleSlideConMotivo({ genoma, variante: 'carta_clinica', haFoto: false })).toEqual({ layout: 'foto_editoriale', motivo: 'scelto' });
+    expect(layoutDelleSlideConMotivo({ genoma, variante: null, haFoto: false })).toEqual({ layout: 'foto_editoriale', motivo: 'scelto' });
     expect(layoutDelleSlideConMotivo({ genoma, variante: null, haFoto: true })).toEqual({ layout: 'foto_editoriale', motivo: 'scelto' });
+  });
+
+  it('chi ha scelto A o C, o ha un template approvato A o C, resta col suo stile', () => {
+    expect(layoutDelleSlide({ genoma: { layout_scelto: 'brand_pieno' }, variante: null, haFoto: false })).toBe('brand_pieno');
+    expect(layoutDelleSlide({ genoma: { layout: 'brand_pieno' }, variante: 'brand_pieno', haFoto: false })).toBe('brand_pieno');
+    expect(layoutDelleSlide({ genoma: null, variante: 'carta_clinica', haFoto: true })).toBe('carta_clinica');
   });
 
   it('valori strani non diventano un layout', () => {
     expect(layoutSceltoDi({ layout_scelto: 'neon' })).toBeNull();
     expect(layoutSceltoDi('carta_clinica')).toBeNull();
-    expect(layoutDelleSlide({ genoma: { layout_scelto: 'neon' }, variante: 'x', haFoto: true })).toBe('brand_pieno');
+    expect(layoutDelleSlide({ genoma: { layout_scelto: 'neon' }, variante: 'x', haFoto: true })).toBe('foto_editoriale');
   });
 
   it('salvare la scelta tiene il resto del genoma; togliere la scelta lo rimette com\'era', () => {

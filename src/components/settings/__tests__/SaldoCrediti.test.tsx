@@ -8,17 +8,19 @@ vi.mock('@/hooks/useActiveBrand', () => ({ useActiveBrand: () => ({ activeBrand:
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: '00000000-0000-4000-8000-000000000001', email: 'studio-prova@esempio.invalid' } }) }));
 
 import SaldoCrediti, { SaldoCreditiVista } from '../SaldoCrediti';
-import { costoStimato, fraseCostoPost, immaginiAPagamento, immaginiDeiPost } from '@/lib/costiImmagini';
+import { costoDeiPost, costoStimato, fraseCostoPost } from '@/lib/costiImmagini';
 
 const pilota = { image_model: 'nano-2', genome: { stile_pilota: 'x' } };
 const normale = { image_model: 'nano-2', genome: { layout: 'brand_pieno' } };
 
 describe('Crediti in cima alle Impostazioni (revisione v5)', () => {
-  it('dice che il saldo arriverà, senza inventare un numero, e mostra il costo per tipo (brand del pilota)', () => {
+  it('dice che il saldo arriverà, senza inventare un numero, e mostra il costo per tipo', () => {
     const html = renderToStaticMarkup(<SaldoCreditiVista brand={pilota} />);
     expect(html).toContain('Saldo crediti: arriverà con il conteggio dei crediti');
-    expect(html).toContain('Un post con un&#x27;immagine: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
-    expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 € (6 crediti)</strong>');
+    expect(html).toContain('Un post singolo: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
+    // Dal 24/12/2026 un carosello paga la sola copertina, quante che siano le slide.
+    expect(html).toContain('Un carosello, con quante slide vuoi: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
+    expect(html).not.toContain('6 immagini × 0,10 € = 0,60 €');
     expect(html).toContain('5 storie con immagine: <strong>5 immagini × 0,10 € = 0,50 € (5 crediti)</strong>');
   });
 
@@ -26,22 +28,31 @@ describe('Crediti in cima alle Impostazioni (revisione v5)', () => {
     brandAttivo.valore = { image_model: 'nano-pro', genome: { stile_pilota: 'x' } };
     const html = renderToStaticMarkup(<SaldoCrediti />);
     expect(html).toContain('Nano Banana Pro');
-    expect(html).toContain('6 immagini × 0,30 € = 1,80 €');
+    expect(html).toContain('Un post singolo: <strong>1 immagine × 0,30 € = 0,30 € (3 crediti)</strong>');
+    expect(html).toContain('5 storie con immagine: <strong>5 immagini × 0,30 € = 1,50 € (15 crediti)</strong>');
   });
 });
 
 describe('una fonte sola per i costi (revisione dei revisori, 03/12/2026)', () => {
-  it('fuori dal pilota le Impostazioni dicono «gratis» come la pagina Post, non «6 immagini × 0,10 € = 0,60 €»', () => {
+  it('le Impostazioni e la pagina Post dicono lo stesso costo: la sola immagine di copertina', () => {
     brandAttivo.valore = normale;
     const html = renderToStaticMarkup(<SaldoCrediti />);
     expect(html).not.toContain('6 immagini × 0,10 € = 0,60 €');
-    expect(html).toContain('Un carosello da 6 slide: <strong>gratis, perché le slide le disegna lo strumento con le foto dello studio, senza immagini generate</strong>');
-    expect(html).toContain('Un post con un&#x27;immagine: <strong>gratis, perché');
+    expect(html).not.toContain('gratis, perché le slide le disegna lo strumento');
+    expect(html).toContain('Un carosello, con quante slide vuoi: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
+    expect(html).toContain('Un post singolo: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
     // Le storie generano le loro immagini per tutti.
     expect(html).toContain('5 storie con immagine: <strong>5 immagini × 0,10 € = 0,50 € (5 crediti)</strong>');
     // La pagina Post, con lo stesso brand, dice la stessa cosa.
-    expect(fraseCostoPost(costoStimato(normale.image_model, immaginiAPagamento(normale, immaginiDeiPost(1, 6)))))
-      .toBe('Costo stimato: gratis, perché le slide le disegna lo strumento con le foto dello studio, senza immagini generate.');
+    expect(fraseCostoPost(costoDeiPost(normale, 1)))
+      .toBe('Costo stimato: 1 immagine × 0,10 € = 0,10 € (1 credito), per l\'immagine di copertina. Il saldo dei crediti non è ancora disponibile.');
+  });
+
+  it('foto di repertorio: le storie non usano crediti, la copertina dei post sì (la fa Nano Banana 2)', () => {
+    brandAttivo.valore = { image_model: 'stock' };
+    const html = renderToStaticMarkup(<SaldoCrediti />);
+    expect(html).toContain('5 storie con immagine: <strong>gratis, perché le foto di repertorio non usano crediti</strong>');
+    expect(html).toContain('Un post singolo: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
   });
 
   it('niente più «Costo stimato: Gratis: …» con due volte i due punti', () => {
@@ -66,7 +77,7 @@ describe('saldo vero (revisione v7; riquadro rifatto il 20/12/2026)', () => {
     expect(html).toContain('Hai usato 13 crediti su 50: te ne restano 37. I crediti del mese ripartono il 1° gennaio.');
     expect(html).not.toContain('arriverà con il conteggio');
     // Il listino resta.
-    expect(html).toContain('Un carosello da 6 slide: <strong>6 immagini × 0,10 € = 0,60 € (6 crediti)</strong>');
+    expect(html).toContain('Un carosello, con quante slide vuoi: <strong>1 immagine × 0,10 € = 0,10 € (1 credito)</strong>');
   });
 
   it('senza limite (account amministratore): gli usati e «Limite del mese: Nessuno»', () => {

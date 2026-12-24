@@ -4,7 +4,9 @@
 // calcolati come sul server (coloriDelKit in src/lib/brand/layoutScelto.ts):
 //   A «Colore del brand»: fondo sfumato scuro nel colore del brand, titolo
 //     bianco, testo chiaro, etichetta nel colore di evidenza;
-//   B «Foto editoriale»: fondo color carta, banda scura in alto, inchiostro;
+//   B «Foto editoriale»: fondo scuro con la luce nel colore del brand, titolo
+//     bianco, etichetta nel colore del brand (dal 24/12/2026, come i post:
+//     prima era color carta con una banda scura, lo stile vecchio di B);
 //   C «Carta clinica»: carta, righe sottili sopra e sotto, titoli con grazie.
 // Gli altri sfondi pronti (Morbido, Angoli, Banda) restano com'erano.
 //
@@ -51,10 +53,10 @@ export function stileStoriaDaPost(layout: LayoutId, c: ColoriLayout): StileStori
   if (layout === 'foto_editoriale') {
     return {
       layout,
-      fondo: c.carta,
-      testo: leggibile([c.inchiostro], c.carta, 4.5),
-      titolo: leggibile([c.inchiostro], c.carta, 4.5),
-      accento: leggibile([c.accento_su_carta, c.inchiostro], c.carta, 3),
+      fondo: c.notte,
+      testo: leggibile([c.a_tenue, '#ffffff'], c.notte, 4.5),
+      titolo: '#ffffff',
+      accento: leggibile([c.primario, c.evidenza, '#ffffff'], c.notte, 3),
       fontTitolo: null,
       colori: c,
     };
@@ -82,9 +84,13 @@ export function disegnaSfondoComeIPost(ctx: CanvasRenderingContext2D, W: number,
     g.addColorStop(0, c.a_luce); g.addColorStop(0.38, c.a_medio); g.addColorStop(0.78, c.a_fondo); g.addColorStop(1, c.a_fondo);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   } else if (s.layout === 'foto_editoriale') {
-    ctx.fillStyle = c.carta; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = c.notte; ctx.fillRect(0, 0, W, Math.round(H * 0.06));
-    ctx.fillStyle = s.accento; ctx.fillRect(88, Math.round(H * 0.06) + 22, 120, 8);
+    // Come la copertina del layout B senza foto: fondo scuro, il colore del
+    // brand fa luce in alto a destra. Mai nero piatto.
+    ctx.fillStyle = c.notte; ctx.fillRect(0, 0, W, H);
+    const x = W * 0.82, y = H * 0.14;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, Math.hypot(W, H) * 0.6);
+    g.addColorStop(0, c.primario + '80'); g.addColorStop(1, c.primario + '00');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   } else {
     ctx.fillStyle = c.carta_clinica; ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = c.inchiostro; ctx.lineWidth = 2;
@@ -101,7 +107,7 @@ export function anteprimaComeIPost(s: StileStoria): Record<string, string> {
     return { background: `radial-gradient(circle at 80% 18%, ${c.a_luce} 0, ${c.a_medio} 38%, ${c.a_fondo} 78%)` };
   }
   if (s.layout === 'foto_editoriale') {
-    return { background: `linear-gradient(180deg, ${c.notte} 0 6%, ${c.carta} 6%)` };
+    return { background: `radial-gradient(circle at 82% 14%, ${c.primario}80 0, ${c.primario}00 60%), ${c.notte}` };
   }
   return { background: c.carta_clinica, borderTop: `2px solid ${c.inchiostro}`, borderBottom: `2px solid ${c.inchiostro}` };
 }

@@ -13,7 +13,7 @@ describe('scheda «Grafica delle slide» (note revisione v6)', () => {
     expect(nomeLayout('brand_pieno')).toBe('A · Colore del brand');
     expect(fraseLayoutAttuale('carta_clinica', 'scelto')).toBe('Adesso le slide escono con C · Carta clinica, la grafica che hai scelto.');
     expect(fraseLayoutAttuale('brand_pieno', 'template')).toContain('dal template che hai approvato');
-    expect(fraseLayoutAttuale('brand_pieno', 'base')).toContain('stile di base');
-    expect(fraseLayoutAttuale('brand_pieno', 'scelto_senza_foto')).toBe('Hai scelto Foto editoriale, ma nella Galleria non ci sono foto. Finché non ne carichi, le slide escono con A · Colore del brand.');
+    expect(fraseLayoutAttuale('foto_editoriale', 'base')).toBe('Adesso le slide escono con B · Foto editoriale, lo stile di partenza nei colori del tuo Brand Kit.');
+    expect(fraseLayoutAttuale('foto_editoriale', 'scelto')).toBe('Adesso le slide escono con B · Foto editoriale, la grafica che hai scelto.');
   });
 });

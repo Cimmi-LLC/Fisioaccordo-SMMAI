@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { genomaDelPilota, isLayoutId, type ColoriLayout, type LayoutId } from '@/lib/brand/layouts';
+import { isLayoutId, type ColoriLayout, type LayoutId } from '@/lib/brand/layouts';
 import { coloriDelKit, layoutDelleSlideConMotivo, layoutSceltoDi, type BrandColori, type MotivoLayout } from '@/lib/brand/layoutScelto';
 import { contaFotoDelBrand } from '@/lib/storieCarica';
 import { haFotoVere } from '@/lib/layoutDelBrand';
@@ -20,13 +20,11 @@ export type BrandPerLayout = (BrandColori & {
 export type LayoutDelBrand = {
   layout: LayoutId;
   motivo: MotivoLayout;
-  /** Scelto a mano in Impostazioni (anche se ora non vale, B senza foto). */
+  /** Scelto a mano in Impostazioni. */
   scelto: LayoutId | null;
   /** Il layout del template approvato, se c'è. */
   variante: LayoutId | null;
   haFoto: boolean;
-  /** Brand del pilota: ha una produzione sua, la scelta non si applica. */
-  pilota: boolean;
   colori: ColoriLayout;
   /** false finché non sono arrivate variante e foto (si mostra il calcolo provvisorio). */
   pronto: boolean;
@@ -82,7 +80,6 @@ export function useLayoutDelBrand(brand: BrandPerLayout): LayoutDelBrand {
     scelto: layoutSceltoDi(brand?.genome),
     variante,
     haFoto,
-    pilota: genomaDelPilota(brand?.genome),
     colori,
     pronto,
     ricarica,

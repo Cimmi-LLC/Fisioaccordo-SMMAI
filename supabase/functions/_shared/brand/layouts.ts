@@ -8,8 +8,10 @@
 //
 // A «Colore del brand»: fondo pieno sfumato nel colore del brand, parole
 //   chiave nel colore di evidenza, foto o schermata in una card inclinata.
-// B «Foto editoriale»: foto vera a tutta pagina in copertina, pagine interne
-//   color carta con numeri grandi, chiusura con foto e pannello.
+// B «Foto editoriale»: lo stile di partenza dal 24/12/2026. Fondo scuro,
+//   titolo maiuscolo in alto con la parola chiave su una fascia nel colore
+//   del brand, immagine realistica sotto, logo in basso a sinistra e
+//   «SCORRI ›» in basso a destra.
 // C «Carta clinica»: carta, titoli con grazie, righe sottili, niente foto
 //   obbligatorie.
 //
@@ -32,7 +34,7 @@ export const LAYOUT_INFO: Readonly<Record<LayoutId, { lettera: string; nome: str
   foto_editoriale: {
     lettera: 'B',
     nome: 'Foto editoriale',
-    descrizione: 'Foto vera a tutta pagina in copertina, pagine interne chiare con numeri grandi.',
+    descrizione: 'Immagine realistica in copertina sotto il titolo, parola chiave evidenziata, logo in basso a sinistra.',
   },
   carta_clinica: {
     lettera: 'C',
@@ -131,6 +133,7 @@ export type ColoriLayout = {
   /** B e C: fondi chiari, inchiostro, accento leggibile sulla carta. */
   carta: string;
   carta_clinica: string;
+  /** B: il fondo scuro. Un colore quasi nero del Kit, se c'è; altrimenti il primario portato al buio. */
   notte: string;
   inchiostro: string;
   accento_su_carta: string;
@@ -177,6 +180,9 @@ export function coloriLayout(primario: string, secondario?: string | null, terzi
   const kit = [secondario, terziario].map((c) => (c && hexToRgb(c) ? c.toLowerCase() : null));
   const evidenza = sceltaEvidenza(p, kit, a_luce, a_fondo);
   const inchiostro = mescola(p, '#0d1326', 0.86);
+  // Un brand nero e giallo ha il nero fra i suoi colori: il fondo scuro è
+  // quello, non un grigio-oliva ricavato dal giallo.
+  const scuroDelKit = kit.find((k): k is string => !!k && luminanza(k) < 0.02);
   return {
     primario: p,
     evidenza,
@@ -186,7 +192,7 @@ export function coloriLayout(primario: string, secondario?: string | null, terzi
     a_tenue: mescola(p, '#ffffff', 0.78),
     carta: CARTA,
     carta_clinica: CARTA_CLINICA,
-    notte: mescola(p, '#0b1024', 0.88),
+    notte: scuroDelKit ?? mescola(p, '#0b1024', 0.88),
     inchiostro,
     accento_su_carta: leggibileSu(p, CARTA, 4.5),
     grigio: mescola(inchiostro, CARTA, 0.45),
@@ -507,6 +513,12 @@ export type InputSlide = {
   /** Nome dello studio: scritto al posto del logo se il logo manca. */
   nome: string;
   logo: Immagine | null;
+  /**
+   * Il logo si legge così com'è su un fondo scuro (scritta chiara su fondo
+   * trasparente, o logo già su fondo scuro): nel layout B si disegna senza la
+   * pillola bianca, dove una scritta bianca sparirebbe.
+   */
+  logoSuScuro?: boolean;
   /** Foto o schermata (data URL); null = versione senza foto. */
   foto: string | null;
   /** La foto è il volto del professionista (avatar): il ritaglio tiene la parte alta, dove sta la faccia. */
@@ -533,6 +545,28 @@ export type InputSlide = {
   indice: number;
   totale: number;
 };
+
+/**
+ * Il logo si legge su un fondo scuro così com'è? Dai pixel RGBA del logo
+ * rimpicciolito: sì se è una scritta chiara su fondo trasparente, o se ha già
+ * un suo fondo scuro. Negli altri casi (scritta scura, logo su fondo bianco,
+ * colori misti) va nella pillola bianca, dove si legge sempre.
+ */
+export function logoPerFondoScuro(rgba: ArrayLike<number>): boolean {
+  let pixel = 0;
+  let visibili = 0;
+  let luce = 0;
+  for (let k = 0; k + 3 < rgba.length; k += 4) {
+    pixel++;
+    if (rgba[k + 3] < 200) continue;
+    visibili++;
+    luce += (0.2126 * rgba[k] + 0.7152 * rgba[k + 1] + 0.0722 * rgba[k + 2]) / 255;
+  }
+  if (!pixel || !visibili) return false;
+  const media = luce / visibili;
+  // Senza trasparenza il logo porta il suo fondo: va bene sul buio solo se è buio anche lui.
+  return visibili / pixel > 0.97 ? media < 0.25 : media > 0.55;
+}
 
 /**
  * Nome dello studio al posto del logo: parole intere, mai tagliate a metà
@@ -649,7 +683,7 @@ function layoutA(i: InputSlide): Figlio[] {
     // resta sotto: mai sopra il titolo o il sottotitolo.
     const sotto = testoPiano(i.testo || '');
     const corpoSotto = sotto ? corpoAdatto(sotto, 40, 3, CONTENUTO) : 0;
-    const posto = i.foto ? spazioPerFoto([124, 108, 96, 84], (corpo) =>
+    const posto = i.foto ? spazioPerFoto([124, 108, 96, 84, 72, 62], (corpo) =>
       210 + (i.etichetta ? 56 + 34 : 0) + altezzaTesto(i.titolo, corpoAdatto(i.titolo, corpo, 3, CONTENUTO), 1.04, CONTENUTO) + (sotto ? 34 + altezzaTesto(sotto, corpoSotto, 1.3, CONTENUTO) : 0),
     { margine: 70, primaDa: 700, fondo: ALTEZZA - 90, minimo: 340 }) : null;
     const conFoto = !!posto;
@@ -709,74 +743,167 @@ function layoutA(i: InputSlide): Figlio[] {
 }
 
 // ── B · Foto editoriale ─────────────────────────────────────────────
+//
+// Dal 24/12/2026 è lo stile di partenza di tutti i brand. Attilio, davanti a
+// sei copertine: quelle con «solo la scritta bianca su sfondo nero» e il logo
+// «di sottofondo» sono «veramente brutte»; quelle col «disegno fatto veramente
+// bene», «il logo fatto bene in basso a sinistra» e «in basso a destra l'altra
+// scritta piccolina» sono lo standard. È lo stile editoriale del pilota
+// (approvato il 01/11/2026), nei colori di ogni brand.
+
+type ColoriB = { fondo: string; accento: string; suAccento: string; etichetta: string; testo: string; tenue: string };
+
+/** I colori dello stile editoriale: fondo scuro, fascia nel colore del brand. */
+function coloriB(c: ColoriLayout): ColoriB {
+  const fondo = c.notte;
+  const accento = leggibileSu(c.primario, fondo, 3.2);
+  return {
+    fondo,
+    accento,
+    suAccento: contrasto('#ffffff', accento) >= contrasto(fondo, accento) ? '#ffffff' : fondo,
+    etichetta: leggibileSu(c.primario, fondo, 4.5),
+    testo: mescola('#ffffff', fondo, 0.14),
+    tenue: mescola('#ffffff', fondo, 0.45),
+  };
+}
+
+/**
+ * I titoli dello stile editoriale: in maiuscolo (asterischi e a capo
+ * restano), e una frase evidenziata lunga ha la fascia parola per parola. In
+ * maiuscolo a 116 px in una riga stanno una decina di lettere: una frase
+ * evidenziata che non può andare a capo («COSA SERVE AL TUO COLLO?»)
+ * rimpiccioliva tutto il titolo sotto i 60 px.
+ */
+function titoloB(t: string): string {
+  return String(t || '')
+    .replace(/\*([^*\n]+)\*/g, (tutto: string, dentro: string) => {
+      const frase = dentro.trim();
+      return frase.length <= 12 ? tutto : frase.split(/\s+/).map((p) => `*${p}*`).join(' ');
+    })
+    .toLocaleUpperCase('it');
+}
+
+/**
+ * Logo in basso a sinistra: così com'è se si legge sul fondo scuro,
+ * altrimenti nella pillola bianca; senza logo, il nome dello studio.
+ */
+function marchioB(i: InputSlide): Nodo {
+  if (i.logo && i.logoSuScuro) {
+    return img(i.logo.src, Math.min(380, Math.round(i.logo.w * 64 / Math.max(1, i.logo.h))), 64, { objectFit: 'contain' });
+  }
+  if (i.logo) return marchio(i, '#ffffff', 76);
+  return el('div', { fontFamily: 'Inter', fontSize: 30, fontWeight: 800, color: '#ffffff', letterSpacing: -0.3 }, nomeCorto(i.nome, 30));
+}
+
+/** Dove finisce il testo (px dall'alto) e con che corpo, provando i corpi dal più grande. */
+function testoSopraLaFoto(titolo: string, corpi: number[], righe: number, sotto: number, entro: number): { corpo: number; fine: number } {
+  let corpo = corpi[corpi.length - 1];
+  let fine = 0;
+  for (const base of corpi) {
+    corpo = corpoAdatto(titolo, base, righe, CONTENUTO);
+    fine = 150 + altezzaTesto(titolo, corpo, 1.1, CONTENUTO) + sotto;
+    if (fine <= entro) break;
+  }
+  return { corpo, fine };
+}
+
+/**
+ * La foto nella parte bassa della slide: parte poco sopra la fine del testo,
+ * esce dal fondo scuro con una sfumatura e si scurisce in fondo, dove stanno
+ * il logo e «SCORRI». Fin dove arriva il testo il fondo è pieno: nessuna riga
+ * finisce sopra la foto.
+ */
+function fotoSotto(i: InputSlide, k: ColoriB, fineTesto: number): Figlio[] {
+  const top = Math.max(470, Math.min(760, Math.round(fineTesto - 60)));
+  return [
+    fotoSlide(i, LARGHEZZA, ALTEZZA - top, { position: 'absolute', left: 0, top }),
+    verticale([[k.fondo, 0], [k.fondo, (top + 60) / ALTEZZA], [k.fondo + '00', (top + 240) / ALTEZZA], ['rgba(0,0,0,0)', 0.8], ['rgba(0,0,0,0.72)', 1]]),
+  ];
+}
 
 function layoutB(i: InputSlide): Figlio[] {
   const c = i.colori;
+  const k = coloriB(c);
+  const hl = { bg: k.accento, color: k.suAccento };
+  const base = el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: k.fondo });
+  const luce = (x: number, y: number, forza: number) => radiale(x, y, [[mescola(c.primario, k.fondo, forza), 0], [k.fondo, 0.6]]);
+  const etichetta = testoPiano(i.etichetta).toLocaleUpperCase('it').slice(0, 34);
+  const testa = el('div', { position: 'absolute', left: M, top: 64, width: CONTENUTO, justifyContent: 'space-between', alignItems: 'center' },
+    el('div', { fontFamily: 'Inter', fontSize: 26, fontWeight: 700, letterSpacing: 3.6, color: k.etichetta }, etichetta || ' '),
+    contatore(i, k.tenue));
+  const piede = el('div', { position: 'absolute', left: M, bottom: 56, width: CONTENUTO, justifyContent: 'space-between', alignItems: 'center' },
+    marchioB(i),
+    i.indice >= i.totale - 1 ? null : el('div', { fontFamily: 'Inter', fontSize: 26, fontWeight: 700, letterSpacing: 3, color: '#ffffff' }, 'SCORRI ›'));
+  const titolone = (testo: string, corpo: number, extra?: Record<string, unknown>) =>
+    ricco(testo, { size: corpo, weight: 900, color: '#ffffff', ls: -1, lh: 1.06, hl, extra });
+  const riga = (testo: string, corpo: number) =>
+    el('div', { fontFamily: 'Inter', fontSize: corpo, fontWeight: 500, color: k.testo, lineHeight: 1.3 }, testo);
+
   if (i.role === 'cover') {
-    // Il testo sta in basso su una fascia piena; la foto occupa solo lo spazio
-    // sopra e sfuma nella fascia prima che il testo cominci (revisione del
-    // 18/11/2026: niente testo sopra la foto).
-    const sotto = testoPiano(i.testo || '');
-    const altezzaBlocco = (corpo: number) => (i.etichetta ? 26 * 1.2 + 28 : 0)
-      + altezzaTesto(i.titolo, corpoAdatto(i.titolo, corpo, 4, CONTENUTO), 1.06, CONTENUTO)
-      + (sotto ? 28 + altezzaTesto(sotto, 38, 1.3, CONTENUTO) : 0);
-    // Il blocco è ancorato a 150 px dal fondo: la foto finisce 40 px sopra.
-    let base = 116;
-    let altaFoto = 0;
+    const titolo = titoloB(i.titolo);
+    let sotto = testoPiano(i.testo || '');
     if (i.foto) {
-      for (const b of [116, 100, 88]) {
-        const spazio = ALTEZZA - 150 - altezzaBlocco(b) - 40;
-        if (spazio >= 420) { base = b; altaFoto = Math.min(900, Math.floor(spazio)); break; }
+      const altaSotto = () => (sotto ? 24 + altezzaTesto(sotto, 38, 1.3, CONTENUTO) : 0);
+      let posto = testoSopraLaFoto(titolo, [116, 104, 92, 82, 72], 5, altaSotto(), 740);
+      // Titolo e sottotitolo troppo lunghi insieme: resta il titolo, la foto non si copre.
+      if (posto.fine > 800 && sotto) {
+        sotto = '';
+        posto = testoSopraLaFoto(titolo, [116, 104, 92, 82, 72], 5, 0, 740);
       }
+      return [
+        base, ...fotoSotto(i, k, posto.fine), testa,
+        el('div', { position: 'absolute', left: M, top: 150, width: CONTENUTO, flexDirection: 'column', gap: 24 },
+          titolone(titolo, posto.corpo), sotto ? riga(sotto, 38) : null),
+        piede,
+      ];
     }
-    const posto = altaFoto > 0;
-    const corpo = corpoAdatto(i.titolo, base, 4, CONTENUTO);
+    // Senza immagine (il modello non l'ha data): mai nero piatto, mai il logo
+    // di sfondo. Il colore del brand fa luce dietro il titolo.
     return [
-      el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: c.notte }),
-      posto ? fotoSlide(i, LARGHEZZA, altaFoto, { position: 'absolute', left: 0, top: 0 }) : null,
-      posto
-        ? verticale([['rgba(0,0,0,0.18)', 0], ['rgba(0,0,0,0)', 0.16], ['rgba(0,0,0,0)', Math.max(0.17, (altaFoto - 220) / ALTEZZA)], [c.notte, altaFoto / ALTEZZA]])
-        : radiale(85, 10, [[mescola(c.primario, c.notte, 0.55), 0], [c.notte, 0.6]]),
-      el('div', { position: 'absolute', left: M, top: 70, width: CONTENUTO, justifyContent: 'space-between', alignItems: 'center' },
-        marchio(i, '#ffffff'), contatore(i, '#ffffff')),
-      el('div', { position: 'absolute', left: M, bottom: 150, width: CONTENUTO, flexDirection: 'column', gap: 28 },
-        i.etichetta ? el('div', { fontFamily: 'Inter', fontSize: 26, fontWeight: 700, letterSpacing: 5, color: mescola(c.primario, '#ffffff', 0.55) }, testoPiano(i.etichetta).toLocaleUpperCase('it')) : null,
-        ricco(i.titolo, { size: corpo, weight: 800, color: '#ffffff', ls: -3, lh: 1.02, hl: { bg: c.primario } }),
-        sotto ? el('div', { fontFamily: 'Inter', fontSize: 38, fontWeight: 500, color: '#c9cce0', lineHeight: 1.3 }, sotto) : null),
-      scorri(i, '#ffffff'),
+      base, luce(82, 14, 0.5), testa,
+      centrato(170, 1180, { gap: 30 }, titolone(titolo, corpoAdatto(titolo, 132, 6, CONTENUTO)), sotto ? riga(sotto, 40) : null),
+      piede,
     ];
   }
 
   if (i.role === 'content') {
     const dato = estraiDato(i.titolo);
-    const titolo = dato ? dato.resto : i.titolo;
+    const titolo = titoloB(dato ? dato.resto : i.titolo);
     return [
-      el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: c.carta }),
-      el('div', { position: 'absolute', left: M, top: 70, width: CONTENUTO, justifyContent: 'space-between', alignItems: 'center' },
-        marchio(i, null, 52), contatore(i, c.grigio)),
-      el('div', { position: 'absolute', left: M, top: 200, width: CONTENUTO, flexDirection: 'column' },
-        el('div', { fontFamily: 'Inter', fontSize: dato ? corpoAdatto(dato.dato, 250, 1, CONTENUTO) : 200, fontWeight: 900, letterSpacing: dato ? -12 : -8, color: c.accento_su_carta, lineHeight: 0.95 }, dato ? dato.dato : numeroOrdine(i)),
-        ricco(titolo, { size: corpoAdatto(titolo, 88, 4, CONTENUTO), weight: 800, color: c.inchiostro, ls: -2.5, hl: { color: c.accento_su_carta }, extra: { marginTop: 24 } }),
-        i.testo ? el('div', { width: CONTENUTO, height: 2, backgroundColor: c.inchiostro, marginTop: 50 }) : null,
-        i.testo ? ricco(i.testo, { size: corpoAdatto(i.testo, 40, 8, CONTENUTO), weight: 500, color: c.inchiostro, lh: 1.32, hl: { color: c.accento_su_carta }, extra: { marginTop: 40 } }) : null),
-      scorri(i, c.inchiostro),
+      base, luce(12, 90, 0.72), testa,
+      centrato(170, 1180, {},
+        el('div', {
+          fontFamily: 'Inter', fontSize: dato ? corpoAdatto(dato.dato, 230, 1, CONTENUTO) : 120, fontWeight: 900,
+          letterSpacing: dato ? -8 : -4, color: k.etichetta, lineHeight: 1,
+        }, dato ? dato.dato : numeroOrdine(i)),
+        titolone(titolo, corpoAdatto(titolo, dato ? 60 : 84, 4, CONTENUTO), { marginTop: 28 }),
+        i.testo ? ricco(i.testo, { size: corpoAdatto(i.testo, 42, 8, CONTENUTO), weight: 500, color: k.testo, lh: 1.32, hl: { color: k.etichetta }, extra: { marginTop: 44 } }) : null),
+      piede,
     ];
   }
 
   const { sotto, azione } = chiusura(i);
-  const alto = i.foto ? 690 : 0;
+  const titolo = titoloB(i.titolo);
+  const pulsante = azione ? el('div', {}, el('div', {
+    backgroundColor: k.accento, color: k.suAccento, borderRadius: 999, padding: '22px 40px',
+    fontFamily: 'Inter', fontSize: corpoAdatto(azione, 38, 1, CONTENUTO - 80), fontWeight: 900,
+  }, azione)) : null;
+  if (i.foto) {
+    const posto = testoSopraLaFoto(titolo, [96, 84, 72], 4, (sotto ? 26 + altezzaTesto(sotto, 38, 1.3, CONTENUTO) : 0) + (azione ? 26 + 92 : 0), 760);
+    // La foto entra solo se sotto il pulsante resta lo spazio per vederla.
+    if (posto.fine <= 800) {
+      return [
+        base, ...fotoSotto(i, k, posto.fine), testa,
+        el('div', { position: 'absolute', left: M, top: 150, width: CONTENUTO, flexDirection: 'column', gap: 26 },
+          titolone(titolo, posto.corpo), sotto ? riga(sotto, 38) : null, pulsante),
+        piede,
+      ];
+    }
+  }
   return [
-    el('div', { position: 'absolute', left: 0, top: 0, width: LARGHEZZA, height: ALTEZZA, backgroundColor: c.carta }),
-    i.foto ? fotoSlide(i, LARGHEZZA, 760, { position: 'absolute', left: 0, top: 0 }) : null,
-    el('div', { position: 'absolute', left: M, top: 70 }, marchio(i, i.foto ? '#ffffff' : null)),
-    i.foto ? el('div', { position: 'absolute', left: 0, top: alto, width: LARGHEZZA, height: ALTEZZA - alto, backgroundColor: c.carta, borderRadius: '48px 48px 0 0' }) : null,
-    el('div', { position: 'absolute', left: M, top: i.foto ? 760 : 340, width: CONTENUTO, flexDirection: 'column', gap: 26 },
-      ricco(i.titolo, { size: corpoAdatto(i.titolo, i.foto ? 92 : 112, i.foto ? 3 : 5, CONTENUTO), weight: 800, color: c.inchiostro, ls: -2.5, hl: { color: c.accento_su_carta } }),
-      sotto ? el('div', { fontFamily: 'Inter', fontSize: 36, fontWeight: 500, color: c.grigio, lineHeight: 1.3 }, sotto) : null,
-      azione ? el('div', { marginTop: 10 }, el('div', {
-        backgroundColor: c.inchiostro, color: '#ffffff', borderRadius: 999, padding: '22px 40px',
-        fontFamily: 'Inter', fontSize: corpoAdatto(azione, 34, 1, CONTENUTO - 80), fontWeight: 800,
-      }, azione)) : null),
+    base, luce(50, 12, 0.5), testa,
+    centrato(170, 1180, { gap: 30 }, titolone(titolo, corpoAdatto(titolo, 112, 4, CONTENUTO)), sotto ? riga(sotto, 40) : null, pulsante),
+    piede,
   ];
 }
 
@@ -802,7 +929,7 @@ function layoutC(i: InputSlide): Figlio[] {
 
   if (i.role === 'cover') {
     const sotto = testoPiano(i.testo || '');
-    const posto = i.foto ? spazioPerFoto([124, 108, 96], (corpo) =>
+    const posto = i.foto ? spazioPerFoto([124, 108, 96, 84, 72, 62], (corpo) =>
       230 + altezzaTesto(i.titolo, corpoAdatto(i.titolo, corpo, 4, CONTENUTO, 'Fraunces'), 1.04, CONTENUTO, 'Fraunces')
         + (sotto ? 30 + altezzaTesto(sotto, 38, 1.3, CONTENUTO) : 0),
     { margine: 50, primaDa: 700, fondo: ALTEZZA - 90, minimo: 300 }) : null;
@@ -862,13 +989,25 @@ export function alberoSlide(i: InputSlide): Nodo {
 /** Quali slide del layout vogliono una foto (le altre la ignorano). */
 export function vuoleFoto(layout: LayoutId, role: LayoutRole): 'serve' | 'se_c_e' | 'no' {
   if (role === 'content') return 'no';
-  if (layout === 'foto_editoriale') return 'serve';
+  if (layout === 'foto_editoriale' && role === 'cover') return 'serve';
   return 'se_c_e';
 }
 
 /**
+ * La copertina esce sempre con un'immagine, in ogni layout (Attilio,
+ * 24/12/2026: le copertine di solo testo «fanno schifo»). Se lo studio non ha
+ * una foto sua che c'entra col tema, la produzione ne fa generare una
+ * realistica; la chiusura invece usa una foto solo se lo studio ce l'ha.
+ */
+export function immagineGarantita(role: LayoutRole): boolean {
+  return role === 'cover';
+}
+
+/**
  * Genoma del brand del pilota delle scoperte (campi `stile_pilota` o
- * `logo_slots`): ha una produzione sua e il suo template non si tocca.
+ * `logo_slots`). Fino al 24/12/2026 i suoi caroselli fatti a mano li
+ * disegnava il modello sul template vecchio; ora escono dai layout come
+ * quelli di tutti. Serve ancora a riconoscere i suoi caroselli di prima.
  */
 export function genomaDelPilota(genomaBrand: unknown): boolean {
   if (!genomaBrand || typeof genomaBrand !== 'object') return false;
@@ -878,14 +1017,15 @@ export function genomaDelPilota(genomaBrand: unknown): boolean {
 
 /**
  * Le slide le disegna ancora il modello delle immagini (NB2) sul template
- * approvato? Dal 10/11/2026 solo per il brand del pilota. Per tutti gli altri
- * template approvati prima del 06/11/2026 la produzione passa ai layout, col
- * testo impaginato parola per parola: su quei template il modello scriveva
- * «CERVIVELLO», fondeva le righe e copriva le illustrazioni (revisione del
- * reparto social, 09/11/2026).
+ * approvato? No, per nessuno. Dal 10/11/2026 restava solo il brand del
+ * pilota, e dal 24/12/2026 nemmeno lui: i suoi caroselli fatti a mano
+ * uscivano neri, di solo testo e col logo di sfondo (le copertine bocciate da
+ * Attilio), mentre quelli dello stile editoriale piacevano. Il testo lo
+ * impagina sempre il server, parola per parola; il modello delle immagini fa
+ * solo la foto di copertina (vedi immagineGarantita).
  */
-export function produceConNb2(templateCompleto: boolean, layoutDellaVariante: unknown, genomaBrand: unknown): boolean {
-  return templateCompleto && !isLayoutId(layoutDellaVariante) && genomaDelPilota(genomaBrand);
+export function produceConNb2(_templateCompleto: boolean, _layoutDellaVariante: unknown, _genomaBrand: unknown): boolean {
+  return false;
 }
 
 /**
@@ -893,26 +1033,31 @@ export function produceConNb2(templateCompleto: boolean, layoutDellaVariante: un
  * che non comanda più le slide: la pagina glielo dice.
  */
 export function templateVecchio(genesisStatus: unknown, genomaBrand: unknown): boolean {
-  if (genesisStatus !== 'locked' || genomaDelPilota(genomaBrand)) return false;
+  if (genesisStatus !== 'locked') return false;
   const layout = genomaBrand && typeof genomaBrand === 'object' ? (genomaBrand as { layout?: unknown }).layout : null;
   return !isLayoutId(layout);
 }
 
-/** Layout proposto per primo: chi ha foto proprie parte dalla foto. */
-export function layoutConsigliato(haFoto: boolean): LayoutId {
-  return haFoto ? 'foto_editoriale' : 'brand_pieno';
+/**
+ * Layout proposto per primo: la foto editoriale, per tutti. Fino al
+ * 24/12/2026 la prendeva solo chi aveva foto sue (nessuno, nei fatti); ora la
+ * copertina ha sempre un'immagine (vedi immagineGarantita).
+ */
+export function layoutConsigliato(_haFoto?: boolean): LayoutId {
+  return 'foto_editoriale';
 }
 
 /**
- * Layout di base per un brand senza template scelto: le slide escono lo
- * stesso (Attilio, 07/11/2026: «se qualcuno non mette il brand, devi
- * comunque generare delle immagini fighe»). Vale il layout del genoma se
- * c'è, altrimenti A nei colori del brand; B solo con foto vere, perché
- * copertina e chiusura senza foto restano vuote.
+ * Layout di base per un brand senza template approvato né stile scelto: le
+ * slide escono lo stesso (Attilio, 07/11/2026: «se qualcuno non mette il
+ * brand, devi comunque generare delle immagini fighe»). Dal 24/12/2026 è la
+ * foto editoriale per tutti: prima era il fondo pieno nel colore del brand,
+ * e senza foto dello studio le copertine uscivano di solo testo. Il layout
+ * scritto nel genoma dal wizard appena aperto non è una scelta: conta solo il
+ * template approvato o lo stile scelto in Impostazioni (vedi layoutScelto).
  */
-export function layoutDiBase(genomeLayout: unknown, haFoto: boolean): LayoutId {
-  if (isLayoutId(genomeLayout) && (genomeLayout !== 'foto_editoriale' || haFoto)) return genomeLayout;
-  return 'brand_pieno';
+export function layoutDiBase(_genomeLayout?: unknown, _haFoto?: boolean): LayoutId {
+  return 'foto_editoriale';
 }
 
 const PAROLE_VUOTE = new Set([

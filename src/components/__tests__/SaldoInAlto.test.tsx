@@ -80,41 +80,44 @@ const formData = {
   description: 'Collo rigido al mattino', audience: '', length: '', tone: '', platform: 'instagram',
   postType: 'carosello', numSlides: '6', numImages: '1', numVariations: '1', visualTemplate: '',
 };
-const paginaPost = () => renderToStaticMarkup(
-  <ContentForm formData={formData} onInputChange={() => {}} isGenerating={false} onGenerate={() => {}} basePhoto={null} onPhotoUpload={() => {}} onPhotoRemove={() => {}} />,
+const paginaPost = (dati: Partial<typeof formData> = {}) => renderToStaticMarkup(
+  <ContentForm formData={{ ...formData, ...dati }} onInputChange={() => {}} isGenerating={false} onGenerate={() => {}} basePhoto={null} onPhotoUpload={() => {}} onPhotoRemove={() => {}} />,
 );
 
+// Dal 24/12/2026 ogni post paga la sola immagine di copertina (1 credito con
+// Nano Banana 2, 3 col Pro): tre post col Pro sono 9 crediti.
 describe('avviso prima di generare (pagina Post)', () => {
   it('costo oltre il saldo: avviso chiaro, il pulsante resta attivo', () => {
-    brandAttivo.valore = { image_model: 'nano-2', genome: { stile_pilota: 'x' } };
+    brandAttivo.valore = { image_model: 'nano-pro', genome: { layout: 'foto_editoriale' } };
     saldo.valore = { stato: 'pronto', speso: 26, tetto: 30 };
-    const html = paginaPost();
+    const html = paginaPost({ numVariations: '3' });
     expect(html).toContain('data-testid="avviso-saldo"');
-    expect(html).toContain('Attenzione: questa generazione costa circa 6 crediti e questo mese ti restano 4 crediti. Compra altri crediti dalle Impostazioni');
-    expect(html).toContain('Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti). Questo mese ti restano 4 crediti.');
+    expect(html).toContain('Attenzione: questa generazione costa circa 9 crediti e questo mese ti restano 4 crediti. Compra altri crediti dalle Impostazioni');
+    expect(html).toContain('Costo stimato: 3 immagini × 0,30 € = 0,90 € (9 crediti), per le immagini di copertina. Questo mese ti restano 4 crediti.');
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>[^<]*<svg[^>]*>[\s\S]*?Genera/);
   });
 
   it('costo dentro il saldo o senza tetto: nessun avviso', () => {
+    brandAttivo.valore = { image_model: 'nano-2', genome: { layout: 'foto_editoriale' } };
     saldo.valore = { stato: 'pronto', speso: 2, tetto: 30 };
     expect(paginaPost()).not.toContain('avviso-saldo');
     saldo.valore = { stato: 'pronto', speso: 200, tetto: null };
     const html = paginaPost();
     expect(html).not.toContain('avviso-saldo');
-    expect(html).toContain('(6 crediti). Questo mese hai speso 200 crediti.');
+    expect(html).toContain('(1 credito), per l&#x27;immagine di copertina. Questo mese hai speso 200 crediti.');
   });
 
   it('senza migrazione la frase di prima e nessun avviso', () => {
     saldo.valore = { stato: 'non_disponibile' };
     const html = paginaPost();
-    expect(html).toContain('Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti). Il saldo dei crediti non è ancora disponibile.');
+    expect(html).toContain('Costo stimato: 1 immagine × 0,10 € = 0,10 € (1 credito), per l&#x27;immagine di copertina. Il saldo dei crediti non è ancora disponibile.');
     expect(html).not.toContain('avviso-saldo');
   });
 
-  it('slide gratis: nessun avviso anche a saldo zero', () => {
+  it('crediti finiti: l\'avviso c\'è anche per un post solo, che ora ha la sua immagine di copertina', () => {
     brandAttivo.valore = { image_model: 'nano-2', genome: { layout: 'brand_pieno' } };
     saldo.valore = { stato: 'pronto', speso: 30, tetto: 30 };
-    expect(paginaPost()).not.toContain('avviso-saldo');
+    expect(paginaPost()).toContain('avviso-saldo');
   });
 });
 

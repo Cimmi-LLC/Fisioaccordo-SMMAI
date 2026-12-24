@@ -12,7 +12,7 @@
 
 import satori from "npm:satori@0.12.2";
 import { Resvg, initWasm } from "npm:@resvg/resvg-wasm@2.6.2";
-import { ALTEZZA, LARGHEZZA, alberoSlide, coloriLayout, isLayoutId, type ColoriLayout, type Immagine, type InputSlide, type LayoutId, type LayoutRole } from "./brand/layouts.ts";
+import { ALTEZZA, LARGHEZZA, alberoSlide, coloriLayout, isLayoutId, logoPerFondoScuro, type ColoriLayout, type Immagine, type InputSlide, type LayoutId, type LayoutRole } from "./brand/layouts.ts";
 import type { TestiProva } from "./brand/layoutCopy.ts";
 import { nonSiUsa } from "./brand/fotoBrand.ts";
 import type { adminClient } from "./auth.ts";
@@ -216,6 +216,27 @@ export async function logoDelBrand(supabase: Admin, brandId: string, logoUrl: un
   if (error || !file) return null;
   const b = new Uint8Array(await file.arrayBuffer());
   return b.length <= MAX_BYTE ? immagineDaByte(b) : null;
+}
+
+/**
+ * Il logo si legge sul fondo scuro del layout B senza la pillola bianca? Lo
+ * si disegna largo 48 px e si guardano i pixel (vedi logoPerFondoScuro): un
+ * logo con la scritta bianca dentro la pillola bianca spariva. Se la lettura
+ * non riesce si resta sulla pillola, come prima.
+ */
+export async function logoSuScuro(logo: Immagine | null): Promise<boolean> {
+  if (!logo || !(logo.w > 0) || !(logo.h > 0)) return false;
+  try {
+    await prepara();
+    const w = 48;
+    const h = Math.max(1, Math.round((w * logo.h) / logo.w));
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}">` +
+      `<image xlink:href="${logo.src}" href="${logo.src}" width="${w}" height="${h}" preserveAspectRatio="none"/></svg>`;
+    return logoPerFondoScuro(new Resvg(svg, { fitTo: { mode: "width", value: w } }).render().pixels);
+  } catch (e) {
+    console.warn("logo non letto:", (e as Error).message);
+    return false;
+  }
 }
 
 /**

@@ -23,10 +23,16 @@
 // Template a layout (genome.layout, dal 06/11/2026): niente NB2, le slide le
 // disegna il server con Satori + Resvg (testo esatto), una per chiamata per
 // stare nel limite di CPU delle edge function.
+//
+// Dal 24/12/2026 la copertina esce sempre con un'immagine: la foto dello
+// studio che c'entra col tema, altrimenti una foto realistica fatta dal
+// modello delle immagini (vedi immagineDiCopertina). Il testo resta
+// impaginato dal server; il modello non disegna più nessuna slide intera,
+// nemmeno per il brand del pilota.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, requireAuth, assertBrandOwnership, requireWithinRateLimit } from "../_shared/auth.ts";
-import { controllaAccesso } from "../_shared/accesso.ts";
+import { controllaAccesso, controllaCrediti, creditiPerImmagine } from "../_shared/accesso.ts";
 import { handlePreflight, jsonResponse } from "../_shared/cors.ts";
 import { callGeminiWithRetry } from "../_shared/gemini.ts";
 import { MESSAGGIO_TEMPO_SCADUTO, scadenzaDa, tempoPerChiamata } from "../_shared/durata.ts";
@@ -35,12 +41,13 @@ import { sanitize } from "../_shared/brand/genesisPrompt.ts";
 import type { SlideRole } from "../_shared/brand/archetypes.ts";
 import { COST_NB2_IMAGE_1K } from "../_shared/brand/costs.ts";
 import { resolveProfession, type ProfessionBrandLike } from "../_shared/brand/profession.ts";
-import { evidenziaAuto, isLayoutId, produceConNb2, vuoleFoto, type LayoutId } from "../_shared/brand/layouts.ts";
+import { evidenziaAuto, immagineGarantita, isLayoutId, produceConNb2, vuoleFoto, type Immagine, type LayoutId } from "../_shared/brand/layouts.ts";
+import { FILE_FOTO_COPERTINA, FORMATO_FOTO_COPERTINA, motoreFotoCopertina, promptFotoCopertina } from "../_shared/brand/fotoCopertina.ts";
 import { layoutDelleSlide } from "../_shared/brand/layoutScelto.ts";
 import { messaggioBrand, messaggioLimite, messaggioLogin } from "../_shared/messaggiAccesso.ts";
 import { applicaSlide, chiudiProduzione, contaFatte, scriviSlides, statoFinale, type IoRiga, type RigaSlides } from "../_shared/brand/carouselSlides.ts";
 import {
-  DISEGNI_IN_PARALLELO, caricaFoto, chiamaDisegno, coloriDelBrand, dimensioniFoto, disegnaLayout, fotoDelBrand, logoDelBrand,
+  DISEGNI_IN_PARALLELO, caricaFoto, chiamaDisegno, coloriDelBrand, dimensioniFoto, disegnaLayout, fotoDelBrand, immagineDaByte, logoDelBrand, logoSuScuro,
 } from "../_shared/layoutRender.ts";
 import { chiaveFoto, fotoAbbastanzaGrande, fotoCopertinaEChiusura, fotoPerTema, paroleDelTema, postoFoto } from "../_shared/brand/postCaroselli.ts";
 import { fuocoDaTag } from "../_shared/brand/fotoBrand.ts";
@@ -81,7 +88,19 @@ type SlideRecord = SlideInput & {
   foto?: { chiave: string; tags: string[]; larghezza: number | null; altezza: number | null } | null;
   /** Solo copertina: le foto di copertina degli ultimi due caroselli del brand. */
   foto_recenti?: string[];
+  /** Slide disegnata dal server coi layout: il logo c'è già, la pagina non lo rimette sopra. */
+  disegno?: "layout";
+  /** Solo copertina: com'è andata l'immagine fatta dal modello (vedi immagineDiCopertina). */
+  foto_ai?: FotoAi | null;
 };
+
+/**
+ * L'immagine di copertina fatta dal modello: «nuova» (generata adesso, si
+ * paga), «riusata» (già fatta per questo carosello, non si paga di nuovo),
+ * «senza_crediti» e «non_arrivata» (la copertina esce senza immagine e la
+ * pagina dice perché).
+ */
+type FotoAi = "nuova" | "riusata" | "senza_crediti" | "non_arrivata";
 
 /**
  * Le foto di copertina degli ultimi due caroselli del brand prodotti prima di
@@ -332,6 +351,107 @@ async function patchSlide(
   });
 }
 
+/** Una foto senza testo dal modello delle immagini; null se non la dà in tempo. */
+async function generaFoto(apiKey: string, prompt: string, models: string[], scadenza: number): Promise<Uint8Array | null> {
+  for (const model of models) {
+    try {
+      const result = await callGeminiWithRetry({
+        apiKey,
+        model,
+        maxRetries: 2,
+        tempoMassimoMs: 45_000,
+        scadenza,
+        body: {
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["IMAGE"],
+            imageConfig: { aspectRatio: FORMATO_FOTO_COPERTINA, imageSize: "1K" },
+          },
+        },
+      });
+      const parts = result?.data?.candidates?.[0]?.content?.parts as Array<Record<string, unknown>> | undefined;
+      const inline = parts?.find((p) => p.inlineData) as { inlineData?: { data?: string } } | undefined;
+      const b64 = inline?.inlineData?.data;
+      if (b64) return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      if (result?.tempo) return null;
+      console.warn(`Foto di copertina: ${model} non ha dato l'immagine (HTTP ${result?.status})`);
+    } catch (e) {
+      console.warn(`Foto di copertina con ${model} fallita:`, (e as Error).message);
+    }
+  }
+  return null;
+}
+
+/**
+ * L'immagine di copertina quando lo studio non ha una foto sua in tema
+ * (Attilio, 24/12/2026: le copertine di solo testo «fanno schifo», quelle con
+ * un'immagine realistica fatta bene «fanno la differenza»). Quasi nessuno
+ * studio ha caricato foto sue: le copertine uscivano quasi tutte di solo testo.
+ *
+ * - Se per questo carosello l'immagine c'è già (slide rifatta, «Crea le
+ *   slide», rigenera) si riusa: non si paga due volte.
+ * - Costa come ogni immagine fatta dal modello (listino in ImageModelCard): si
+ *   controlla il saldo prima, e si scrive nello storico subito dopo, da dove
+ *   il registro dei crediti la conta.
+ * - Se i crediti non bastano o il modello non risponde, la copertina esce
+ *   senza immagine e il record della slide dice perché.
+ */
+async function immagineDiCopertina(
+  supabase: ReturnType<typeof adminClient>,
+  o: { userId: string; brandId: string; rowId: string; brand: Record<string, unknown>; slide: SlideInput },
+): Promise<{ foto: Immagine | null; stato: FotoAi }> {
+  const cartella = `${o.userId}/${o.rowId}`;
+  try {
+    const { data: elenco } = await supabase.storage.from(OUTPUT_BUCKET).list(cartella, { search: FILE_FOTO_COPERTINA, limit: 10 });
+    const gia = (elenco || []).find((f) => f.name.startsWith(FILE_FOTO_COPERTINA + "."));
+    if (gia) {
+      const foto = await caricaFoto(supabase, { bucket: OUTPUT_BUCKET, path: `${cartella}/${gia.name}` });
+      if (foto) return { foto, stato: "riusata" };
+    }
+
+    const apiKey = Deno.env.get("GEMINI_API_KEY");
+    if (!apiKey) return { foto: null, stato: "non_arrivata" };
+    const motore = motoreFotoCopertina(o.brand.image_model);
+    const crediti = await controllaCrediti(supabase, o.userId, creditiPerImmagine(motore));
+    if (!crediti.ok) return { foto: null, stato: "senza_crediti" };
+
+    const { data: riga } = await supabase.from("produced_carousels").select("title, copy").eq("id", o.rowId).maybeSingle();
+    const r = riga as { title?: string; copy?: unknown } | null;
+    const copia = (r?.copy || {}) as { titolo_carosello?: string; slides?: Array<Record<string, unknown>> };
+    const copertina = Array.isArray(copia.slides) ? copia.slides[0] || {} : {};
+    const prompt = promptFotoCopertina({
+      titolo: o.slide.title || String(copertina.hook || copertina.titolo || "") || copia.titolo_carosello || r?.title || "",
+      sottotitolo: o.slide.body || String(copertina.sottotitolo || ""),
+      parole: copertina.keywords_stock,
+      professione: resolveProfession(o.brand as unknown as ProfessionBrandLike).profile.id,
+      coloreLuce: coloreSceltoDalKit(o.brand.colore_primario),
+    });
+    // Mai oltre 75 s: la slide deve uscire comunque, al limite senza immagine.
+    const bytes = await generaFoto(apiKey, prompt, MODEL_CASCADES[motore], scadenzaDa(Date.now(), 75_000));
+    const generata = bytes ? immagineDaByte(bytes) : null;
+    if (!bytes || !generata) return { foto: null, stato: "non_arrivata" };
+
+    const est = bytes[0] === 0x89 ? "png" : "jpg";
+    const path = `${cartella}/${FILE_FOTO_COPERTINA}.${est}`;
+    const { error: upErr } = await supabase.storage.from(OUTPUT_BUCKET)
+      .upload(path, bytes, { contentType: est === "png" ? "image/png" : "image/jpeg", upsert: true });
+    if (upErr) console.warn("foto di copertina non salvata:", upErr.message);
+    // immagini e image_model li legge il registro dei crediti; niente
+    // `layout: true`, che vuol dire «slide disegnata, gratis».
+    await logGeneration({
+      userId: o.userId, brandId: o.brandId, type: "carousel", status: "success",
+      title: "Immagine di copertina",
+      metadata: { phase: "produce-slides", carouselId: o.rowId, foto_copertina: true, immagini: 1, image_model: motore, estimated_cost_usd: COST_NB2_IMAGE_1K },
+    });
+    // Dallo storage arriva ridotta a 1080 px (meno lavoro per chi disegna).
+    const ridotta = upErr ? null : await caricaFoto(supabase, { bucket: OUTPUT_BUCKET, path });
+    return { foto: ridotta || generata, stato: "nuova" };
+  } catch (e) {
+    console.warn("immagine di copertina non riuscita:", (e as Error).message);
+    return { foto: null, stato: "non_arrivata" };
+  }
+}
+
 /** Disegna e carica UNA slide di un template a layout, poi la scrive nella riga. */
 async function disegnaSlideLayout(
   supabase: ReturnType<typeof adminClient>,
@@ -424,6 +544,15 @@ async function disegnaSlideLayout(
         }
       }
     }
+    // Nessuna foto dello studio per la copertina: la fa il modello.
+    let fotoAi: FotoAi | null = null;
+    if (!foto && immagineGarantita(slide.role)) {
+      const generata = await immagineDiCopertina(supabase, { userId, brandId, rowId, brand: b, slide });
+      foto = generata.foto;
+      fotoAi = generata.stato;
+      fotoVolto = false;
+      fotoFuoco = null;
+    }
     const logo = await logoDelBrand(supabase, brandId, b.logo_url);
     const etichetta = v?.genome?.layout_etichetta || resolveProfession(b as unknown as ProfessionBrandLike).kicker;
 
@@ -433,6 +562,8 @@ async function disegnaSlideLayout(
       colori: coloriDelBrand(b, (b.genome as { palette?: { accent?: string } } | null)?.palette?.accent),
       nome: String(b.nome_business || "Studio"),
       logo,
+      // Solo il layout B mette il logo sul fondo scuro senza pillola.
+      logoSuScuro: layout === "foto_editoriale" ? await logoSuScuro(logo) : false,
       foto: foto?.src ?? null,
       fotoVolto,
       fotoDim: foto ? { w: foto.w, h: foto.h } : undefined,
@@ -450,7 +581,7 @@ async function disegnaSlideLayout(
       .from(OUTPUT_BUCKET)
       .upload(path, bytes, { contentType: "image/png", upsert: true });
     if (upErr) { console.warn("slide non salvata:", upErr.message); return fallita("La slide non si è salvata: riprova."); }
-    return { ...slide, path, error: null, status: "done", foto: fotoUsata, ...(slide.role === "cover" ? { foto_recenti: recenti } : {}) };
+    return { ...slide, path, error: null, status: "done", disegno: "layout", foto: fotoUsata, ...(slide.role === "cover" ? { foto_recenti: recenti, foto_ai: fotoAi } : {}) };
   } catch (e) {
     console.error("disegno slide fallito:", e);
     return fallita("Il disegno della slide non è riuscito: riprova.");
@@ -545,7 +676,7 @@ serve(async (req) => {
     // Le slide le disegna il server (4:5, testo esatto) per tutti: template a
     // layout, nessun template, e anche i template del tipo vecchio (NB2,
     // approvati prima del 06/11/2026), dove il modello sbagliava le parole.
-    // Resta su NB2 solo il brand del pilota (vedi produceConNb2).
+    // Dal 24/12/2026 anche per il brand del pilota (vedi produceConNb2).
     const templateVecchio = templateCompleto && !isLayoutId(byRole.get("content")!.genome?.layout);
     const aLayout = !produceConNb2(
       templateCompleto,
@@ -654,7 +785,7 @@ serve(async (req) => {
       if (!result.path) {
         return jsonResponse(req, { error: result.error || "La slide non è riuscita: riprova." }, result.error === MESSAGGIO_TEMPO_SCADUTO ? 200 : 502);
       }
-      return jsonResponse(req, { bucket: OUTPUT_BUCKET, path: result.path, index: result.index });
+      return jsonResponse(req, { bucket: OUTPUT_BUCKET, path: result.path, index: result.index, disegno: result.disegno ?? null, foto_ai: result.foto_ai ?? null });
     }
 
     /**

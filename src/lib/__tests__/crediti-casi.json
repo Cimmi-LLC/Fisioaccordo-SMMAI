@@ -430,6 +430,74 @@
         "motore": "nano-2",
         "crediti": 0
       }
+    },
+    {
+      "nome": "Immagine di copertina di un post, Nano Banana 2 (24/12/2026)",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-copertina-1",
+        "foto_copertina": true,
+        "immagini": 1,
+        "image_model": "nano-2",
+        "estimated_cost_usd": 0.04
+      },
+      "motore_brand": "nano-2",
+      "sql": {
+        "immagini": 1,
+        "motore": "nano-2",
+        "crediti": 1
+      }
+    },
+    {
+      "nome": "Immagine di copertina, brand Nano Banana Pro: 3 crediti",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-copertina-2",
+        "foto_copertina": true,
+        "immagini": 1,
+        "image_model": "nano-pro",
+        "estimated_cost_usd": 0.04
+      },
+      "motore_brand": "nano-pro",
+      "sql": {
+        "immagini": 1,
+        "motore": "nano-pro",
+        "crediti": 3
+      }
+    },
+    {
+      "nome": "Immagine di copertina, brand GPT Image 2: la fa Nano Banana 2 e costa 1 credito",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-copertina-3",
+        "foto_copertina": true,
+        "immagini": 1,
+        "image_model": "nano-2",
+        "estimated_cost_usd": 0.04
+      },
+      "motore_brand": "gpt-2",
+      "sql": {
+        "immagini": 1,
+        "motore": "nano-2",
+        "crediti": 1
+      }
+    },
+    {
+      "nome": "Immagine di copertina, brand con foto di repertorio: la fa Nano Banana 2 e costa 1 credito",
+      "metadata": {
+        "phase": "produce-slides",
+        "carouselId": "c-prova-copertina-4",
+        "foto_copertina": true,
+        "immagini": 1,
+        "image_model": "nano-2",
+        "estimated_cost_usd": 0.04
+      },
+      "motore_brand": "stock",
+      "sql": {
+        "immagini": 1,
+        "motore": "nano-2",
+        "crediti": 1
+      }
     }
   ]
 }

@@ -26,9 +26,6 @@ export function nomeLayout(layout: LayoutId): string {
 export function fraseLayoutAttuale(layout: LayoutId, motivo: MotivoLayout): string {
   const nome = nomeLayout(layout);
   if (motivo === 'scelto') return 'Adesso le slide escono con ' + nome + ', la grafica che hai scelto.';
-  if (motivo === 'scelto_senza_foto') {
-    return 'Hai scelto Foto editoriale, ma nella Galleria non ci sono foto. Finché non ne carichi, le slide escono con ' + nome + '.';
-  }
   if (motivo === 'template') return 'Adesso le slide escono con ' + nome + ', dal template che hai approvato.';
-  return 'Adesso le slide escono con ' + nome + ', lo stile di base nei colori del tuo Brand Kit.';
+  return 'Adesso le slide escono con ' + nome + ', lo stile di partenza nei colori del tuo Brand Kit.';
 }
