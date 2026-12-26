@@ -88,20 +88,21 @@ describe('modulo Post', () => {
     <ContentForm formData={form} onInputChange={() => {}} isGenerating={isGenerating} onGenerate={() => {}} basePhoto={null} onPhotoUpload={() => {}} onPhotoRemove={() => {}} />,
   );
 
-  it('costo prima di generare: slide disegnate dal server, nessuna immagine da pagare', () => {
+  it('costo prima di generare: una frase sola, e si paga la sola immagine di copertina', () => {
     brandDiProva = { id: 'b1', image_model: 'nano-2', genome: { layout: 'brand_pieno' } };
     const html = render();
     expect(html).toContain('data-testid="costo-post"');
-    // Revisione dei revisori (03/12/2026): una frase sola, senza «Gratis:» con due volte i due punti.
-    expect(html).toContain('Costo stimato: gratis, perché le slide le disegna lo strumento');
-    expect(html).toContain('senza immagini generate');
+    // Revisione dei revisori (03/12/2026): una frase sola, senza due volte i due punti.
+    expect(html).toContain('Costo stimato: 1 immagine × 0,10 € = 0,10 € (1 credito), per l&#x27;immagine di copertina.');
+    expect(html).not.toContain('senza immagini generate');
   });
 
-  it('costo prima di generare col modello delle immagini: 6 slide = 0,60 €, e il saldo che non c\'è', () => {
+  it('il brand del pilota non paga più sei immagini per un carosello da 6: una, e il saldo che non c\'è', () => {
     brandDiProva = { id: 'b1', image_model: 'nano-2', genome: { stile_pilota: 'x' } };
     const html = render();
-    expect(html).toContain('6 immagini × 0,10 € = 0,60 €');
-    expect(html).toContain('6 crediti');
+    expect(html).not.toContain('6 immagini × 0,10 € = 0,60 €');
+    expect(html).toContain('1 immagine × 0,10 € = 0,10 €');
+    expect(html).toContain('1 credito');
     expect(html).toContain('Il saldo dei crediti non è ancora disponibile.');
   });
 

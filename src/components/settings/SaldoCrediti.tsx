@@ -54,8 +54,8 @@ interface VistaProps {
 /**
  * Una fonte sola per i costi (revisione dei revisori, 03/12/2026): la stessa
  * regola della pagina Post, col brand attivo. Le slide disegnate dallo
- * strumento sono gratis; paga solo il brand del pilota, che usa ancora il
- * modello delle immagini.
+ * strumento sono gratis; in post e caroselli si paga la sola immagine di
+ * copertina, quando la crea il modello (dal 24/12/2026).
  */
 export const SaldoCreditiVista: React.FC<VistaProps> = ({
   brand, saldo = SALDO_IN_CARICAMENTO, pacchetti = [], rinnovo = prossimoRinnovoCrediti(), avviso = null,

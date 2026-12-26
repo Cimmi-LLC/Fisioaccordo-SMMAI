@@ -6,9 +6,11 @@
 // di layouts.ts, e lo stile cambiava solo il tipo di immagine dell'AI.
 // Risultato: «Fotografico» selezionato e slide nere (layout A). Ora la
 // scheda sceglie uno dei 3 layout veri e la scelta sta nel genoma del brand,
-// campo `layout_scelto`: vince sul template approvato, tranne B senza foto
-// vere (copertina e chiusura resterebbero vuote). Approvare un template
-// nuovo riscrive il genoma: da lì vale di nuovo il template.
+// campo `layout_scelto`: vince sul template approvato. Approvare un template
+// nuovo riscrive il genoma: da lì vale di nuovo il template. Fino al
+// 24/12/2026 B senza foto vere dello studio non valeva (copertina e chiusura
+// restavano vuote): ora la copertina ha sempre un'immagine, quella dello
+// studio o una fatta dal modello, e B è lo stile di partenza di tutti.
 //
 // Qui anche i colori del Kit come li usano le slide (coloriDelKit): le
 // storie «Come i post» li prendono da qui, uguali al server
@@ -30,27 +32,25 @@ export function layoutSceltoDi(genoma: unknown): LayoutId | null {
 /**
  * Da dove viene il layout delle slide:
  * - «scelto»: scelto in Impostazioni;
- * - «scelto_senza_foto»: scelto B, ma senza foto vere escono con A;
  * - «template»: dal template approvato;
  * - «base»: nessun template, il layout di base (layoutDiBase).
  */
-export type MotivoLayout = 'scelto' | 'scelto_senza_foto' | 'template' | 'base';
+export type MotivoLayout = 'scelto' | 'template' | 'base';
 
 export type SceltaLayout = {
   /** Il genoma del brand (brands.genome). */
   genoma?: unknown;
   /** Il layout del template approvato (template_variants.genome.layout del ruolo). */
   variante?: unknown;
-  /** Lo studio ha foto vere (Galleria o foto del sito)? */
-  haFoto: boolean;
+  /** Lo studio ha foto vere (Galleria o foto del sito)? Dal 24/12/2026 non cambia più il layout. */
+  haFoto?: boolean;
 };
 
 export function layoutDelleSlideConMotivo(o: SceltaLayout): { layout: LayoutId; motivo: MotivoLayout } {
   const scelto = layoutSceltoDi(o.genoma);
-  if (scelto && (scelto !== 'foto_editoriale' || o.haFoto)) return { layout: scelto, motivo: 'scelto' };
-  if (isLayoutId(o.variante)) return { layout: o.variante, motivo: scelto ? 'scelto_senza_foto' : 'template' };
-  const genomaLayout = o.genoma && typeof o.genoma === 'object' ? (o.genoma as { layout?: unknown }).layout : null;
-  return { layout: layoutDiBase(genomaLayout, o.haFoto), motivo: scelto ? 'scelto_senza_foto' : 'base' };
+  if (scelto) return { layout: scelto, motivo: 'scelto' };
+  if (isLayoutId(o.variante)) return { layout: o.variante, motivo: 'template' };
+  return { layout: layoutDiBase(), motivo: 'base' };
 }
 
 /** Il layout con cui escono le slide (server e pagina usano questa). */

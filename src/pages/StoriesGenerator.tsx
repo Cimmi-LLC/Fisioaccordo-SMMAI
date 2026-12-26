@@ -23,8 +23,8 @@ const StoriesGenerator = () => {
   // riprende (revisione v6, stessa grafica per post e storie).
   const layoutPost = useLayoutDelBrand(activeBrand as BrandPerLayout);
   const stilePost = useMemo(
-    () => (activeBrand && !layoutPost.pilota ? stileStoriaDaPost(layoutPost.layout, layoutPost.colori) : null),
-    [activeBrand, layoutPost.pilota, layoutPost.layout, layoutPost.colori],
+    () => (activeBrand ? stileStoriaDaPost(layoutPost.layout, layoutPost.colori) : null),
+    [activeBrand, layoutPost.layout, layoutPost.colori],
   );
 
   const client = useMemo(() => {

@@ -12,12 +12,12 @@ import Nb2CarouselPreview from "./carousel/Nb2CarouselPreview";
 import ProducedCarouselsList from "./carousel/ProducedCarouselsList";
 import CarouselCopyView from "./carousel/CarouselCopyView";
 import DaRivedere from "./DaRivedere";
-import { avvisiFuoriSemaforo, caroselloDaRisposta, copiaConParti, kitPerPertinenza, partiDellaCopia, riportaModifica } from "@/lib/carouselText";
+import { avvisiFuoriSemaforo, caroselloDaRisposta, copiaConParti, kitPerPertinenza, numSlideCarosello, partiDellaCopia, riportaModifica } from "@/lib/carouselText";
 import { conMinacce } from "@/lib/brand/postCaroselli";
 import { SemaforoPannello, TestataSemaforo } from "./semaforo/Semaforo";
 import { brandSanitario, chiDelBrand, semaforoDelBrand } from "@/lib/semaforoBrand";
 import { richiestaRiscritta, temaDaConfermare, type ContenutoPrecedente, type TemaDaConfermare } from "@/lib/brand/semaforo";
-import { costoStimato, fraseCostoPost, immaginiAPagamento } from "@/lib/costiImmagini";
+import { costoDeiPost, fraseCostoPost } from "@/lib/costiImmagini";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -59,8 +59,9 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
     length: 'medio',
     tone: 'professionale',
     platform: 'instagram',
-    postType: 'carosello',
-    numSlides: '5',
+    // Attilio, 24/12/2026: si parte dal post singolo; il carosello si sceglie da «Personalizza».
+    postType: 'post-singolo',
+    numSlides: '1',
     numImages: '1',
     numVariations: '1',
     visualTemplate: 'default',
@@ -165,6 +166,8 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
       ...prev,
       description: incoming || prev.description,
       postType: type || prev.postType,
+      // Il link dice solo il tipo: le slide lo seguono (un carosello da 1 slide non esiste).
+      numSlides: !type ? prev.numSlides : type === 'carosello' ? numSlideCarosello(prev.numSlides) : '1',
     }));
     setSearchParams({}, { replace: true });
     if (auto && incoming) setPendingAuto(true);
@@ -474,10 +477,7 @@ const MainContent: React.FC<MainContentProps> = React.memo(({ user, onContentSav
                       </button>
                       <p className="inline-flex items-center gap-1 text-[11px]" style={{ color: 'var(--ink3)' }}>
                         <Coins className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
-                        {fraseCostoPost(costoStimato(
-                          (brandRecord as { image_model?: string } | null)?.image_model,
-                          immaginiAPagamento(brandRecord, carouselDataList[activeVariant].slides.length),
-                        ))}
+                        {fraseCostoPost(costoDeiPost(brandRecord as { image_model?: string } | null, 1))}
                       </p>
                       {(!genesisLocked || tplVecchio) && (
                         <p className="text-[12px]" style={{ color: 'var(--ink3)' }}>

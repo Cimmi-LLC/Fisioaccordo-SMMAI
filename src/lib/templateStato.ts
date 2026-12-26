@@ -5,7 +5,8 @@
 // immagini non funzionassero.
 //
 // Dal 07/11 le slide escono anche senza template, con il layout di base nei
-// colori del brand: il riquadro lo dice e il template resta un di più.
+// colori del brand: il riquadro lo dice e il template resta un di più. Dal
+// 24/12/2026 il layout di base è quello con l'immagine in copertina.
 
 export type TestiTemplate = {
   titolo: string;
@@ -16,7 +17,7 @@ export type TestiTemplate = {
   bottone: string;
 };
 
-const BASE = 'Le slide grafiche escono comunque, nello stile di base e nei colori del tuo brand.';
+const BASE = 'Le slide grafiche escono comunque: un\'immagine in copertina, il titolo e il logo nei colori del tuo brand.';
 
 /**
  * Template approvato del tipo vecchio (disegnato dal modello delle immagini,
@@ -27,7 +28,7 @@ const BASE = 'Le slide grafiche escono comunque, nello stile di base e nei color
  */
 const VECCHIO: TestiTemplate = {
   titolo: 'Le slide ora hanno il testo impaginato, parola per parola',
-  testo: 'Il template di prima lo disegnava l\'AI insieme al testo, e a volte sbagliava le parole. Ora le slide escono nello stile di base, nei colori e col logo del tuo brand, col testo esatto.',
+  testo: 'Il template di prima lo disegnava l\'AI insieme al testo, e a volte sbagliava le parole. Ora le slide escono con un\'immagine in copertina, nei colori e col logo del tuo brand, col testo esatto.',
   sottoCarosello: 'Slide nello stile di base, nei colori del tuo brand, col testo esatto.',
   bottone: '',
 };

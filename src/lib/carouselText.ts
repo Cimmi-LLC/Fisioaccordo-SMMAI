@@ -157,6 +157,19 @@ export function numSlideCarosello(v: string | null | undefined): string {
   return ['3', '5', '7', '10'].includes(String(v)) ? String(v) : '5';
 }
 
+/** I due tipi di post, nell'ordine in cui si propongono: il post singolo è quello di partenza. */
+export const TIPI_DI_POST = [
+  { valore: 'post-singolo', nome: 'Post singolo', cosa: 'Una sola immagine con il titolo.' },
+  { valore: 'carosello', nome: 'Carosello', cosa: 'Più slide da scorrere.' },
+] as const;
+
+/** La riga sotto «Personalizza»: cosa esce adesso e cos'altro si può scegliere lì. */
+export function sceltaAttuale(postType: string, numSlides: string): string {
+  return postType === 'carosello'
+    ? `Adesso: carosello da ${numSlideCarosello(numSlides)} slide. Tocca per cambiare.`
+    : 'Adesso: post singolo. Tocca per fare un carosello.';
+}
+
 /** Una promessa con un tempo massimo: oltre, errore col messaggio dato. */
 export function conTempoMassimo<T>(p: Promise<T>, ms: number, messaggio: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

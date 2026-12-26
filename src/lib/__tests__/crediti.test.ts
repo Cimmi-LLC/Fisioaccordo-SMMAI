@@ -171,9 +171,9 @@ describe('saldo', () => {
 
   it('la frase sotto «Genera» prende il posto di «non ancora disponibile» solo quando il saldo c\'è', () => {
     const costo = costoStimato('nano-2', 6);
-    expect(fraseCostoPost(costo)).toBe('Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti). Il saldo dei crediti non è ancora disponibile.');
+    expect(fraseCostoPost(costo)).toBe('Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti), per le immagini di copertina. Il saldo dei crediti non è ancora disponibile.');
     expect(fraseCostoPost(costo, fraseSaldoDopoCosto({ stato: 'non_disponibile' }))).toBe(fraseCostoPost(costo));
-    expect(fraseCostoPost(costo, fraseSaldoDopoCosto(pronto(10, 30)))).toBe('Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti). Questo mese ti restano 20 crediti.');
+    expect(fraseCostoPost(costo, fraseSaldoDopoCosto(pronto(10, 30)))).toBe('Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti), per le immagini di copertina. Questo mese ti restano 20 crediti.');
     expect(fraseCostoPost(costo, fraseSaldoDopoCosto(pronto(29, 30)))).toMatch(/ti resta 1 credito\.$/);
     expect(fraseCostoPost(costo, fraseSaldoDopoCosto(pronto(4, null)))).toMatch(/Questo mese hai speso 4 crediti\.$/);
     expect(nCrediti(1)).toBe('1 credito');

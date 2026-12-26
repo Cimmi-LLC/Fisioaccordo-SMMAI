@@ -32,7 +32,7 @@ import { scaricaInFila } from '@/lib/scaricaSlide';
 import { messaggioErrore } from '@/lib/errors';
 import { tempoSlide } from '@/lib/tempiAttesa';
 import { genomaDelPilota, isLayoutId } from '@/lib/brand/layouts';
-import { notaRigaFoto, vociVoltiGenerati, voltiNelleSlide } from '@/lib/fotoCarosello';
+import { conImmagineAi, notaRigaFoto, vociCopertinaSenzaImmagine, vociVoltiGenerati, voltiNelleSlide } from '@/lib/fotoCarosello';
 
 type Modifica = { title?: string; body?: string };
 
@@ -118,14 +118,15 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
   const copertina = slides.find((s) => s.role === 'cover') || slides[0];
 
   // Revisione v7 (08/12/2026), riga Foto: le slide le disegna lo strumento coi
-  // layout (foto dello studio o solo testo); solo per il brand del pilota le
-  // disegna il modello delle immagini, e lì si cercano i volti: una persona
-  // creata dall'AI diventa una voce gialla, come nelle storie.
+  // layout. Dal 24/12/2026 la copertina ha sempre un'immagine: la foto dello
+  // studio oppure una creata dal modello, e lì si cercano i volti (una persona
+  // creata dall'AI diventa una voce gialla, come nelle storie). `generate`
+  // riconosce i caroselli di prima del brand del pilota, disegnati per intero
+  // dal modello: le slide nuove portano il segno `disegno`.
   const generate = genomaDelPilota(genome) && !isLayoutId((genome as { layout?: unknown } | null)?.layout);
   const [volti, setVolti] = useState<Record<number, boolean>>({});
-  const daGuardare = generate
-    ? slides.filter((s) => !s.foto && s.imageUrl).map((s) => `${s.index}:${s.path || s.imageUrl}`).join('|')
-    : '';
+  const conAi = slides.filter((s) => s.imageUrl && conImmagineAi(s, generate));
+  const daGuardare = conAi.map((s) => `${s.index}:${s.path || s.imageUrl}`).join('|');
   useEffect(() => {
     if (!daGuardare) { setVolti({}); return; }
     let fermo = false;
@@ -136,7 +137,7 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
       img.onerror = () => res(null);
       img.src = url;
     });
-    void voltiNelleSlide(slides, carica).then((v) => { if (!fermo) setVolti(v); });
+    void voltiNelleSlide(conAi, carica).then((v) => { if (!fermo) setVolti(v); });
     return () => { fermo = true; };
     // slides cambia a ogni giro di polling: si riguarda solo se cambiano le immagini.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,7 +149,7 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
     nuovo: ultimi && ultimi.length
       ? { titolo: carousel.titolo_carosello, gancio: (modifiche[copertina?.index ?? 0]?.title ?? copertina?.title) || null, cta: carousel.cta_finale || null, tesi: carousel.brief?.contrarian_take || null, tema: tema || null, formato: 'post' as const }
       : undefined,
-    foto: [...vociFotoCarosello(slides, temaFoto), ...vociVoltiGenerati(slides, volti, generate)],
+    foto: [...vociFotoCarosello(slides, temaFoto), ...vociCopertinaSenzaImmagine(slides), ...vociVoltiGenerati(slides, volti, generate)],
   }), [tema, ultimi, carousel.titolo_carosello, carousel.cta_finale, modifiche, copertina, slides, temaFoto, volti, generate]);
   const parti = useMemo(() => partiDelCarosello(slides, caption, modifiche), [slides, caption, modifiche]);
   const testoAttuale = useMemo(() => parti.map((p) => p.testo).join('\n\n'), [parti]);
@@ -212,8 +213,10 @@ const Nb2CarouselPreview: React.FC<Nb2CarouselPreviewProps> = ({
     for (const s of slides) {
       if (!s.imageUrl) continue;
       let dataUrl: string;
-      // Template a layout: il logo è già disegnato nella slide dal server.
-      if (logoUrl && genome && !genome.layout) {
+      // Slide disegnate dallo strumento (segno `disegno`, o template a
+      // layout): il logo c'è già. Si sovrappone solo alle slide di prima,
+      // disegnate per intero dal modello, che lasciavano il posto vuoto.
+      if (logoUrl && genome && !genome.layout && s.disegno !== 'layout') {
         const slots = slotsForRole(genome, s.role);
         const blob = await compositeLogo(s.imageUrl, logoUrl, slots.logo, canvasForFormat(format));
         dataUrl = await new Promise<string>((resolve) => {

@@ -113,7 +113,6 @@ function misura(layout: InputSlide['layout'], titolo: string, extra: Partial<Inp
 
   // La foto.
   let fotoDa: number | null = null;
-  let fotoA: number | null = null;
   if (layout === 'brand_pieno') {
     // Card inclinata di 3°: l'angolo alto sale di (larghezza/2)·sin 3°.
     const card = nodi.filter((n) => /rotate/.test(String(stile(n).transform || '')) && tutti(n).some((x) => x.type === 'img'));
@@ -122,13 +121,19 @@ function misura(layout: InputSlide['layout'], titolo: string, extra: Partial<Inp
       fotoDa = Number(c.top) - (Number(c.width) / 2) * Math.sin((3 * Math.PI) / 180);
     }
   } else if (layout === 'foto_editoriale') {
-    const img = nodi.find((n) => n.type === 'img' && stile(n).top === 0 && Number((n.props as { height?: number }).height) < ALTEZZA);
-    if (img) fotoA = Number((img.props as { height?: number }).height);
+    // Dal 24/12/2026 nel layout B il testo sta in alto e la foto sotto, a
+    // tutta larghezza fino al fondo. Il fondo pieno copre i primi 60 px della
+    // foto: è da lì che la foto si comincia a vedere.
+    const img = nodi.find((n) => n.type === 'img' && n.props.src === BASE.foto);
+    if (img) {
+      const posata = nodi.find((n) => stile(n).position === 'absolute' && Number(stile(n).top) > 0 && tutti(n).includes(img));
+      if (posata) fotoDa = Number(stile(posata).top) + 60;
+    }
   } else {
     const riquadro = nodi.find((n) => stile(n).bottom === 90 && stile(n).height !== undefined && tutti(n).some((x) => x.type === 'img'));
     if (riquadro) fotoDa = ALTEZZA - 90 - Number(stile(riquadro).height);
   }
-  return { corpo, righe, inizioTesto, fineTesto, fotoDa, fotoA };
+  return { corpo, righe, inizioTesto, fineTesto, fotoDa };
 }
 
 const VARIANTI: Array<[string, string]> = [
@@ -150,9 +155,11 @@ describe('copertina con titolo su 4 righe (revisione v5): la foto non copre il s
 
       it(`B · foto editoriale — ${caso}`, () => {
         const m = misura('foto_editoriale', titolo, extra);
-        // Il testo è ancorato in basso: la foto (con la sua sfumatura) finisce sopra il titolo.
-        if (m.fotoA !== null) expect(m.fotoA).toBeLessThanOrEqual(m.inizioTesto);
-        expect(m.fineTesto).toBeLessThanOrEqual(ALTEZZA - 150 + 1);
+        // Il testo è ancorato in alto: la foto comincia a vedersi sotto il sottotitolo.
+        expect(m.fotoDa).not.toBeNull();
+        expect(m.fotoDa as number).toBeGreaterThanOrEqual(m.fineTesto);
+        // E resta abbastanza foto da vedere: almeno 400 px sopra il fondo.
+        expect(ALTEZZA - (m.fotoDa as number)).toBeGreaterThanOrEqual(400);
       });
 
       it(`C · carta clinica — ${caso}`, () => {
@@ -164,7 +171,7 @@ describe('copertina con titolo su 4 righe (revisione v5): la foto non copre il s
 
   it('il titolo del PDF ha ancora la foto in tutti e tre i layout (non la si toglie per stare tranquilli)', () => {
     expect(misura('brand_pieno', evidenziaAuto(TITOLO_PDF)).fotoDa).not.toBeNull();
-    expect(misura('foto_editoriale', evidenziaAuto(TITOLO_PDF)).fotoA).not.toBeNull();
+    expect(misura('foto_editoriale', evidenziaAuto(TITOLO_PDF)).fotoDa).not.toBeNull();
     expect(misura('carta_clinica', evidenziaAuto(TITOLO_PDF)).fotoDa).not.toBeNull();
   });
 

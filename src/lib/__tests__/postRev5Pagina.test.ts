@@ -10,7 +10,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn(), fu
 
 import { avvisiFuoriSemaforo, kitPerPertinenza, riportaModifica } from '../carouselText';
 import {
-  SALDO_NON_DISPONIBILE, costoStimato, fraseCostoPost, immaginiAPagamento, immaginiDeiPost, testoCrediti,
+  SALDO_NON_DISPONIBILE, costoDeiPost, costoStimato, fraseCostoPost, immaginiDeiPost, testoCrediti,
 } from '../costiImmagini';
 import { abbinaCaroselli, haImmagini, idCaroselloDi, type CaroselloProdotto } from '@/services/archiveService';
 import { richiestaRiscritta, temaDaConfermare, regolaAltraProfessione, regolaTono, esempioTono } from '../brand/semaforo';
@@ -54,14 +54,16 @@ describe('semaforo sul testo unito: la correzione torna nella parte giusta', () 
   });
 });
 
-describe('costo in crediti prima di generare (revisione v4)', () => {
+describe('costo in crediti prima di generare (revisione v4; dal 24/12/2026 si paga la sola copertina)', () => {
   const pilota = { genome: { stile_pilota: 'x' }, image_model: 'nano-2' };
   const normale = { genome: { layout: 'brand_pieno' }, image_model: 'nano-2' };
 
-  it('un post costa 0,10 €, un carosello da 6 slide 0,60 € (motore predefinito)', () => {
-    expect(costoStimato('nano-2', immaginiDeiPost(1, 1)).testo).toBe('1 immagine × 0,10 € = 0,10 €');
-    expect(costoStimato('nano-2', immaginiDeiPost(1, 6)).testo).toBe('6 immagini × 0,10 € = 0,60 €');
-    expect(immaginiDeiPost(3, 5)).toBe(15);
+  it('un post costa 0,10 €, e un carosello costa uguale: le slide dopo la copertina le disegna lo strumento', () => {
+    expect(costoDeiPost(normale, 1).testo).toBe('1 immagine × 0,10 € = 0,10 €');
+    expect(immaginiDeiPost(1)).toBe(1);
+    expect(immaginiDeiPost(3)).toBe(3);
+    expect(costoDeiPost(normale, 3).testo).toBe('3 immagini × 0,10 € = 0,30 €');
+    expect(immaginiDeiPost(0)).toBe(0);
   });
 
   it('crediti scritti in italiano, col singolare', () => {
@@ -71,16 +73,17 @@ describe('costo in crediti prima di generare (revisione v4)', () => {
   });
 
   it('il saldo non esiste nei dati: la riga lo dice invece di inventarlo', () => {
-    expect(fraseCostoPost(costoStimato('nano-2', 6))).toBe(`Costo stimato: 6 immagini × 0,10 € = 0,60 € (6 crediti). ${SALDO_NON_DISPONIBILE}`);
+    expect(fraseCostoPost(costoDeiPost(normale, 1))).toBe(`Costo stimato: 1 immagine × 0,10 € = 0,10 € (1 credito), per l'immagine di copertina. ${SALDO_NON_DISPONIBILE}`);
   });
 
-  it('slide disegnate dal server: nessuna immagine generata, costo zero (non «6 × 0,10 €»)', () => {
-    expect(immaginiAPagamento(normale, 6)).toBe(0);
-    expect(immaginiAPagamento(null, 6)).toBe(0);
-    expect(costoStimato(normale.image_model, immaginiAPagamento(normale, 6)).testo).toBe('Gratis');
-    expect(fraseCostoPost(costoStimato('nano-2', 0))).toMatch(/senza immagini generate/);
-    // Il brand del pilota, che usa ancora il modello delle immagini, paga le sue.
-    expect(immaginiAPagamento(pilota, 6)).toBe(6);
+  it('il brand del pilota paga come tutti gli altri: una copertina, non più sei slide', () => {
+    expect(costoDeiPost(pilota, 1)).toMatchObject({ immagini: 1, crediti: 1 });
+    expect(costoDeiPost(null, 1)).toMatchObject({ immagini: 1, crediti: 1 });
+    // Il motore: solo Nano Banana Pro resta Pro; gli altri la copertina la fanno con Nano Banana 2.
+    expect(costoDeiPost({ image_model: 'nano-pro' }, 1).crediti).toBe(3);
+    expect(costoDeiPost({ image_model: 'gpt-2' }, 1).crediti).toBe(1);
+    expect(costoDeiPost({ image_model: 'stock' }, 1).crediti).toBe(1);
+    expect(fraseCostoPost(costoStimato('nano-2', 0))).toBe('Costo stimato: gratis.');
   });
 });
 

@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { spazioPerFoto, altezzaTesto, righeDi, postSingolo, posizioneFoto,
   LAYOUT_IDS, alberoSlide, coloriLayout, contrasto, corpoAdatto, estraiDato, evidenziaAuto, nomeCorto,
-  GIALLO_EVIDENZA, chiusura, genomaDelPilota, layoutConsigliato, layoutDiBase, produceConNb2, templateVecchio, vuoleFoto,
+  GIALLO_EVIDENZA, chiusura, genomaDelPilota, immagineGarantita, layoutConsigliato, layoutDiBase, logoPerFondoScuro, produceConNb2, templateVecchio, vuoleFoto,
   type InputSlide, type Nodo,
 } from '../layouts.ts';
 import { genomaPerLayout, validateGenome } from '../genome.ts';
@@ -143,7 +143,8 @@ describe('alberoSlide', () => {
       it(`${layout} ${role}: testo esatto, una volta sola, stili puliti`, () => {
         const titolo = role === 'content' ? '70% dei pazienti *non torna*' : BASE.titolo;
         const albero = alberoSlide({ ...BASE, layout, role, titolo, indice: role === 'cta' ? 4 : role === 'content' ? 1 : 0 });
-        const tutto = testi(albero).join(' ');
+        // Il layout B scrive i titoli in maiuscolo: le parole sono le stesse.
+        const tutto = testi(albero).join(' ').toLocaleLowerCase('it');
         const atteso = role === 'content' ? 'non torna' : 'buchi';
         expect(tutto.split(atteso).length - 1).toBe(1);
         expect(tutto).not.toContain('*');
@@ -179,9 +180,16 @@ describe('foto e layout consigliato', () => {
     for (const l of LAYOUT_IDS) expect(vuoleFoto(l, 'content')).toBe('no');
   });
 
-  it('chi ha foto proprie parte dalla foto editoriale, gli altri dal colore', () => {
+  it('dal 24/12/2026 si parte sempre dalla foto editoriale, con o senza foto dello studio', () => {
     expect(layoutConsigliato(true)).toBe('foto_editoriale');
-    expect(layoutConsigliato(false)).toBe('brand_pieno');
+    expect(layoutConsigliato(false)).toBe('foto_editoriale');
+    expect(layoutConsigliato()).toBe('foto_editoriale');
+  });
+
+  it('la copertina ha sempre un\'immagine, in ogni layout; le altre slide no', () => {
+    expect(immagineGarantita('cover')).toBe(true);
+    expect(immagineGarantita('content')).toBe(false);
+    expect(immagineGarantita('cta')).toBe(false);
   });
 
   it('il genoma di ogni layout è valido', () => {
@@ -242,16 +250,16 @@ describe('testi di prova', () => {
 });
 
 describe('layoutDiBase (brand senza template scelto)', () => {
-  it('senza genoma parte da A, nei colori del brand', () => {
-    expect(layoutDiBase(undefined, false)).toBe('brand_pieno');
-    expect(layoutDiBase(null, true)).toBe('brand_pieno');
-    expect(layoutDiBase('nb2_vecchio', false)).toBe('brand_pieno');
+  it('senza template né stile scelto si parte dalla foto editoriale (B), nei colori del brand', () => {
+    expect(layoutDiBase()).toBe('foto_editoriale');
+    expect(layoutDiBase(undefined, false)).toBe('foto_editoriale');
+    expect(layoutDiBase(null, true)).toBe('foto_editoriale');
+    expect(layoutDiBase('nb2_vecchio', false)).toBe('foto_editoriale');
   });
 
-  it('rispetta il layout del genoma, ma B solo con foto vere', () => {
-    expect(layoutDiBase('carta_clinica', false)).toBe('carta_clinica');
-    expect(layoutDiBase('foto_editoriale', true)).toBe('foto_editoriale');
-    expect(layoutDiBase('foto_editoriale', false)).toBe('brand_pieno');
+  it('il layout scritto nel genoma dal wizard non è una scelta: non porta più al fondo di solo colore', () => {
+    expect(layoutDiBase('brand_pieno', false)).toBe('foto_editoriale');
+    expect(layoutDiBase('carta_clinica', false)).toBe('foto_editoriale');
   });
 
   it('una slide di base si disegna anche senza logo e senza foto', () => {
@@ -313,10 +321,10 @@ describe('template del tipo vecchio (disegnato dal modello)', () => {
     expect(produceConNb2(true, null, null)).toBe(false);
   });
 
-  it('resta su NB2 solo il brand del pilota', () => {
+  it('dal 24/12/2026 nemmeno il brand del pilota passa dal modello: le sue copertine uscivano nere e di solo testo', () => {
     expect(genomaDelPilota(PILOTA)).toBe(true);
     expect(genomaDelPilota(NB2)).toBe(false);
-    expect(produceConNb2(true, undefined, PILOTA)).toBe(true);
+    expect(produceConNb2(true, undefined, PILOTA)).toBe(false);
     expect(produceConNb2(false, undefined, PILOTA)).toBe(false);
   });
 
@@ -324,12 +332,123 @@ describe('template del tipo vecchio (disegnato dal modello)', () => {
     expect(produceConNb2(true, 'brand_pieno', PILOTA)).toBe(false);
   });
 
-  it('la pagina riconosce il template vecchio: locked, senza layout, non pilota', () => {
+  it('la pagina riconosce il template vecchio: locked e senza layout, pilota compreso', () => {
     expect(templateVecchio('locked', NB2)).toBe(true);
     expect(templateVecchio('locked', { layout: 'carta_clinica' })).toBe(false);
-    expect(templateVecchio('locked', PILOTA)).toBe(false);
+    expect(templateVecchio('locked', PILOTA)).toBe(true);
     expect(templateVecchio('draft', NB2)).toBe(false);
     expect(templateVecchio('locked', null)).toBe(true);
+  });
+});
+
+describe('layout B, stile editoriale (Attilio, 24/12/2026)', () => {
+  const FOTO = 'data:image/png;base64,AA';
+  const B = { ...BASE, layout: 'foto_editoriale' as const, colori: coloriLayout('#ffd700', '#111111') };
+  /** Tutti i nodi dell'albero. */
+  const nodi = (n: Nodo | string | undefined): Nodo[] => {
+    if (n === undefined || typeof n === 'string') return [];
+    const c = n.props.children as Nodo | string | Array<Nodo | string> | undefined;
+    return [n, ...(Array.isArray(c) ? c : [c]).flatMap((x) => nodi(x))];
+  };
+  const stile = (n: Nodo) => (n.props.style || {}) as Record<string, unknown>;
+  const immagini = (n: Nodo) => nodi(n).filter((x) => x.type === 'img');
+
+  it('copertina: titolo maiuscolo con la parola chiave nella fascia del colore del brand', () => {
+    const albero = alberoSlide({ ...B, role: 'cover', foto: FOTO, fotoDim: { w: 1184, h: 888 }, titolo: 'Perché la *spalla* fa male anche da ferma' });
+    const t = testi(albero).join(' ');
+    expect(t).toContain('SPALLA');
+    expect(t).toContain('PERCHÉ');
+    expect(t).not.toContain('Perché');
+    const fascia = nodi(albero).find((x) => testi(x).join('') === 'SPALLA' && stile(x).backgroundColor);
+    expect(fascia).toBeTruthy();
+    expect(String(stile(fascia as Nodo).backgroundColor).toLowerCase()).toBe('#ffd700');
+  });
+
+  it('copertina: la foto sta sotto il testo, a tutta larghezza, e arriva in fondo alla slide', () => {
+    const albero = alberoSlide({ ...B, role: 'cover', foto: FOTO, fotoDim: { w: 1184, h: 888 } });
+    const foto = immagini(albero).find((x) => x.props.src === FOTO) as Nodo;
+    expect(foto).toBeTruthy();
+    expect(stile(foto).width).toBe(1080);
+    // La foto vive in un riquadro che parte sotto il titolo: mai dall'alto, dove sta il testo.
+    const riquadro = nodi(albero).find((x) => stile(x).position === 'absolute' && Number(stile(x).top) >= 470 && nodi(x).includes(foto)) || foto;
+    expect(Number(stile(riquadro).top)).toBeGreaterThanOrEqual(470);
+    expect(Number(stile(riquadro).top) + Number(stile(riquadro).height ?? stile(foto).height)).toBe(1350);
+  });
+
+  it('in basso a sinistra il marchio, in basso a destra «SCORRI ›»; mai sull\'ultima slide né sul post singolo', () => {
+    expect(testi(alberoSlide({ ...B, role: 'cover', foto: FOTO })).join(' ')).toContain('SCORRI ›');
+    expect(testi(alberoSlide({ ...B, role: 'content', indice: 2 })).join(' ')).toContain('SCORRI ›');
+    expect(testi(alberoSlide({ ...B, role: 'cta', indice: 4 })).join(' ')).not.toContain('SCORRI');
+    const singolo = testi(alberoSlide({ ...B, role: 'cover', foto: FOTO, totale: 1 })).join(' ');
+    expect(singolo).not.toContain('SCORRI');
+    expect(singolo).not.toContain('1/1');
+    // Senza logo c'è il nome dello studio.
+    expect(testi(alberoSlide({ ...B, role: 'cover', foto: FOTO }))).toContain('GestioMed');
+  });
+
+  it('il logo non fa mai da sfondo: compare una volta sola, piccolo, in basso', () => {
+    const logo = { src: 'data:image/png;base64,LOGO', w: 1400, h: 400 };
+    for (const role of ['cover', 'content', 'cta'] as const) for (const foto of [FOTO, null]) {
+      const albero = alberoSlide({ ...B, role, foto, logo, logoSuScuro: true, indice: role === 'cta' ? 4 : 0 });
+      const loghi = immagini(albero).filter((x) => x.props.src === logo.src);
+      expect(loghi).toHaveLength(1);
+      expect(Number(stile(loghi[0]).height)).toBeLessThanOrEqual(80);
+      expect(Number(stile(loghi[0]).width)).toBeLessThanOrEqual(380);
+    }
+  });
+
+  it('un logo che sul buio non si legge va nella pillola bianca', () => {
+    const logo = { src: 'data:image/png;base64,LOGO', w: 600, h: 200 };
+    const conPillola = alberoSlide({ ...B, role: 'cover', foto: FOTO, logo, logoSuScuro: false });
+    const senza = alberoSlide({ ...B, role: 'cover', foto: FOTO, logo, logoSuScuro: true });
+    const pillola = (a: Nodo) => nodi(a).some((x) => String(stile(x).backgroundColor).toLowerCase() === '#ffffff' && immagini(x).some((y) => y.props.src === logo.src));
+    expect(pillola(conPillola)).toBe(true);
+    expect(pillola(senza)).toBe(false);
+  });
+
+  it('se il modello non dà l\'immagine la copertina non è mai nera piatta: il colore del brand fa luce', () => {
+    const albero = alberoSlide({ ...B, role: 'cover', foto: null });
+    expect(stiliPuliti(albero)).toBe(true);
+    // La luce è un'immagine SVG col colore del brand mescolato al fondo.
+    expect(immagini(albero).length).toBeGreaterThan(0);
+    expect(testi(albero).join(' ')).toContain('BUCHI');
+  });
+
+  it('un brand nero e giallo ha come fondo il suo nero, non un blu notte', () => {
+    expect(coloriLayout('#ffd700', '#111111').notte).toBe('#111111');
+    expect(coloriLayout('#2563eb', '#f59e0b').notte).not.toBe('#111111');
+    expect(contrasto('#ffffff', coloriLayout('#2563eb', '#f59e0b').notte)).toBeGreaterThan(12);
+  });
+
+  it('titolo lunghissimo con la foto: resta il titolo, il sottotitolo si toglie e la foto non si copre', () => {
+    const lungo = 'Perché il dolore alla spalla torna sempre dopo due settimane dalla fine delle sedute e che cosa si può fare davvero per evitarlo';
+    const albero = alberoSlide({ ...B, role: 'cover', foto: FOTO, fotoDim: { w: 1184, h: 888 }, titolo: lungo, testo: 'Non è colpa degli esercizi sbagliati: quasi sempre manca un passaggio che si salta e che nessuno spiega.' });
+    expect(stiliPuliti(albero)).toBe(true);
+    expect(immagini(albero).some((x) => x.props.src === FOTO)).toBe(true);
+    expect(testi(albero).join(' ')).toContain('SPALLA');
+  });
+});
+
+describe('logoPerFondoScuro: il logo si legge sul fondo scuro così com\'è?', () => {
+  const px = (n: number, r: number, g: number, b: number, a: number) => Array.from({ length: n }).flatMap(() => [r, g, b, a]);
+
+  it('scritta chiara su fondo trasparente: sì', () => {
+    expect(logoPerFondoScuro([...px(60, 255, 255, 255, 255), ...px(140, 0, 0, 0, 0)])).toBe(true);
+    expect(logoPerFondoScuro([...px(60, 255, 215, 0, 255), ...px(140, 0, 0, 0, 0)])).toBe(true);
+  });
+
+  it('scritta scura su fondo trasparente: no, va nella pillola bianca', () => {
+    expect(logoPerFondoScuro([...px(60, 20, 30, 60, 255), ...px(140, 0, 0, 0, 0)])).toBe(false);
+  });
+
+  it('logo col suo fondo: sì solo se il fondo è scuro', () => {
+    expect(logoPerFondoScuro([...px(180, 17, 17, 17, 255), ...px(20, 255, 215, 0, 255)])).toBe(true);
+    expect(logoPerFondoScuro([...px(180, 255, 255, 255, 255), ...px(20, 20, 30, 60, 255)])).toBe(false);
+  });
+
+  it('niente pixel o tutto trasparente: no', () => {
+    expect(logoPerFondoScuro([])).toBe(false);
+    expect(logoPerFondoScuro(px(50, 0, 0, 0, 0))).toBe(false);
   });
 });
 

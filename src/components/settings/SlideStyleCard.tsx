@@ -56,34 +56,27 @@ const SlideStyleCard: React.FC = () => {
       </CardHeader>
       <CardContent style={{ padding: '22px 24px' }}>
         <p className="text-xs mb-4" style={{ color: 'var(--ink3)' }}>
-          Scegli come escono le slide dei caroselli. Colori e logo sono sempre quelli del tuo Brand Kit.
+          Scegli come escono post e caroselli. Colori e logo sono sempre quelli del tuo Brand Kit, e la copertina ha sempre un'immagine: una tua foto se c'entra col tema, altrimenti una creata dall'AI.
         </p>
-        {stato.pilota ? (
-          <p className="text-xs" style={{ color: 'var(--ink2)' }}>
-            Questo studio ha un template disegnato su misura: le slide restano quelle.
-          </p>
-        ) : (
-          <>
+        <>
             <div className="space-y-2" role="radiogroup" aria-label="Grafica delle slide">
               {LAYOUT_IDS.map((id) => {
                 const info = LAYOUT_INFO[id];
                 const active = stato.layout === id;
-                const senzaFoto = id === 'foto_editoriale' && !stato.haFoto && stato.pronto;
                 return (
                   <button
                     key={id}
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    disabled={saving || senzaFoto || (active && stato.scelto === id)}
+                    disabled={saving || (active && stato.scelto === id)}
                     onClick={() => salva(id)}
                     className="w-full text-left rounded-lg transition-all"
                     style={{
                       padding: '12px 14px',
                       border: active ? '2px solid var(--rosa)' : '1px solid var(--line)',
                       backgroundColor: active ? 'rgba(230,0,126,0.06)' : 'transparent',
-                      cursor: saving ? 'wait' : senzaFoto ? 'not-allowed' : 'pointer',
-                      opacity: senzaFoto ? 0.6 : 1,
+                      cursor: saving ? 'wait' : 'pointer',
                     }}
                   >
                     <span className="block text-[12px] font-black uppercase" style={{ color: active ? 'var(--rosa)' : 'var(--ink2)', letterSpacing: '0.5px' }}>
@@ -91,7 +84,6 @@ const SlideStyleCard: React.FC = () => {
                     </span>
                     <span className="block text-[11px] mt-1" style={{ color: 'var(--ink3)' }}>
                       {info.descrizione}
-                      {senzaFoto ? ' Serve almeno una foto vera nella Galleria.' : ''}
                     </span>
                   </button>
                 );
@@ -111,8 +103,7 @@ const SlideStyleCard: React.FC = () => {
                 Torna al template approvato ({nomeLayout(stato.variante)})
               </button>
             )}
-          </>
-        )}
+        </>
       </CardContent>
     </Card>
   );

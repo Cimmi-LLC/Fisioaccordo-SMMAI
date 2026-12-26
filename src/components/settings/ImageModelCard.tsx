@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useSaldoCrediti } from '@/hooks/useSaldoCrediti';
 import { messaggioErrore } from '@/lib/errors';
 
-import { CREDITO_IN_EURO, costiPerImpostazioni, immaginiAPagamento, prezzoDelMotore } from '@/lib/costiImmagini';
+import { CREDITO_IN_EURO, costiPerImpostazioni, prezzoDelMotore } from '@/lib/costiImmagini';
 
 export const IMAGE_MODELS = [
   {
@@ -145,9 +145,7 @@ const ImageModelCard: React.FC = () => {
           })}
         </div>
         <p className="text-[11px] mt-4" style={{ color: 'var(--ink3)' }}>
-          {immaginiAPagamento(activeBrand as { genome?: unknown } | null, 6) > 0
-            ? `${CREDITO_IN_EURO}. Un carosello da 6 slide consuma 6 volte i crediti del motore scelto. Con il template approvato le slide usano Nano Banana: con GPT Image 2 e Foto di repertorio le slide si fanno comunque con Nano Banana 2, per ora.`
-            : `${CREDITO_IN_EURO}. Le slide di post e caroselli le disegna lo strumento con le foto dello studio: non usano crediti. Il motore scelto qui crea le immagini generate, per esempio quelle delle storie.`}
+          {`${CREDITO_IN_EURO}. In post e caroselli si paga una sola immagine, quella di copertina: la crea Nano Banana (il Pro se l'hai scelto qui), il testo e le altre slide li disegna lo strumento senza crediti. Se in copertina va una tua foto, non si paga niente. Il motore scelto qui crea anche le immagini delle storie.`}
         </p>
       </CardContent>
     </Card>

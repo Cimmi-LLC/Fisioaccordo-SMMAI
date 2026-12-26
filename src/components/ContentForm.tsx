@@ -1,14 +1,13 @@
 
 import React, { useId, useState } from 'react';
 import { stimaTempi } from "@/lib/brand/postCaroselli";
-import { invioAvviaGenerazione, numSlideCarosello } from "@/lib/carouselText";
-import { costoStimato, fraseCostoPost, immaginiAPagamento, immaginiDeiPost } from "@/lib/costiImmagini";
+import { TIPI_DI_POST, invioAvviaGenerazione, numSlideCarosello, sceltaAttuale } from "@/lib/carouselText";
+import { costoDeiPost, fraseCostoPost } from "@/lib/costiImmagini";
 import { useActiveBrand } from "@/hooks/useActiveBrand";
 import { useSaldoCrediti } from "@/hooks/useSaldoCrediti";
 import { avvisoSaldo, fraseSaldoDopoCosto } from "@/lib/crediti";
 import { Card, CardContent } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, Sparkles, ChevronDown, ChevronUp, Coins } from "lucide-react";
+import { Loader2, Sparkles, ChevronDown, ChevronUp, Coins, SlidersHorizontal } from "lucide-react";
 
 interface FormData {
   description: string;
@@ -59,18 +58,17 @@ const ContentForm: React.FC<ContentFormProps> = ({
   // Tempi calcolati su quanti post e quante slide (prima «~10s a post» e
   // «30-90 secondi», qualunque fosse la scelta).
   const nPost = parseInt(formData.numVariations || '1', 10) || 1;
-  const nSlide = formData.postType === 'carosello' ? parseInt(formData.numSlides || '5', 10) || 5 : 1;
+  const nSlide = formData.postType === 'carosello' ? parseInt(numSlideCarosello(formData.numSlides), 10) : 1;
   const tempi = stimaTempi(nPost, nSlide);
-  // Revisione v4: il costo in crediti prima di generare (un'immagine per
-  // slide). Revisione v7: accanto al costo il saldo del mese, e un avviso se
-  // il costo lo supera (non blocca). Senza il registro dei crediti nel
-  // database la riga dice, come prima, che il saldo non è disponibile.
+  // Revisione v4: il costo in crediti prima di generare. Revisione v7:
+  // accanto al costo il saldo del mese, e un avviso se il costo lo supera (non
+  // blocca). Senza il registro dei crediti nel database la riga dice, come
+  // prima, che il saldo non è disponibile. Dal 24/12/2026 ogni post paga la
+  // sola immagine di copertina: il resto lo disegna lo strumento.
   const { activeBrand } = useActiveBrand();
   const saldo = useSaldoCrediti();
-  // Si contano solo le immagini generate: le slide disegnate dal server sono gratis.
   const brandCosto = activeBrand as { image_model?: string; genome?: unknown } | null;
-  const immagini = immaginiAPagamento(brandCosto, immaginiDeiPost(nPost, nSlide));
-  const costo = costoStimato(brandCosto?.image_model, immagini);
+  const costo = costoDeiPost(brandCosto, nPost);
   const fraseCosto = fraseCostoPost(costo, fraseSaldoDopoCosto(saldo));
   const avviso = avvisoSaldo(costo.crediti, saldo);
 
@@ -188,53 +186,91 @@ const ContentForm: React.FC<ContentFormProps> = ({
             </p>
           )}
 
-          {/* Advanced options toggle */}
+          {/* Personalizza: tipo di post e numero di slide. Attilio, 24/12/2026:
+              si parte dal post singolo, e «deve vedersi un po' meglio
+              "personalizza", perché così non è intuitivo e possono mettere
+              anche il carosello». Prima era una riga grigia di 11 px. */}
           <button
             type="button"
+            data-testid="personalizza"
             onClick={() => setShowAdvanced(!showAdvanced)}
             aria-expanded={showAdvanced}
-            className="w-full flex items-center justify-center gap-1.5 text-[11px] font-semibold py-1"
-            style={{ color: 'var(--ink3)', background: 'transparent', border: 'none', cursor: 'pointer' }}
+            className="w-full flex items-center justify-between gap-3 text-left transition-all"
+            style={{
+              padding: '12px 14px', borderRadius: '12px', cursor: 'pointer',
+              backgroundColor: 'var(--bg)', border: showAdvanced ? '1px solid var(--viola)' : '1px solid var(--line)',
+            }}
           >
-            {showAdvanced ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-            Personalizza (n. slide, tipo post)
+            <span className="flex items-center gap-3">
+              <SlidersHorizontal className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--viola)' }} aria-hidden="true" />
+              <span>
+                <span className="block text-[13px] font-bold" style={{ color: 'var(--ink)' }}>Personalizza</span>
+                <span className="block text-[11px]" style={{ color: 'var(--ink3)' }}>{sceltaAttuale(formData.postType, formData.numSlides)}</span>
+              </span>
+            </span>
+            {showAdvanced
+              ? <ChevronUp className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--ink3)' }} aria-hidden="true" />
+              : <ChevronDown className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--ink3)' }} aria-hidden="true" />}
           </button>
 
-          {/* Advanced options — only slides and post type */}
           {showAdvanced && (
-            <div className="grid grid-cols-2 gap-3 p-4 rounded-xl" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)' }}>
+            <div className="space-y-4 p-4 rounded-xl" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--line)' }}>
               <div>
-                <FieldLabel id={idTipo}>Tipo</FieldLabel>
-                <Select value={formData.postType} onValueChange={(v) => {
-                  onInputChange('postType', v);
-                  if (v === 'post-singolo' || v === 'reel') onInputChange('numSlides', '1');
-                  // Tornando al carosello il menu Slide restava su «1», che non c'è fra le scelte.
-                  else if (v === 'carosello') onInputChange('numSlides', numSlideCarosello(formData.numSlides));
-                }}>
-                  <SelectTrigger aria-labelledby={idTipo} className="h-9 text-xs font-medium" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '9px', color: 'var(--ink)' }}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="carosello">Carosello</SelectItem>
-                    <SelectItem value="post-singolo">Post Singolo</SelectItem>
-                  </SelectContent>
-                </Select>
+                <FieldLabel id={idTipo}>Tipo di post</FieldLabel>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby={idTipo}>
+                  {TIPI_DI_POST.map((tipo) => {
+                    const attivo = (formData.postType === 'carosello') === (tipo.valore === 'carosello');
+                    return (
+                      <button
+                        key={tipo.valore}
+                        type="button"
+                        aria-pressed={attivo}
+                        onClick={() => {
+                          onInputChange('postType', tipo.valore);
+                          // Tornando al carosello le slide restavano «1», che non c'è fra le scelte.
+                          onInputChange('numSlides', tipo.valore === 'carosello' ? numSlideCarosello(formData.numSlides) : '1');
+                        }}
+                        className="text-left rounded-lg transition-all"
+                        style={{
+                          padding: '10px 12px', cursor: 'pointer',
+                          backgroundColor: attivo ? 'rgba(230,0,126,0.06)' : 'var(--surface)',
+                          border: attivo ? '2px solid var(--rosa)' : '1px solid var(--line)',
+                        }}
+                      >
+                        <span className="block text-[13px] font-black" style={{ color: attivo ? 'var(--rosa)' : 'var(--ink)' }}>{tipo.nome}</span>
+                        <span className="block text-[11px] mt-0.5" style={{ color: 'var(--ink3)' }}>{tipo.cosa}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {formData.postType === 'carosello' && (
-              <div>
-                <FieldLabel id={idSlide}>Slide</FieldLabel>
-                <Select value={formData.numSlides} onValueChange={(v) => onInputChange('numSlides', v)}>
-                  <SelectTrigger aria-labelledby={idSlide} className="h-9 text-xs font-medium" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '9px', color: 'var(--ink)' }}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="3">3</SelectItem>
-                    <SelectItem value="5">5</SelectItem>
-                    <SelectItem value="7">7</SelectItem>
-                    <SelectItem value="10">10</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                <div>
+                  <FieldLabel id={idSlide}>Quante slide</FieldLabel>
+                  <div className="grid grid-cols-4 gap-2" role="group" aria-labelledby={idSlide}>
+                    {(['3', '5', '7', '10'] as const).map((n) => {
+                      const attivo = numSlideCarosello(formData.numSlides) === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={attivo}
+                          aria-label={`${n} slide`}
+                          onClick={() => onInputChange('numSlides', n)}
+                          className="text-[14px] font-black py-2.5 rounded-lg transition-all"
+                          style={{
+                            backgroundColor: attivo ? 'var(--rosa)' : 'var(--surface)',
+                            color: attivo ? '#fff' : 'var(--ink3)',
+                            border: attivo ? 'none' : '1px solid var(--line)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
             </div>
           )}

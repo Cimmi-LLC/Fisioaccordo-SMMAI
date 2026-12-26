@@ -26,10 +26,16 @@ describe('storie «Come i post» (note revisione v6)', () => {
     }
   });
 
-  it('stessa famiglia dei post: A fondo scuro del brand, B carta, C carta clinica coi titoli con grazie', () => {
+  it('stessa famiglia dei post: A fondo scuro del brand, B fondo scuro con la luce del brand, C carta clinica coi titoli con grazie', () => {
     const c = coloriLayout('#2a9d8f', null, null);
     expect(stileStoriaDaPost('brand_pieno', c)).toMatchObject({ fondo: c.a_fondo, titolo: '#ffffff', fontTitolo: null });
-    expect(stileStoriaDaPost('foto_editoriale', c)).toMatchObject({ fondo: c.carta });
+    // Dal 24/12/2026 il layout B dei post è scuro: le storie lo seguono (prima erano color carta).
+    expect(stileStoriaDaPost('foto_editoriale', c)).toMatchObject({ fondo: c.notte, titolo: '#ffffff', fontTitolo: null });
+    expect(anteprimaComeIPost(stileStoriaDaPost('foto_editoriale', c)).background).toContain(c.notte);
+    expect(anteprimaComeIPost(stileStoriaDaPost('foto_editoriale', c)).background).toContain(c.primario);
+    // Brand nero e giallo: fondo il suo nero, etichetta gialla.
+    const giallo = coloriLayout('#ffd700', '#111111', null);
+    expect(stileStoriaDaPost('foto_editoriale', giallo)).toMatchObject({ fondo: '#111111', accento: '#ffd700' });
     expect(stileStoriaDaPost('carta_clinica', c)).toMatchObject({ fondo: c.carta_clinica, fontTitolo: { famiglia: 'Fraunces' } });
     expect(anteprimaComeIPost(stileStoriaDaPost('brand_pieno', c)).background).toContain(c.a_luce);
   });

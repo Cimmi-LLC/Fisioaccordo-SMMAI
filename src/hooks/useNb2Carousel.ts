@@ -18,6 +18,7 @@ import { slideDaCopy } from '@/lib/brand/postCaroselli';
 import { signedUrls, signedUrl } from '@/lib/storage';
 import type { CarouselData } from '@/types/carousel';
 import type { SlideFormat } from '@/lib/brand/genome.ts';
+import type { FotoAi } from '@/lib/fotoCarosello';
 
 export interface Nb2Slide {
   index: number;
@@ -38,9 +39,15 @@ export interface Nb2Slide {
   foto?: { chiave: string; tags?: string[]; larghezza?: number | null; altezza?: number | null } | null;
   /** Solo copertina: le foto di copertina degli ultimi due caroselli. */
   fotoRecenti?: string[];
+  /** 'layout': la slide l'ha disegnata lo strumento, logo compreso (dal 24/12/2026 lo scrive il server). */
+  disegno?: 'layout' | null;
+  /** Solo copertina: com'è andata l'immagine fatta dal modello. */
+  fotoAi?: FotoAi | null;
 }
 
-type SlideRow = Omit<Nb2Slide, 'imageUrl' | 'fotoRecenti'> & { status?: string; foto_recenti?: string[] };
+type SlideRow = Omit<Nb2Slide, 'imageUrl' | 'fotoRecenti' | 'fotoAi'> & { status?: string; foto_recenti?: string[]; foto_ai?: unknown };
+
+const FOTO_AI: readonly FotoAi[] = ['nuova', 'riusata', 'senza_crediti', 'non_arrivata'];
 
 type ProducedRow = {
   id: string;
@@ -123,6 +130,8 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       error: s.error ?? null,
       foto: s.foto && typeof s.foto.chiave === 'string' ? s.foto : null,
       fotoRecenti: Array.isArray(s.foto_recenti) ? s.foto_recenti.filter((x): x is string => typeof x === 'string') : [],
+      disegno: s.disegno === 'layout' ? 'layout' : null,
+      fotoAi: FOTO_AI.includes(s.foto_ai as FotoAi) ? (s.foto_ai as FotoAi) : null,
     }));
     // Riga chiusa: una slide senza immagine e senza errore non arriverà più
     // (caroselli «ready» con slide perse, fino al 09/11/2026). Niente
@@ -325,7 +334,12 @@ export function useNb2Carousel(brandId: string | null, genome: unknown) {
       urlCache.current.set(data.path as string, url);
       setSlides((prev) => prev.map((s) =>
         s.index === index
-          ? { ...s, title: input.title, body: input.body, path: data.path, imageUrl: url, error: null }
+          ? {
+            ...s, title: input.title, body: input.body, path: data.path, imageUrl: url, error: null,
+            // Slide rifatta: il server ridice com'è disegnata e com'è andata l'immagine di copertina.
+            disegno: data.disegno === 'layout' ? 'layout' : s.disegno ?? null,
+            fotoAi: FOTO_AI.includes(data.foto_ai as FotoAi) ? (data.foto_ai as FotoAi) : null,
+          }
           : s
       ));
       return true;
